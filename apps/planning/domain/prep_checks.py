@@ -16,7 +16,6 @@ from apps.knowledge.domain.course_index import REPRESENTATIONS
 from apps.knowledge.domain.schemas import PRACTICE_CODE
 
 from .prep import (
-    HOMEWORK_RANGE,
     MAX_OBJECTIVES,
     PERIOD_MINUTES,
     RECALL_KINDS,
@@ -241,14 +240,16 @@ def t8_differentiation(prep: PeriodPrep) -> CheckResult:
 
 
 def t9_homework(prep: PeriodPrep) -> CheckResult:
-    """الواجب من تمارين أمثلة الحصة وحدها، وعدده بين 3 و8 (تنبيه)."""
+    """الواجب تمرين واحد لكل مثال (هدف) من أمثلة الحصة، من تمارينه (تنبيه، قرار المالك 2026-11-28)."""
     problems = []
     allowed = _exercises(prep)
     if any(x not in allowed for x in prep.homework):
         problems.append("واجب من خارج أمثلة الحصة")
-    lo, hi = HOMEWORK_RANGE
-    if not lo <= len(prep.homework) <= hi:
-        problems.append(f"عدد الواجب {len(prep.homework)} خارج [{lo}، {hi}]")
+    for e in prep.practice_examples:
+        if not set(prep.homework) & {x for _, exercises in e.all_rows for x in exercises}:
+            problems.append(f"المثال {e.n}: بلا واجب")
+    if len(prep.homework) > len(prep.practice_examples):
+        problems.append(f"الواجب {len(prep.homework)} أكثر من تمرين لكل هدف")
     return _result("T9", problems)
 
 

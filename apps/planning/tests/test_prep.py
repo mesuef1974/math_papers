@@ -320,9 +320,12 @@ def test_t8_fails_on_empty_or_off_guide_lists(middle):
     _fails(t8_differentiation(replace(middle, advanced=(*middle.advanced, 99))))
 
 
-def test_t9_warns_outside_three_to_eight(middle):
-    result = t9_homework(replace(middle, homework=middle.homework[:2]))
-    assert result.status == FAIL and not result.blocking
+def test_t9_wants_one_exercise_per_objective(middle):
+    assert t9_homework(middle).status == PASS
+    assert len(middle.homework) == len(middle.practice_examples)
+    for homework in ((), (*middle.homework, *middle.basic)):
+        result = t9_homework(replace(middle, homework=homework))
+        assert result.status == FAIL and not result.blocking
 
 
 def test_t10_fails_on_wrong_recall(middle, preps):
@@ -422,14 +425,13 @@ def test_unguided_lesson_trains_from_try_rows_and_differentiates_from_practice_r
         assert not set(prep.homework) & {*prep.basic, *prep.advanced}
         assert blocking_failures(_checks(lesson, prep)) == ()
     first, second, last = preps
-    # الأساسي من أمثلة عمقها 1-2، والمتقدم من أعلى عمق في الدرس
-    assert (last.basic, last.advanced) == ((10, 11, 12), (20, 21, 22))
+    # الواجب تمرين لكل مثال يُحجز قبل المسارين؛ الأساسي من أمثلة عمقها 1-2، والمتقدم من أعلى عمق في الدرس
+    assert (first.homework, second.homework, last.homework) == ((10, 14), (20,), (10, 14, 20))
+    assert (last.basic, last.advanced) == ((11, 12, 13), (21, 22, 23))
     assert last.task_guide == (frozenset(range(10, 19)), frozenset(range(20, 27)))
-    assert last.homework == (13, 14, 15, 16, 17, 18, 23, 24)
-    # حصة بلا مثال بأعلى عمق الدرس: المتقدم من أعلى أمثلتها عمقًا
-    assert (first.basic, first.advanced, first.homework) == ((10, 11, 12), (14, 15, 16), (13, 17, 18))
+    assert (first.basic, first.advanced) == ((11, 12, 13), (15, 16, 17))
     # حصة كل أمثلتها فوق العمق 2: الأساسي من أدناها، والمتقدم يقدّم ما لم يأخذه الأساسي
-    assert (second.basic, second.advanced, second.homework) == ((20, 21, 22), (23, 24, 25), (26,))
+    assert (second.basic, second.advanced) == ((21, 22), (23, 24))
     assert {r.code: r.status for r in _checks(lesson, first)}["T9"] == PASS
 
 
@@ -453,7 +455,7 @@ def test_teacher_removed_practice_exercise_leaves_every_list():
         library=list(LIBRARY.values()),
         teacher=TeacherEdit(removed=frozenset({10, 20})),
     )
-    assert (edited.basic, edited.advanced) == ((11, 12, 13), (21, 22, 23))
+    assert (edited.basic, edited.advanced, edited.homework) == ((12, 13, 15), (22, 23, 24), (11, 14, 21))
     assert not {10, 20} & set(edited.homework)
 
 
@@ -462,8 +464,8 @@ def test_task_guide_wins_over_practice_rows():
     _, _, preps = _unguided(guide=TaskGuide(basic="1-12", advanced="13-26"))
     last = preps[-1]
     assert last.task_guide == (frozenset(range(1, 13)), frozenset(range(13, 27)))
-    assert (last.basic, last.advanced) == ((1, 10, 11), (20, 21, 22))
-    assert last.homework == (2, 3, 12)
+    assert (last.basic, last.advanced) == ((10, 11, 12), (20, 21, 22))
+    assert last.homework == (1, 2, 3)
 
 
 def test_derived_paths_are_empty_without_practice_rows():
