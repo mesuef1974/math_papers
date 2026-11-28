@@ -12,7 +12,7 @@ import hashlib
 import itertools
 import json
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import MISSING, Field, dataclass, field, fields, is_dataclass
 
 from apps.knowledge.domain.course_index import LessonIndex
@@ -28,7 +28,6 @@ MAX_OBJECTIVES = 3
 CLASSWORK_PER_EXAMPLE = 2
 DIFFERENTIATION_SIZE = 3
 BASIC_MAX_DOK = 2  # بلا دليل مهام: مسار الأساسي من أمثلة بهذا العمق فأقل (`derived_paths`)
-HOMEWORK_RANGE = (3, 8)
 
 # المراحل الست للإفلات التدريجي: (المرحلة، الزمن الافتراضي، الحد الأدنى، الحد الأعلى، أطوار المكتبة التي تُختار منها)
 STAGES: tuple[tuple[str, int, int, int, tuple[str, ...]], ...] = (
@@ -385,47 +384,54 @@ def derived_paths(
 
 @dataclass(frozen=True)
 class PracticeRules:
-    """قواعد التمايز والواجب لحصة: مسارا الأساسي والمتقدم، ومن أي صفوف تُؤخذ التمارين، وما يبقى واجبًا."""
+    """قواعد التمايز والواجب لحصة: مسارا الأساسي والمتقدم، ومن أي صفوف تُؤخذ التمارين."""
 
     paths: tuple[frozenset[int], frozenset[int]]
     practice_only: bool  # التمارين من صفوف `practice` وحدها
-    homework: Callable[[int, Sequence[int], Sequence[int]], bool]  # (التمرين، الأساسي، المتقدم) → من الواجب؟
 
 
 def practice_rules(
     lesson: LessonIndex, examples: Sequence[PrepExample], period: Sequence[PrepExample]
 ) -> PracticeRules:
-    """مع دليل المهام: المساران منه، والتمارين من صفوف الأمثلة كلها، والواجب الباقي من مسار الطالب (الأساسي) بعد التدريب
-    الصفي وقائمة الدعم. وبلا دليل: المساران مشتقان من أعماق أمثلة الدرس (`derived_paths`)، والتمارين من صفوف `practice`
-    وحدها، والواجب ما لم تأخذه القائمتان."""
+    """مع دليل المهام: المساران منه، والتمارين من صفوف الأمثلة كلها. وبلا دليل: المساران مشتقان من أعماق أمثلة الدرس
+    (`derived_paths`)، والتمارين من صفوف `practice` وحدها."""
     guide = lesson.task_guide
     if guide:
         basic_path = parse_ranges(guide.basic)
-        return PracticeRules(
-            paths=(basic_path, parse_ranges(guide.advanced)),
-            practice_only=False,
-            homework=lambda x, basic, advanced: x in basic_path and x not in basic,
-        )
-    return PracticeRules(
-        paths=derived_paths(examples, period),
-        practice_only=True,
-        homework=lambda x, basic, advanced: x not in basic and x not in advanced,
-    )
+        return PracticeRules(paths=(basic_path, parse_ranges(guide.advanced)), practice_only=False)
+    return PracticeRules(paths=derived_paths(examples, period), practice_only=True)
 
 
 def _differentiation(
     pool: Sequence[tuple[int, int]], rules: PracticeRules
-) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
-    """المساران والواجب من `pool` ((العمق، التمرين) بعد التدريب الصفي) بلا تمرين مكرر بينها. المجمع الصغير يقصّر
-    المسارين ليبقى للواجب نصيب؛ ولا يتكرر تمرين إلا حين لا يبقى لمسارٍ غيرُ ما أخذه الآخر (فلا يفرغ)."""
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """مسارا الأساسي والمتقدم من `pool` ((العمق، التمرين) بعد التدريب الصفي والواجب). المجمع الصغير يقصّرهما، ولا يتكرر
+    تمرين بينهما إلا حين لا يبقى لمسارٍ غيرُ ما أخذه الآخر (فلا يفرغ)."""
     size = min(DIFFERENTIATION_SIZE, max(1, (len({x for _, x in pool}) + 2) // 3))
     basic_path, advanced_path = rules.paths
     basic = tuple(x for _, x in pool if x in basic_path)[:size]
     hardest = [x for _, x in sorted(pool, key=lambda p: (-p[0], p[1])) if x in advanced_path]
     advanced = tuple([x for x in hardest if x not in basic] or hardest)[:size]
-    used = {*basic, *advanced}
-    rest = {x for _, x in pool if x not in used and rules.homework(x, basic, advanced)}
-    return basic, advanced, tuple(sorted(rest)[: HOMEWORK_RANGE[1]])
+    return basic, advanced
+
+
+def _homework(
+    examples: Sequence[PrepExample], pool: Sequence[tuple[int, int]], rules: PracticeRules
+) -> tuple[int, ...]:
+    """تمرين واحد لكل مثال (هدف) من تمارينه الباقية في `pool` (قرار المالك 2026-11-28)، يُحجز قبل التمايز: من مسار
+    الأساسي أولًا ثم الأقل عمقًا، ولا يُؤخذ تمرين يُفرغ مسار الأساسي أو المتقدم. المثال الذي لا يبقى له تمرين بلا واجب (T9)."""
+    left = list(dict.fromkeys(x for _, x in pool))
+    chosen: list[int] = []
+    for e in examples:
+        rows = e.practice if rules.practice_only else e.all_rows
+        own = {x for _, exercises in rows for x in exercises}
+        for x in sorted((x for x in left if x in own), key=lambda x: x not in rules.paths[0]):
+            rest = set(left) - {x}
+            if all(rest & path for path in rules.paths if set(left) & path):
+                chosen.append(x)
+                left.remove(x)
+                break
+    return tuple(sorted(chosen))
 
 
 def stage_options(library: Iterable[Strategy], name: str) -> tuple[Strategy, ...]:
@@ -525,7 +531,8 @@ def build_prep(
         for d, x in _exercises_by_depth(practice, practice_only=rules.practice_only)
         if x not in taken and x not in edit.removed
     ]
-    basic, advanced, homework = _differentiation(pool, rules)
+    homework = _homework(practice, pool, rules)
+    basic, advanced = _differentiation([p for p in pool if p[1] not in homework], rules)
 
     measurable = tuple(e.n for e in practice if e.has_generator and not e.conceptual)
     exit_ticket = None
