@@ -389,3 +389,26 @@ def test_stage_strip_stays_inside_the_bar_and_keeps_gold_off_text(sample):
             off, ext = sp.find(f".//{A}off"), sp.find(f".//{A}ext")
             assert int(off.get("y")) + int(ext.get("cy")) <= 1_000_000
     assert s8_identity(build_period_pptx(sample)).status == PASS
+
+
+@pytest.mark.django_db
+def test_owner_template_brands_cover_and_footer(sample):
+    """قالب المالك (2026-11-28): شعار الوزارة والشارة على الغلاف والتذييل، واسم المدرسة على الغلاف وحده، ولا رقم جوال."""
+    school = "مدرسة الاختبار الثانوية"
+    data = build_period_pptx(sample, school)
+    assert [r.status for r in check_pptx(data, build_period_pptx(sample, school))] == [PASS] * 4
+    parts = _parts(data)
+    cover, *rest = ("".join(root.itertext()) for root in _slides(parts))
+    assert school in cover and not any(school in text for text in rest)
+    assert all("© سفيان مسيف" in text and "55296286" not in text for text in (cover, *rest))
+    for name in ("ministry-white.png", "ministry-grey.png", "emblem-white.svg", "emblem-maroon.svg"):
+        assert f"ppt/media/shared_{name}" in parts
+    assert school not in "".join(_slides(_parts(build_period_pptx(sample)))[0].itertext())
+
+
+def test_school_name_changes_the_deck_key_only_when_present():
+    from apps.planning.domain.deck import school_key
+
+    key = "decks/c/1.1-k1of3-p45-abc.pptx"
+    assert school_key(key, "") == key
+    assert school_key(key, "أ") != school_key(key, "ب") != key

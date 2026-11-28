@@ -35,7 +35,7 @@ from apps.papers.selectors import print_profile
 
 from . import selectors
 from .domain.calendar_engine import PlanningError
-from .domain.deck import DeckError, build_period_deck
+from .domain.deck import DeckError, build_period_deck, school_key
 from .domain.deck_checks import check_deck
 from .domain.feedback import ClassOutcome, Decision
 from .domain.item_results import Entry, clean_entries, mark
@@ -472,7 +472,8 @@ def _prepared(
     missing = sorted(set(numbers) - {a.number for a in assets if a.kind == "example"})
     if missing:
         raise DeckError(f"لا مقاطع منشورة للأمثلة {number_list(missing)} من الدرس {lesson}")
-    return item, assets, selectors.deck_key(item.prep, assets)
+    key = school_key(selectors.deck_key(item.prep, assets), selectors.deck_school(owner))
+    return item, assets, key
 
 
 def prepare_deck(course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None) -> str:
@@ -511,12 +512,13 @@ def build_period_deck_file(
     try:
         clips = selectors.clips_of(assets, storage)
         deck = build_period_deck(item.prep, clips, merge_short_continuations(clips))
-        if deck.key != key:
+        school = selectors.deck_school(owner)
+        if school_key(deck.key, school) != key:
             raise DeckError("مقطع في التخزين لا يطابق تجزئته في فهرس الأصول")
-        data = build_period_pptx(deck)
+        data = build_period_pptx(deck, school)
         results = (
             *check_deck(deck, item.prep, clips, item.checks),
-            *check_pptx(data, build_period_pptx(deck)),
+            *check_pptx(data, build_period_pptx(deck, school)),
         )
         if blocking_failures(results):
             raise DeckError(f"العرض لم يجتز معاييره: {_deck_failure(results)}")

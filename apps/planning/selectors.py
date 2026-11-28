@@ -25,10 +25,11 @@ from apps.knowledge.domain.unit_prep import approved_standards, unit_prep
 from apps.knowledge.models import BookExerciseLink
 from apps.knowledge.selectors import course_index, example_numbers, lesson_index, lesson_terms
 from apps.papers.domain.generators import ERROR_KINDS
+from apps.papers.selectors import print_profile
 
 from .domain.calendar_engine import Closure, Plan, Slot, Term, allocate, parse_terms, sessions
 from .domain.check_items import item_stem, option_text, period_items
-from .domain.deck import ExampleClip, content_digest, deck_key_of
+from .domain.deck import ExampleClip, content_digest, deck_key_of, school_key
 from .domain.feedback import ClassOutcome, Decision, decide
 from .domain.lesson_package import LessonPackage, compose_package
 from .domain.non_lesson import KINDS as NON_LESSON_KINDS
@@ -397,6 +398,11 @@ def deck_key(prep: PeriodPrep, assets: Sequence[Asset]) -> str:
     return deck_key_of(prep, digests(Asset.Kind.EXAMPLE), digests(Asset.Kind.PRACTICE))
 
 
+def deck_school(owner: AbstractBaseUser | None) -> str:
+    """اسم المدرسة على غلاف عرض المعلم من ملف طباعته؛ البناء المسبق للمقرر (بلا معلم) بلا اسم."""
+    return "" if owner is None else print_profile(owner)["school"].strip()
+
+
 def clips_of(assets: Sequence[Asset], storage: Storage | None = None) -> tuple[ExampleClip, ...]:
     """مقاطع المخزن كمدخلات عرض: الأصل part=0 يصير جزءًا 1 وتتمته 2 فما فوق."""
     return tuple(
@@ -673,6 +679,7 @@ def deck_periods(course: str, owner: AbstractBaseUser | None = None) -> list[dic
         builds = DeckBuild.objects.filter(owner=owner, lesson__course__slug=course)
         built = {(code, k): key for code, k, key in builds.values_list("lesson__code", "k", "key")}
     out = []
+    school = deck_school(owner)
     for item, row in _period_rows(course, owner):
         numbers = {e.n for e in item.prep.examples}
         assets = [a for a in by_lesson.get(item.prep.lesson, []) if a.number in numbers]
@@ -682,7 +689,7 @@ def deck_periods(course: str, owner: AbstractBaseUser | None = None) -> list[dic
                 **row,
                 "examples": len(numbers),
                 "clips": numbers <= {a.number for a in assets if a.kind == Asset.Kind.EXAMPLE},
-                "stale": last is not None and last != deck_key(item.prep, assets),
+                "stale": last is not None and last != school_key(deck_key(item.prep, assets), school),
             }
         )
     return out
