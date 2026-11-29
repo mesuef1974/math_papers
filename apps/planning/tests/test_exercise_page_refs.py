@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -35,7 +36,16 @@ def test_prep_sheet_shows_exercise_pages(paged):
     row, prep = paged
     library = {s.slug: s for s in load_library()}
     sheet = prep_sheet(
-        prep, row.checks, library, lesson_title="", week=1, number=1, year="2026-2027", semester=1, grade=""
+        prep,
+        row.checks,
+        library,
+        lesson_title="",
+        week=1,
+        week_dates=(date(2026, 8, 30), date(2026, 9, 3)),
+        number=1,
+        year="2026-2027",
+        semester=1,
+        grade="",
     )
     work = prep.classwork[0]
     assert f"(ص {100 + work.exercises[0] // 10})" in next(

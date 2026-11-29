@@ -92,7 +92,6 @@ def test_every_lesson_period_opens_and_downloads_in_the_ministry_template(teache
             sheet["warmup_minutes"]
             + sum(o["teach_minutes"] + o["check_minutes"] for o in sheet["objectives"])
             + sheet["closing_minutes"]
-            + next(s["minutes"] for s in sheet["stages"] if s["name"] == "objectives")
             == 45
         )
         assert len(sheet["checks"]) == 15
@@ -105,7 +104,9 @@ def test_every_lesson_period_opens_and_downloads_in_the_ministry_template(teache
         )
         text = document_text(response.content)
         assert not TOKEN.findall(text), base
-        assert f"الأسبوع {period['week']}، الحصة {period['k']} من {period['n']}" in text
+        assert sheet["day_date"].startswith(f"الأسبوع {period['week']} (")
+        assert sheet["day_date"].endswith(f")، الحصة {period['k']} من {period['n']}")
+        assert sheet["day_date"] in text
         # صفّا الهدف لكل هدف: جدول التحضير يزيد صفّين لكل هدف بعد الأول
         rows = len(Document(BytesIO(response.content)).tables[0].rows)
         assert rows == 17 + 2 * (len(sheet["objectives"]) - 1)

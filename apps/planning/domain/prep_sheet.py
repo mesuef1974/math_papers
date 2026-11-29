@@ -2,14 +2,17 @@
 
 كل نص هنا من رموز التحضير وأرقامه ومن عناوين مكتبة الاستراتيجيات، بلا نص دليل. الهدف الذي لم يُعتمد ملف وحدته يظهر
 وصفًا مختصرًا بعلامة «معلَّق» (رقم المثال وصفحته وعمقه وفعله) ليكمله المعلم، حتى تصل نصوصه المعتمدة (قرار المالك
-2026-11-19). خانة «اليوم والتاريخ» رقم الأسبوع والحصة، والمعلم يضيف تاريخ شعبته.
+2026-11-19). خانة «اليوم والتاريخ» رقم الأسبوع بمدى تواريخه من الخطة الفصلية ورقم الحصة، والمعلم يضيف يوم شعبته.
+دقيقتا مناقشة الأهداف تدخلان خانة التهيئة وزمنها، وسؤال الخروج وبطاقته في الغلق الختامي وحده (قرار المالك 2026-11-29).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 
+from apps.papers.domain.bidi import isolate_number_ranges
 from apps.papers.domain.book_source import book_ref, numbers_with_pages
 from apps.papers.domain.item_bank import Item
 
@@ -200,16 +203,14 @@ def _formative_question(prep: PeriodPrep, items: PeriodItems, n: int) -> str:
 
 def _assessment(prep: PeriodPrep, example: PrepExample) -> str:
     if example.conceptual:
-        return "أسئلة شفهية عن الاشتقاق (مثال مفاهيمي بلا سؤال خروج)"
+        return "أسئلة شفهية عن الاشتقاق (مثال مفاهيمي)"
     if not example.has_generator:
-        return f"سؤال الخروج {PENDING_MARK}: لا صيغة لمهارة {_the_ref(example)} بعد"
+        return f"التقييم البنائي {PENDING_MARK}: لا صيغة لمهارة {_the_ref(example)} بعد"
     items = period_items(prep)
     question = _formative_question(prep, items, example.n) if example.n in prep.formative else ""
-    asked = f"تقييم بنائي على {_the_ref(example)}: {question}" if question else ""
-    if prep.exit_ticket and prep.exit_ticket.example == example.n:
-        ticket = f"بطاقة خروج من مهارة {_the_ref(example)}، عمق {prep.exit_ticket.dok}"
-        return f"{asked}؛ {ticket}" if asked else ticket
-    return asked or f"تقييم بنائي: سؤال مولَّد من مهارة {_the_ref(example)}"
+    if question:
+        return f"تقييم بنائي على {_the_ref(example)}: {question}"
+    return f"تقييم بنائي: سؤال مولَّد من مهارة {_the_ref(example)}"
 
 
 def _activity(head: str, strategy: Strategy | None) -> str:
@@ -304,6 +305,12 @@ def _closing(prep: PeriodPrep, strategy: Strategy | None) -> str:
     return _activity(head, strategy)
 
 
+def _day_date(week: int, dates: tuple[date, date], k: int, n: int) -> str:
+    """«الأسبوع N (بداية – نهاية)، الحصة k من n»: تاريخا أسبوع الخطة بصيغة يوم/شهر، والمدى معزول الاتجاه."""
+    span = isolate_number_ranges(" – ".join(f"{d.day}/{d.month}" for d in dates))
+    return f"الأسبوع {week} ({span})، الحصة {k} من {n}"
+
+
 def _checks(results: Sequence[CheckResult]) -> tuple[CheckRow, ...]:
     return tuple(
         CheckRow(
@@ -328,6 +335,7 @@ def prep_sheet(
     *,
     lesson_title: str,
     week: int,
+    week_dates: tuple[date, date],
     number: int,
     year: str,
     semester: int,
@@ -353,15 +361,16 @@ def prep_sheet(
         semester=SEMESTERS.get(semester, str(semester)),
         grade=grade,
         unit_label=f"الوحدة {prep.unit}",
-        day_date=f"الأسبوع {week}، الحصة {prep.k} من {prep.n}",
+        day_date=_day_date(week, week_dates, prep.k, prep.n),
         outcomes=_outcomes(prep.standards, standard_texts or {}),
         main_sources="كتاب الطالب: " + "، ".join(pages) if pages else "كتاب الطالب",
         support_sources=SUPPORT_SOURCES,
         warmup=_activity(
-            f"{titles.get(stages['warmup'].strategy or '', '')}: {recall_label(prep.recall)}{_warmup_questions(prep)}",
+            f"{titles.get(stages['warmup'].strategy or '', '')}: {recall_label(prep.recall)}{_warmup_questions(prep)}"
+            f" — مناقشة أهداف التعلم ({stages['objectives'].minutes} د)",
             library.get(stages["warmup"].strategy or ""),
         ),
-        warmup_minutes=stages["warmup"].minutes,
+        warmup_minutes=stages["warmup"].minutes + stages["objectives"].minutes,
         objectives=_objective_rows(prep, library),
         closing=_closing(prep, library.get(stages["closing"].strategy or "")),
         closing_minutes=stages["closing"].minutes,
@@ -384,6 +393,7 @@ def non_lesson_sheet(
     checks: Sequence[CheckResult],
     *,
     week: int,
+    week_dates: tuple[date, date],
     number: int,
     year: str,
     semester: int,
@@ -405,7 +415,7 @@ def non_lesson_sheet(
         semester=SEMESTERS.get(semester, str(semester)),
         grade=grade,
         unit_label=f"الوحدة {prep.unit}" if prep.unit else "",
-        day_date=f"الأسبوع {week}، الحصة {prep.k} من {prep.n}",
+        day_date=_day_date(week, week_dates, prep.k, prep.n),
         outcomes="",
         main_sources="كتاب الطالب: الدروس " + "، ".join(prep.scope) if prep.scope else "كتاب الطالب",
         support_sources="، ".join(p.label for p in prep.papers) or "يكملها المعلم",
