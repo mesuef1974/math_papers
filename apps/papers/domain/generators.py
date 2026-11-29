@@ -2599,3 +2599,4 @@ def minimum_sum_of_squares(rng: random.Random) -> Problem:
 # مولّدات الرسوم والمستويات ومقرر العاشر في وحدات مستقلة تسجّل نفسها في REGISTRY عند الاستيراد.
 from . import graph_problems, level_problems, sketch_problems  # noqa: E402, F401, I001
 from . import grade10_problems  # noqa: E402, F401, I001
+from . import grade10_graph_problems  # noqa: E402, F401, I001

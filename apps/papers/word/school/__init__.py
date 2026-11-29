@@ -15,7 +15,6 @@ from __future__ import annotations
 import copy
 import re
 from io import BytesIO
-from itertools import count
 from pathlib import Path
 
 from docx import Document
@@ -49,7 +48,6 @@ ORDINALS = {
     "الثاني عشر": 12,
 }
 YEAR = re.compile(r"(\d{4})\s*[-–/]\s*(\d{4})")
-DOC_PR = qn("wp:docPr")
 SECTION_TAGS = (qn("w:sectPr"),)
 # ما يلي w:bidi في ترتيب عناصر pPr (المخطط يفرض الترتيب)
 AFTER_BIDI = tuple(
@@ -107,7 +105,6 @@ def new_document():
         for bidi in normal.findall(qn("w:bidi")):
             normal.remove(bidi)
     doc._school_cover = pristine  # type: ignore[attr-defined]
-    doc._school_ids = count(1000)  # type: ignore[attr-defined]
     return doc
 
 
@@ -212,10 +209,6 @@ def cover(doc, header: dict, paper: dict, duration: str, *, full: bool = True, p
     elements = [copy.deepcopy(element) for element in doc._school_cover]
     if not full:
         elements = _header_only(elements, values)
-    ids = doc._school_ids
-    for element in elements:
-        for pr in element.iter(DOC_PR):  # معرّفات الأشكال فريدة في الوثيقة حين يتكرر الغلاف لكل نموذج
-            pr.set("id", str(next(ids)))
     fill(elements, values)
     for element in elements:
         if element.tag == qn("w:tbl") and "رقم السؤال" in "".join(element.itertext()):

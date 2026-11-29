@@ -37,6 +37,15 @@ describe("GraphPlot", () => {
   });
 });
 
+describe("GraphPlot بلا اسم دالة", () => {
+  it("لا يكتب تسمية تحت رسم يحمل أكثر من دالة", () => {
+    expect(mount(GraphPlot, { props: { graph } }).find("figcaption").exists()).toBe(true);
+    const wrapper = mount(GraphPlot, { props: { graph: { ...graph, label: "" } } });
+    expect(wrapper.find("figcaption").exists()).toBe(false);
+    expect(wrapper.find("svg").attributes("aria-label")).toBe("تمثيل بياني");
+  });
+});
+
 describe("GraphPlot compact", () => {
   it("يصغّر الرسم ويخفي التسمية في خيارات الرسوم", () => {
     const full = mount(GraphPlot, { props: { graph } });

@@ -156,6 +156,13 @@ def add_picture(paragraph: Paragraph, png: bytes, width_cm: float) -> None:
     paragraph.add_run().add_picture(BytesIO(png), width=Cm(width_cm))
 
 
+def number_shapes(doc, start: int = 1000) -> None:
+    """معرّفات الأشكال والصور فريدة في متن الوثيقة: غلاف القالب يتكرر لكل نموذج بمعرّفاته، وpython-docx يرقّم كل
+    صورة بما يلي أكبر معرّف لحظة إضافتها، فيتصادمان. ترقيم واحد عند نهاية البناء يغني عن كل ترقيم جزئي."""
+    for number, pr in enumerate(doc.element.body.iter(qn("wp:docPr")), start):
+        pr.set("id", str(number))
+
+
 def add_field(paragraph: Paragraph, instruction: str, **fmt) -> None:
     paragraph._p.append(
         parse_xml(

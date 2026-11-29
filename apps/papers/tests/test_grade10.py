@@ -143,7 +143,9 @@ def test_blueprint_slots_of_ready_units_are_filled_at_their_level():
             )
             part = services.render_part(problem, slot, rng)
             assert part["stem"] and part["steps"] and part["level"] == item.level
-            if item.kind == BlueprintItem.Kind.MCQ:
+            if part["option_graphs"]:  # خيارات رسوم: الجواب اسم الخيار الصحيح بعد الخلط
+                assert len(part["option_graphs"]) == 4 and 0 <= part["answer_index"] < 4
+            elif item.kind == BlueprintItem.Kind.MCQ:
                 assert (
                     len(set(part["options"])) == 4 and part["options"][part["answer_index"]] == part["answer"]
                 )

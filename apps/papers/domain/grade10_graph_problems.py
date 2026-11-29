@@ -1,0 +1,401 @@
+"""صيغ العاشر ذات الرسم: قراءة القطع المكافئ (ومعه المستقيم) من تمثيله البياني، واختيار الرسم الصحيح.
+
+الأعداد تُختار بحيث تقع النقاط المقروءة (الرأس، المقطعان، نقاط التقاطع) على خطوط الشبكة. الحقل check يحمل
+الرسم نفسه، فالاختبار يقرأ الجواب من النقاط المرسومة لا من معادلة البناء. الخيار الأول من option_graphs هو الصحيح.
+"""
+
+from __future__ import annotations
+
+import random
+from typing import Any
+
+import sympy as sp
+
+from .generators import Problem, m, nz, tagged_wrongs, tex, variant, x
+from .grade10_problems import (
+    G10,
+    HALF,
+    OP_NAMES,
+    OP_TEX,
+    OTHERS_KINDS,
+    lead,
+    opening,
+    product,
+    solution_wrongs,
+    solutions,
+    solved_inequality,
+    vertex_form,
+)
+from .graphs import Graph, Window
+
+WINDOW = Window(-7, 7, -7, 7)
+LOW, HIGH = WINDOW.x_min, WINDOW.x_max
+GIVEN = "يبيّن الشكل التمثيل البياني للدالة $f$."
+WHICH = "أي التمثيلات البيانية الآتية يمثّل الدالة"
+OPTIONS = ("graph:1", "graph:2", "graph:3")
+# المسافة بين المقطعين ومعاملات x² التي تُبقي الرأس داخل النافذة وعلى نصف مربع على الأكثر
+SPANS: dict[int, tuple[Any, ...]] = {2: (1, 2), 4: (1, HALF), 6: (HALF,)}
+DISCRIMINANT = {
+    2: "المميّز موجب، وللمعادلة حلّان حقيقيان",
+    1: "المميّز صفر، وللمعادلة حل حقيقي واحد",
+    0: "المميّز سالب، وليس للمعادلة حل حقيقي",
+}
+
+
+# (المعامل، إحداثي x لنقطة شبكية على المنحنى داخل النافذة)
+COEFFICIENT_POINTS = (
+    (sp.Rational(1, 4), 2),
+    (sp.Rational(1, 4), 4),
+    (sp.Rational(1, 3), 3),
+    (HALF, 2),
+    (sp.Rational(3, 4), 2),
+    (1, 1),
+    (1, 2),
+    (sp.Rational(3, 2), 2),
+    (2, 1),
+    (3, 1),
+)
+
+
+def plot(*functions: sp.Expr, dots: tuple[tuple[Any, Any], ...] = ()) -> dict[str, Any]:
+    graph = Graph(WINDOW, label="f" if len(functions) == 1 else "")
+    for f in functions:
+        graph.add_curve(f, LOW, HIGH)
+    for px, py in dots:
+        graph.add_dot(float(px), float(py))
+    return graph.as_dict()
+
+
+def rule(a: Any, h: int, k: int) -> sp.Expr:
+    return a * (x - h) ** 2 + k
+
+
+def roots_parabola(rng: random.Random) -> tuple[Any, int, int, sp.Expr]:
+    """(a، r₁، r₂، الدالة): مقطعان صحيحان ورأس إحداثيه x صحيح."""
+    span = rng.choice(list(SPANS))
+    r1 = rng.randint(-5, 5 - span)
+    a = rng.choice(SPANS[span]) * rng.choice([1, -1])
+    return a, r1, r1 + span, a * (x - r1) * (x - r1 - span)
+
+
+def point(px: Any, py: Any) -> str:
+    return f"$({tex(px)},{tex(py)})$"
+
+
+@variant("1.1", G10, example=2)
+def coefficient_from_graph(rng: random.Random) -> Problem:
+    a, px = rng.choice(COEFFICIENT_POINTS)
+    sign = rng.choice([1, -1])
+    a, px = sp.sympify(a * sign), px * rng.choice([1, -1])
+    py = a * px**2
+    graph = plot(a * x**2, dots=((0, 0), (px, py)))
+    answer = m(a)
+    wrong, kinds = tagged_wrongs(
+        a, ("sign", -a), ("square", py / px), ("formula", 1 / a), ("coefficient", py)
+    )
+    return Problem(
+        "1.1",
+        f"{GIVEN} إذا كانت $f(x)=ax^2$، فما قيمة $a$؟",
+        answer,
+        wrong,
+        (
+            f"يمر التمثيل البياني بالنقطة {point(px, py)}.",
+            f"بالتعويض: ${tex(py)}=a({px})^2$، إذن $a={tex(a)}$.",
+        ),
+        "A",
+        {"type": "g10_graph_rule", "graph": graph, "f": a * x**2, "answer": answer, "text": answer},
+        graph=graph,
+        wrong_kinds=kinds,
+    )
+
+
+@variant("1.2", G10, example=3)
+def vertex_form_rule_from_graph(rng: random.Random) -> Problem:
+    a = rng.choice([1, 2, HALF]) * rng.choice([1, -1])
+    step = 2 if abs(a) == HALF else 1
+    h, k = nz(rng, -4, 4), nz(rng, -4, 4)
+    px, py = h + step, k + a * step**2
+    graph = plot(rule(a, h, k), dots=((h, k), (px, py)))
+    answer = f"$f(x)={vertex_form(a, h, k)}$"
+    wrong, kinds = tagged_wrongs(
+        answer,
+        ("sign", f"$f(x)={vertex_form(a, -h, k)}$"),
+        ("direction", f"$f(x)={vertex_form(-a, h, k)}$"),
+        ("swap", f"$f(x)={vertex_form(a, k, h)}$"),
+        ("sign", f"$f(x)={vertex_form(a, h, -k)}$"),
+    )
+    return Problem(
+        "1.2",
+        f"{GIVEN} اكتب قاعدة الدالة $f$ بصيغة الرأس.",
+        answer,
+        wrong,
+        (
+            f"الرأس {point(h, k)}، فتكون $f(x)=a(x-h)^2+k$ حيث $h={h}$ و$k={k}$.",
+            f"بتعويض النقطة {point(px, py)} نجد $a={tex(a)}$.",
+            f"إذن {answer}.",
+        ),
+        "A",
+        {"type": "g10_graph_rule", "graph": graph, "f": rule(a, h, k), "answer": answer, "text": answer},
+        graph=graph,
+        wrong_kinds=kinds,
+    )
+
+
+def option_problem(
+    lesson: str,
+    shown: str,
+    functions: tuple[sp.Expr, ...],
+    kinds: tuple[str, ...],
+    steps: tuple[str, ...],
+    level: str,
+) -> Problem:
+    """«أي رسم يمثّل الدالة»: functions أربع دوال أولها الصحيحة، وkinds أنواع أخطاء الثلاث الأخرى."""
+    graphs = tuple(plot(f) for f in functions)
+    return Problem(
+        lesson,
+        f"{WHICH} $f(x)={shown}$؟",
+        "graph:0",
+        OPTIONS,
+        steps,
+        level,
+        {"type": "g10_graph_choice", "f": functions[0], "options": graphs},
+        option_graphs=graphs,
+        wrong_kinds=kinds,
+        essay_ok=False,
+    )
+
+
+@variant("1.2", G10, example=3)
+def graph_of_vertex_form(rng: random.Random) -> Problem:
+    a, h, k = rng.choice([-1, 1]), nz(rng, -3, 3), nz(rng, -3, 3)
+    return option_problem(
+        "1.2",
+        vertex_form(a, h, k),
+        (rule(a, h, k), rule(a, -h, k), rule(a, h, -k), rule(-a, h, k)),
+        ("sign", "sign", "direction"),
+        (f"الرأس {point(h, k)}.", f"معامل المربع ${a}$، فيفتح القطع المكافئ إلى {opening(a)}."),
+        "K",
+    )
+
+
+def standard_choice(lesson: str, rng: random.Random, level: str, complete: bool) -> Problem:
+    a = 1 if complete else rng.choice([-1, 1])
+    h, k = nz(rng, -3, 3), nz(rng, -3, 3)
+    f = sp.expand(rule(a, h, k))
+    shape = (
+        f"بإكمال المربع: $f(x)={vertex_form(a, h, k)}$، فالرأس {point(h, k)}."
+        if complete
+        else f"محور التماثل $x={h}$ والرأس {point(h, k)}."
+    )
+    return option_problem(
+        lesson,
+        tex(f),
+        (rule(a, h, k), rule(a, -h, k), rule(a, h, -k), rule(-a, h, k)),
+        ("sign", "sign", "direction"),
+        (shape, f"معامل $x^2$ هو ${a}$، فيفتح القطع المكافئ إلى {opening(a)}."),
+        level,
+    )
+
+
+@variant("1.3", G10, example=2)
+def graph_of_standard_form(rng: random.Random) -> Problem:
+    return standard_choice("1.3", rng, "A", complete=False)
+
+
+@variant("2.5", G10, example=4)
+def graph_after_completing_square(rng: random.Random) -> Problem:
+    return standard_choice("2.5", rng, "A", complete=True)
+
+
+@variant("1.3", G10, example=2)
+def vertex_and_axis_from_graph(rng: random.Random) -> Problem:
+    a, h, k = rng.choice([-2, -1, 1, 2]), nz(rng, -4, 4), nz(rng, -4, 4)
+    graph = plot(rule(a, h, k), dots=((h, k),))
+
+    def described(vx: int, vy: int, axis: str) -> str:
+        return f"الرأس {point(vx, vy)} ومحور التماثل ${axis}$"
+
+    answer = described(h, k, f"x={h}")
+    wrong, kinds = tagged_wrongs(
+        answer,
+        ("sign", described(-h, k, f"x={-h}")),
+        ("swap", described(k, h, f"x={k}")),
+        ("concept", described(h, k, f"y={k}")),
+        ("sign", described(h, -k, f"x={h}")),
+    )
+    return Problem(
+        "1.3",
+        f"{GIVEN} حدّد إحداثيي الرأس ومعادلة محور التماثل.",
+        answer,
+        wrong,
+        (
+            f"الرأس هو النقطة {'العليا' if a < 0 else 'الدنيا'} في المنحنى: {point(h, k)}.",
+            f"محور التماثل المستقيم الرأسي المار بالرأس: $x={h}$.",
+        ),
+        "K",
+        {"type": "g10_graph_vertex", "graph": graph, "h": h, "k": k, "answer": answer, "text": answer},
+        graph=graph,
+        wrong_kinds=kinds,
+    )
+
+
+@variant("2.1", G10, example=1)
+def solutions_read_from_graph(rng: random.Random) -> Problem:
+    _, r1, r2, f = roots_parabola(rng)
+    graph = plot(f, dots=((r1, 0), (r2, 0)))
+    answer = solutions(r1, r2)
+    wrong, kinds = solution_wrongs(answer, r1, r2)
+    return Problem(
+        "2.1",
+        f"{GIVEN} ما حلول المعادلة $f(x)=0$؟",
+        answer,
+        wrong,
+        (
+            "حلول المعادلة $f(x)=0$ هي الإحداثيات $x$ لنقاط تقاطع التمثيل البياني مع المحور $x$.",
+            f"المقطعان $x$ هما ${r1}$ و${r2}$، إذن {answer}.",
+        ),
+        "K",
+        {"type": "g10_graph_roots", "graph": graph, "roots": (r1, r2), "answer": answer, "text": answer},
+        graph=graph,
+        wrong_kinds=kinds,
+    )
+
+
+@variant("2.2", G10, example=5)
+def factored_form_from_graph(rng: random.Random) -> Problem:
+    a, r1, r2, f = roots_parabola(rng)
+    graph = plot(f, dots=((r1, 0), (r2, 0), ((r1 + r2) // 2, f.subs(x, (r1 + r2) // 2))))
+
+    def written(c: Any, p: int, q: int) -> str:
+        return f"$f(x)={lead(c)}{product(p, q)}$"
+
+    answer = written(a, r1, r2)
+    wrong, kinds = tagged_wrongs(
+        answer,
+        ("sign", written(a, -r1, -r2)),
+        ("direction", written(-a, r1, r2)),
+        ("sign", written(a, -r1, r2)),
+        ("sign", written(a, r1, -r2)),
+        ("sign", written(-a, -r1, -r2)),
+    )
+    middle = (r1 + r2) // 2
+    return Problem(
+        "2.2",
+        f"{GIVEN} اكتب قاعدة الدالة $f$ بالصيغة التحليلية.",
+        answer,
+        wrong,
+        (
+            f"المقطعان $x$ هما ${r1}$ و${r2}$، فتكون $f(x)=a{product(r1, r2)}$.",
+            f"بتعويض الرأس {point(middle, f.subs(x, middle))} نجد $a={tex(sp.sympify(a))}$.",
+            f"إذن {answer}.",
+        ),
+        "A",
+        {"type": "g10_graph_rule", "graph": graph, "f": f, "answer": answer, "text": answer},
+        graph=graph,
+        wrong_kinds=kinds,
+    )
+
+
+@variant("2.6", G10, example=4)
+def discriminant_sign_from_graph(rng: random.Random) -> Problem:
+    count = rng.choice([0, 1, 2])
+    a, h = rng.choice([-1, 1]), rng.randint(-4, 4)
+    size = rng.choice([1, 4])
+    k = 0 if count == 1 else (-a * size if count == 2 else a * size)
+    graph = plot(rule(a, h, k))
+    answer = DISCRIMINANT[count]
+    wrong = (
+        *(text for n, text in DISCRIMINANT.items() if n != count),
+        "المميّز سالب، وللمعادلة حلّان حقيقيان",
+    )
+    touches = {0: "لا يقطع المحور $x$", 1: "يمسّ المحور $x$ في نقطة واحدة", 2: "يقطع المحور $x$ في نقطتين"}
+    return Problem(
+        "2.6",
+        f"{GIVEN} ماذا تستنتج عن مميّز المعادلة $f(x)=0$ وعدد حلولها الحقيقية؟",
+        answer,
+        wrong,
+        (f"التمثيل البياني {touches[count]}.", f"إذن {answer}."),
+        "A",
+        {
+            "type": "g10_graph_root_count",
+            "graph": graph,
+            "count": count,
+            "answer": answer,
+            "text": DISCRIMINANT[count],
+        },
+        graph=graph,
+        wrong_kinds=("concept", "concept", "concept"),
+    )
+
+
+@variant("2.8", G10, example=2)
+def system_solutions_from_graph(rng: random.Random) -> Problem:
+    while True:
+        a, slope, shift = rng.choice([-1, 1]), rng.choice([-2, -1, 1, 2]), rng.randint(-3, 3)
+        p = rng.randint(-4, 2)
+        q = p + rng.choice([2, 3, 4])
+        y1, y2 = slope * p + shift, slope * q + shift
+        line = slope * x + shift
+        f = sp.expand(line + a * (x - p) * (x - q))
+        vertex = sp.solve(sp.diff(f, x), x)[0]
+        # النقطتان والرأس داخل النافذة، والإحداثيان مختلفان حتى يكون خطأ التبديل بديلًا حقيقيًا
+        if max(abs(y1), abs(y2), abs(f.subs(x, vertex))) <= 6 and (p, q) != (y1, y2) and abs(vertex) <= 6:
+            break
+    graph = plot(f, line, dots=((p, y1), (q, y2)))
+
+    def pair(first: tuple[int, int], second: tuple[int, int]) -> str:
+        return f"{point(*first)} و{point(*second)}"
+
+    answer = pair((p, y1), (q, y2))
+    wrong, kinds = tagged_wrongs(
+        answer,
+        ("swap", pair((y1, p), (y2, q))),
+        ("sign", pair((-p, y1), (-q, y2))),
+        ("sign", pair((p, -y1), (q, -y2))),
+        ("nearby", pair((p, y1 + 1), (q, y2 + 1))),
+    )
+    return Problem(
+        "2.8",
+        "يبيّن الشكل التمثيل البياني لنظام من معادلة خطية وأخرى تربيعية. ما حل النظام؟",
+        answer,
+        wrong,
+        (
+            "حل النظام نقاط تقاطع المستقيم مع القطع المكافئ.",
+            f"يتقاطعان في {answer}.",
+        ),
+        "K",
+        {
+            "type": "g10_graph_system",
+            "graph": graph,
+            "points": ((p, y1), (q, y2)),
+            "answer": answer,
+            "text": answer,
+        },
+        graph=graph,
+        wrong_kinds=kinds,
+    )
+
+
+@variant("2.9", G10, example=2)
+def inequality_read_from_graph(rng: random.Random) -> Problem:
+    a, r1, r2, f = roots_parabola(rng)
+    op = rng.choice(list(OP_TEX))
+    graph = plot(f, dots=((r1, 0), (r2, 0)))
+    answer, intervals, pieces, others = solved_inequality(1 if a > 0 else -1, r1, r2, op)
+    above = op in (">", ">=")
+    return Problem(
+        "2.9",
+        f"{GIVEN} ما حل المتباينة $f(x){OP_TEX[op]} 0$؟",
+        answer,
+        others,
+        (
+            f"المتباينة تحوي الرمز «{OP_NAMES[op]}»، فنحدّد الجزء من المنحنى الذي يقع "
+            f"{'فوق' if above else 'تحت'} المحور $x$.",
+            f"المقطعان $x$ هما ${r1}$ و${r2}$.",
+            f"إذن حل المتباينة {answer}، أي {intervals}.",
+        ),
+        "K",
+        {"type": "g10_graph_inequality", "graph": graph, "op": op, "pieces": pieces},
+        graph=graph,
+        wrong_kinds=OTHERS_KINDS,
+    )

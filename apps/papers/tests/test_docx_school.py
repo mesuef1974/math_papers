@@ -157,7 +157,9 @@ def test_nested_option_tables_add_no_blank_lines():
     assert nested
     for tbl in nested:
         previous = tbl.getprevious()
-        assert previous is None or previous.tag != f"{W}p" or "".join(previous.itertext()).strip()
+        # فقرة الرسم قبل البدائل ليست سطرًا فارغًا
+        drawn = previous is not None and previous.find(f".//{W}drawing") is not None
+        assert previous is None or previous.tag != f"{W}p" or drawn or "".join(previous.itertext()).strip()
         after = tbl.getnext()
         spacing = after.find(f"{W}pPr/{W}spacing")
         assert (

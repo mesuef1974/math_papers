@@ -1043,6 +1043,79 @@ def assert_inflections(c):
         assert number(c["f"], p) == pytest.approx(float(height))
 
 
+def curve_matches(graph, f, tol=0.05):
+    """المنحنى المرسوم يوافق f في كل نقطة مقروءة، ويوجد ما يكفي من النقاط للمقارنة."""
+    seen = 0
+    for i in range(-27, 28):
+        px = i / 4
+        py = one(graph, px)
+        if py is None:
+            continue
+        if abs(py - float(f.subs(x, px))) > tol:
+            return False
+        seen += 1
+    return seen >= 4
+
+
+def assert_g10_graph_rule(c):
+    assert curve_matches(c["graph"], c["f"])
+    assert c["answer"] == c["text"]
+
+
+def assert_g10_graph_choice(c):
+    first, *others = c["options"]
+    assert curve_matches(first, c["f"])
+    assert not any(curve_matches(other, c["f"]) for other in others)
+
+
+def assert_g10_graph_vertex(c):
+    graph, h, k = c["graph"], c["h"], c["k"]
+    assert one(graph, h) == pytest.approx(k, abs=0.05)
+    assert one(graph, h - 1) == pytest.approx(one(graph, h + 1), abs=0.05)
+    assert c["answer"] == c["text"]
+
+
+def drawn_signs(graph):
+    return [one(graph, i / 10 + 0.05) for i in range(-69, 69)]
+
+
+def assert_g10_graph_roots(c):
+    graph = c["graph"]
+    for root in c["roots"]:
+        assert one(graph, root) == pytest.approx(0, abs=0.05)
+        assert one(graph, root - 0.5) * one(graph, root + 0.5) < 0
+    values = [v for v in drawn_signs(graph) if v is not None]
+    assert sum((a > 0) != (b > 0) for a, b in zip(values, values[1:], strict=False)) == 2
+
+
+def assert_g10_graph_root_count(c):
+    values = [v for v in drawn_signs(c["graph"]) if v is not None]
+    changes = sum((a > 0) != (b > 0) for a, b in zip(values, values[1:], strict=False))
+    touching = changes == 0 and min(abs(v) for v in values) < 0.01
+    assert c["count"] == (1 if touching else changes)
+    assert c["answer"] == c["text"]
+
+
+def assert_g10_graph_system(c):
+    for px, py in c["points"]:
+        values = value_at(c["graph"], px)
+        assert len(values) == 2, (px, values)
+        assert values == pytest.approx([py, py], abs=0.05)
+
+
+def assert_g10_graph_inequality(c):
+    holds = {"<": operator.lt, ">": operator.gt, "<=": operator.le, ">=": operator.ge}[c["op"]]
+    for i in range(-27, 28):
+        px = i / 4
+        py = one(c["graph"], px)
+        if py is None or abs(py) < 0.05:
+            continue
+        inside = any(
+            (low is None or px > low) and (high is None or px < high) for low, high, _, _ in c["pieces"]
+        )
+        assert holds(py, 0) == inside, (px, py, c["pieces"])
+
+
 CHECKS = {
     "rational_equation": assert_rational_equation,
     "excluded_values": assert_excluded_values,
@@ -1130,6 +1203,13 @@ CHECKS = {
     "monotone_pieces": assert_monotone_pieces,
     "extrema": assert_extrema,
     "absolute_line": assert_absolute_line,
+    "g10_graph_rule": assert_g10_graph_rule,
+    "g10_graph_choice": assert_g10_graph_choice,
+    "g10_graph_vertex": assert_g10_graph_vertex,
+    "g10_graph_roots": assert_g10_graph_roots,
+    "g10_graph_root_count": assert_g10_graph_root_count,
+    "g10_graph_system": assert_g10_graph_system,
+    "g10_graph_inequality": assert_g10_graph_inequality,
     "concave_set": assert_concave_set,
     "inflections": assert_inflections,
 }
@@ -1405,3 +1485,13 @@ def test_twenty_question_worksheet_for_every_lesson_and_level():
             for _ in range(20):
                 used.add(generate(lesson, rng, "essay", used, level).key)
             assert len(used) == 20, (lesson, level)
+
+
+@pytest.mark.parametrize("lesson", ["1.1", "1.2", "1.3", "2.1", "2.2", "2.5", "2.6", "2.8", "2.9"])
+def test_grade10_parabola_lessons_have_a_drawn_variant(lesson):
+    drawn = [
+        fn
+        for fn in REGISTRY[(GRADE10_SLUG, lesson)]
+        if (p := fn(random.Random(0))).graph is not None or p.option_graphs
+    ]
+    assert drawn, f"الدرس {lesson} بلا صيغة برسم"

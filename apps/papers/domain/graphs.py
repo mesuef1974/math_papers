@@ -34,7 +34,7 @@ class Window:
 @dataclass
 class Graph:
     window: Window
-    label: str = "f"  # اسم الدالة المرسومة: f أو f′ أو f′′
+    label: str = "f"  # اسم الدالة المرسومة: f أو f′ أو f′′؛ فارغ لرسم أكثر من دالة فلا تسمية تحته
     curves: list[list[tuple[float, float]]] = field(default_factory=list)
     dots: list[tuple[float, float, bool]] = field(default_factory=list)  # (x, y, مغلقة؟)
     asymptotes: list[float] = field(default_factory=list)  # خطوط رأسية متقطعة
