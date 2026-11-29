@@ -130,6 +130,8 @@ class PrepSheet:
     kind: str = "lesson"  # أو نوع حصة غير الدرس (`non_lesson.KINDS`)
     papers: tuple[PaperLink, ...] = ()  # أوراق «أوراق» المرتبطة بحصة غير الدرس
     scope: tuple[str, ...] = ()  # دروس نطاق حصة غير الدرس
+    competencies: tuple[str, ...] = ()  # خيارات القالب المؤشَّرة (مفاتيح من صف الدرس في الخطة)
+    core_values: tuple[str, ...] = ()
 
     @property
     def pending(self) -> bool:
@@ -341,6 +343,8 @@ def prep_sheet(
     semester: int,
     grade: str,
     standard_texts: Mapping[str, str] | None = None,
+    competencies: tuple[str, ...] = (),
+    core_values: tuple[str, ...] = (),
 ) -> PrepSheet:
     titles = {slug: s.title for slug, s in library.items()}
     stages = {s.name: s for s in prep.stages}
@@ -351,6 +355,8 @@ def prep_sheet(
         lesson=prep.lesson,
         lesson_title=lesson_title,
         terms=prep.terms,
+        competencies=competencies,
+        core_values=core_values,
         unit=prep.unit,
         k=prep.k,
         n=prep.n,

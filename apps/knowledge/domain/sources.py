@@ -31,6 +31,23 @@ SCOPES = ("full", "first_half", "second_half")
 PLAN_ITEM_KINDS = ("lesson", "review", "quiz", "orientation", "exam", "project", "support")
 CLOSURE_KINDS = ("exam", "break", "holiday", "other")
 WEEKDAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# خيارات «الكفايات الأساسية» و«القيم الأساسية» في قالب التحضير: المفتاح → نص الخيار في القالب (لا في الخطة)
+COMPETENCIES = {
+    "creative_critical": "التفكير الإبداعي والتفكير الناقد",
+    "linguistic": "الكفاية اللغوية",
+    "numeracy": "الكفاية العددية",
+    "communication": "التواصل",
+    "collaboration": "التعاون والمشاركة",
+    "inquiry": "التقصي والبحث",
+    "problem_solving": "حل المشكلات",
+}
+CORE_VALUES = {
+    "islamic": "القيم الإسلامية",
+    "heritage": "التراث الثقافي العربي والقطري",
+    "respect": "الاحترام والتعاطف",
+    "positivity": "الإيجابية والمثابرة",
+    "integrity": "الحقوق والمسؤولية والنزاهة الشخصية",
+}
 
 
 class Strict(BaseModel):
@@ -136,6 +153,8 @@ class PlanItemData(Strict):
     lesson: str | None = Field(default=None, pattern=LESSON_CODE)
     unit: int | None = Field(default=None, ge=1, le=30)
     scope: Literal[*ASSESSMENTS] | None = None  # type: ignore[valid-type]
+    competencies: list[Literal[*COMPETENCIES]] = Field(default_factory=list)  # type: ignore[valid-type]
+    core_values: list[Literal[*CORE_VALUES]] = Field(default_factory=list)  # type: ignore[valid-type]
 
 
 class PlanWeekData(Strict):

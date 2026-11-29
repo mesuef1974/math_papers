@@ -106,10 +106,14 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> PackageVi
     except PlanningError:
         deck = ""  # العرض لا يُبنى بعد (مقاطع غير منشورة): نشرها لاحقًا يجعل الباقة قديمة
     package = selectors.period_package(item, siblings)
+    parts = [prep_digest(item.prep), print_profile(owner), deck]
+    marks = selectors.plan_marks(course, lesson, item.period.week)
+    if any(marks):  # بلا تأشير تبقى بصمة الباقات السابقة كما هي
+        parts.append(marks)
     return PackageView(
         tuple(sheet.title for sheet in package.sheets),
         tuple(note.message for note in package.notes),
-        _signature([prep_digest(item.prep), print_profile(owner), deck]),
+        _signature(parts),
     )
 
 

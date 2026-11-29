@@ -36,6 +36,8 @@ class PlanEntry:
     lesson: str | None = None  # للدرس: رمزه مثل "2.6"
     unit: int | None = None  # لاختبار الوحدة
     scope: str | None = None  # "midterm" أو "final" للمراجعة والاختبار
+    competencies: tuple[str, ...] = ()  # مفاتيح خيارات قالب التحضير لصف الدرس
+    core_values: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -91,7 +93,15 @@ def _entry(raw: dict) -> PlanEntry:
     kind = raw["kind"]
     if kind not in ITEM_KINDS:
         raise PlanningError(f"نوع بند غير معروف في الخطة: {kind}")
-    entry = PlanEntry(kind, int(raw["periods"]), raw.get("lesson"), raw.get("unit"), raw.get("scope"))
+    entry = PlanEntry(
+        kind,
+        int(raw["periods"]),
+        raw.get("lesson"),
+        raw.get("unit"),
+        raw.get("scope"),
+        tuple(raw.get("competencies") or ()),
+        tuple(raw.get("core_values") or ()),
+    )
     if entry.periods < 1:
         raise PlanningError(f"بند بلا حصص في الخطة: {entry.key}")
     if kind == "lesson" and not entry.lesson:
