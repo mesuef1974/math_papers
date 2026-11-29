@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from docx import Document
@@ -9,16 +10,16 @@ from docx.oxml.ns import qn
 
 from apps.curriculum.models import PlanEntry
 from apps.knowledge.domain.sources import COMPETENCIES, CORE_VALUES
-from apps.planning import selectors
-from apps.planning.prep_word import CHECKED, OPTION_ROWS, prep_docx
+from apps.planning import prep_word, selectors
+from apps.planning.prep_word import CHECKED, EMPTY, OPTION_ROWS, prep_docx
 
 from .test_ministry_prep_template import _sheet
 
 LABELS = {*COMPETENCIES.values(), *CORE_VALUES.values()}
 
 
-def _options(data: bytes) -> dict[str, bool]:
-    """كل خيار في القالب وهل هو مؤشَّر."""
+def _options(data: bytes) -> dict[str, str]:
+    """كل خيار في القالب ورمز مربعه."""
     document = Document(BytesIO(data))
     numbering = document.part.numbering_part.element
     abstract = {
@@ -37,21 +38,24 @@ def _options(data: bytes) -> dict[str, bool]:
                 continue
             symbol = p.find(".//" + qn("w:sym"))
             if symbol is not None:
-                out[text] = symbol.get(qn("w:char")) == "F0FE"
+                out[text] = chr(int(symbol.get(qn("w:char")), 16))
             else:
                 num = p.find(".//" + qn("w:numId")).get(qn("w:val"))
-                out[text] = bullets[abstract[num]] == CHECKED
+                out[text] = bullets[abstract[num]]
     return out
 
 
 def test_nothing_is_ticked_without_data():
     options = _options(prep_docx(_sheet(1), "معلم"))
-    assert set(options) == LABELS and not any(options.values())
+    template = Path(prep_word.__file__).parent / "word" / "assets" / "ministry" / "prep.docx"
+    assert set(options) == LABELS and options == _options(template.read_bytes())
 
 
 def test_only_the_given_options_are_ticked():
     sheet = replace(_sheet(1), competencies=("numeracy", "problem_solving"), core_values=("respect",))
-    ticked = {text for text, on in _options(prep_docx(sheet, "معلم")).items() if on}
+    options = _options(prep_docx(sheet, "معلم"))
+    ticked = {text for text, mark in options.items() if mark == CHECKED}
+    assert {mark for text, mark in options.items() if text not in ticked} == {EMPTY}
     assert ticked == {COMPETENCIES["numeracy"], COMPETENCIES["problem_solving"], CORE_VALUES["respect"]}
 
 
