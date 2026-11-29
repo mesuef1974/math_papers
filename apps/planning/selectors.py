@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 
 from django.contrib.auth.models import AbstractBaseUser
 from django.db.models import Count, Prefetch, Q, QuerySet
@@ -732,6 +733,12 @@ def entry_items(owner: AbstractBaseUser, course: str, lesson: str) -> dict:
     return {"course": course, "lesson": lesson, "items": rows}
 
 
+def _week_dates(course: str, week: int) -> tuple[date, date]:
+    """تاريخا بداية أسبوع الخطة الفصلية ونهايته."""
+    found = next(w for w in term_plan(course).weeks if w.n == week)
+    return found.start, found.end
+
+
 def _render(course: str, item: PreparedPeriod, prep: PeriodPrep) -> PrepSheet:
     found = _plan_course(course)
     title = lessons(found).filter(code=prep.lesson).values_list("title", flat=True).first() or ""
@@ -741,6 +748,7 @@ def _render(course: str, item: PreparedPeriod, prep: PeriodPrep) -> PrepSheet:
         {s.slug: s for s in load_library()},
         lesson_title=title,
         week=item.period.week,
+        week_dates=_week_dates(course, item.period.week),
         number=item.period.number,
         year=found.academic_year,
         semester=found.semester,
@@ -767,6 +775,7 @@ def non_lesson_sheet_of(course: str, slug: str, k: int) -> PrepSheet | None:
         item.prep,
         item.checks,
         week=item.period.week,
+        week_dates=_week_dates(course, item.period.week),
         number=item.period.number,
         year=found.academic_year,
         semester=found.semester,
