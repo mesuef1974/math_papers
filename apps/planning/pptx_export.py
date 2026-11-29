@@ -24,13 +24,18 @@ WIDTH, HEIGHT = 12192000, 6858000  # 13.333in × 7.5in
 EMU_PER_INCH = 914400
 BRAND, GOLD, INK, WHITE = "8E2433", "DB943C", "1F2430", "FFFFFF"  # BRAND = --color-brand في print.css
 PALETTE = frozenset({BRAND, GOLD, INK, WHITE})
+SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 FONT = "Arial"
 TITLE_FONT = "Cairo"
 LOCKUP = Path(__file__).resolve().parents[1] / "papers" / "word" / "assets" / "lockup.png"
 LOCKUP_RATIO = 2475 / 1024
 LOCKUP_ALT = "أوراق"
+# قالب المالك (قرار 2026-11-28): شعار الوزارة والشارة على الغلاف أبيضَين، وفي التذييل بجانب رمز «أوراق»
+DECK_ASSETS = Path(__file__).parent / "word" / "assets" / "deck"
+MINISTRY_ALT, EMBLEM_ALT = "وزارة التربية والتعليم والتعليم العالي", "شارة دولة قطر"
+MARK_CROP = 54578  # رمز «أوراق» وحده من الشعار المقفل (من 100000 يُقص من يساره)
+SHARED = "shared_"  # وسيط مشترك بين الشرائح: جزء واحد في الحزمة لا نسخة لكل شريحة
 COPYRIGHT_NAME = "سفيان مسيف"  # نظير COPYRIGHT_* في word/builder.py وutils/brand.ts
-COPYRIGHT_PHONE = "55296286"
 FOOT_PT = 14
 MARGIN = 600000
 BAR_H = 1000000
@@ -171,15 +176,39 @@ class _Canvas:
         )
 
     def picture(self, png: bytes, x: int, y: int, cx: int, cy: int, descr: str, name: str = "صورة") -> None:
-        i = self._id()
         part = f"image{len(self.media) + 1}.png"
         self.media.append((part, png))
-        rid = f"rId{len(self.media) + 1}"  # rId1 للتخطيط
+        self._pic(
+            f'<a:blip r:embed="rId{len(self.media) + 1}"/>', (x, y, cx, cy), descr, name
+        )  # rId1 للتخطيط
+
+    def asset(
+        self, path: Path, box: tuple[int, int, int, int], descr: str, name: str, crop_left: int = 0
+    ) -> None:
+        """صورة من أصول القالب مشتركة بين الشرائح. SVG بامتداد `asvg` كما يحفظها PowerPoint."""
+        part = SHARED + path.name
+        if all(existing != part for existing, _ in self.media):
+            self.media.append((part, path.read_bytes()))
+        rid = next(i for i, (existing, _) in enumerate(self.media) if existing == part) + 2
+        if path.suffix == ".svg":
+            blip = (
+                '<a:blip><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">'
+                f'<asvg:svgBlip xmlns:asvg="{SVG_NS}" r:embed="rId{rid}"/></a:ext></a:extLst></a:blip>'
+            )
+        else:
+            blip = f'<a:blip r:embed="rId{rid}"/>'
+        self._pic(blip, box, descr, name, f'<a:srcRect l="{crop_left}"/>' if crop_left else "")
+
+    def _pic(self, blip: str, box: tuple[int, int, int, int], descr: str, name: str, crop: str = "") -> None:
+        i = self._id()
+        x, y, cx, cy = box
+        alt = escape(descr, {'"': "&quot;"})
         self.shapes.append(
-            f'<p:pic><p:nvPicPr><p:cNvPr id="{i}" name="{name} {i}" descr="{escape(descr, {chr(34): "&quot;"})}"/>'
-            f'<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill>'
-            f'<a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>'
-            f'<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+            f'<p:pic><p:nvPicPr><p:cNvPr id="{i}" name="{name} {i}" descr="{alt}"/>'
+            '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill>'
+            f"{blip}{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>"
+            f'<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
         )
 
     def xml(self) -> str:
@@ -189,23 +218,32 @@ class _Canvas:
         )
 
 
-def _lockup(c: _Canvas, lockup: bytes, cy: int, y: int) -> None:
-    cx = round(cy * LOCKUP_RATIO)
-    c.picture(lockup, WIDTH - MARGIN - cx, y, cx, cy, LOCKUP_ALT, name="شعار")
-
-
-def _footer(c: _Canvas, lockup: bytes, k: int, n: int) -> None:
-    c.rect(MARGIN, FOOT_Y - 30000, WIDTH - 2 * MARGIN, 12000, GOLD)
-    _lockup(c, lockup, FOOT_H - 60000, FOOT_Y + 20000)
+def _brand_footer(c: _Canvas) -> None:
+    """رمز «أوراق» والشارة وشعار الوزارة يمينًا، و«© الاسم» يسارًا."""
+    c.asset(LOCKUP, (8497824, FOOT_Y, 461094, FOOT_H), LOCKUP_ALT, "شعار", MARK_CROP)
+    c.asset(DECK_ASSETS / "emblem-maroon.svg", (9132563, FOOT_Y, 775942, 416261), EMBLEM_ALT, "شارة")
+    c.asset(DECK_ASSETS / "ministry-grey.png", (10082150, 6334689, 2014225, 420234), MINISTRY_ALT, "وزارة")
     c.text(
         MARGIN,
         FOOT_Y,
         5000000,
         FOOT_H,
-        [_para(f"© {COPYRIGHT_NAME}  {COPYRIGHT_PHONE}", FOOT_PT, INK, algn="l")],
+        [_para(f"© {COPYRIGHT_NAME}", FOOT_PT, INK, algn="l")],
         anchor="ctr",
         name="تذييل",
     )
+
+
+def _cover_brand(c: _Canvas, school: str) -> None:
+    c.asset(DECK_ASSETS / "ministry-white.png", (9454776, 103711, 2641600, 551125), MINISTRY_ALT, "وزارة")
+    c.asset(DECK_ASSETS / "emblem-white.svg", (11324058, 947836, 775942, 416261), EMBLEM_ALT, "شارة")
+    if school:
+        c.text(7300000, 1000000, 4000000, 320000, [_para(school, 12, WHITE, font=TITLE_FONT)], name="مدرسة")
+
+
+def _footer(c: _Canvas, k: int, n: int) -> None:
+    c.rect(MARGIN, FOOT_Y - 30000, WIDTH - 2 * MARGIN, 12000, GOLD)
+    _brand_footer(c)
     # رقم الشريحة بكلمات عربية لا «k / n»: الخطوط المائلة بين رقمين تنقلب في فقرة RTL فتُقرأ «n / k»
     c.text(
         WIDTH // 2 - 1500000,
@@ -256,7 +294,7 @@ def _stage_strip(c: _Canvas, slide: PeriodSlide, phases: tuple[str, ...]) -> Non
     )
 
 
-def _render(slide: PeriodSlide, lockup: bytes, k: int, n: int, phases: tuple[str, ...] = ()) -> _Canvas:
+def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), school: str = "") -> _Canvas:
     """الترتيب في الشجرة ترتيب القراءة: العنوان أولًا ثم المحتوى ثم التذييل."""
     c = _Canvas(layout=layout_of(slide))
     x, y, cx, cy = CONTENT_BOX
@@ -280,7 +318,8 @@ def _render(slide: PeriodSlide, lockup: bytes, k: int, n: int, phases: tuple[str
             [_para(b, slide.body_pt, INK, algn="ctr") for b in slide.bullets],
             anchor="ctr",
         )
-        _lockup(c, lockup, 600000, HEIGHT - 300000 - 600000)
+        _cover_brand(c, school)
+        _brand_footer(c)
         return c
     c.rect(0, 0, WIDTH, BAR_H, BRAND)
     staged = bool(phases) and slide.phase in phases
@@ -300,7 +339,7 @@ def _render(slide: PeriodSlide, lockup: bytes, k: int, n: int, phases: tuple[str
         c.picture(slide.clip.png, x + (cx - w) // 2, y + (cy - h) // 2, w, h, slide.alt, name=CLIP_PREFIX)
     elif slide.bullets:
         c.text(x, y, cx, cy, [_para(b, slide.body_pt, INK, bullet=True) for b in slide.bullets])
-    _footer(c, lockup, k, n)
+    _footer(c, k, n)
     return c
 
 
@@ -381,13 +420,17 @@ NOTES_MASTER = (
 )
 
 
-def build_period_pptx(deck: PeriodDeck) -> bytes:
-    """ملف PPTX للحصة: شريحة لكل شريحة في النموذج بترتيبه، ولكل شريحة صفحة ملاحظات بجانب المعلم."""
-    lockup = LOCKUP.read_bytes()
+def _media_name(k: int, name: str) -> str:
+    return name if name.startswith(SHARED) else f"slide{k}_{name}"
+
+
+def build_period_pptx(deck: PeriodDeck, school: str = "") -> bytes:
+    """ملف PPTX للحصة: شريحة لكل شريحة في النموذج بترتيبه، ولكل شريحة صفحة ملاحظات بجانب المعلم. `school` اسم المدرسة
+    على الغلاف من ملف طباعة المعلم، وبلا اسم لا سطر."""
     n = len(deck.slides)
     present = {s.phase for s in deck.slides}
     phases = tuple(p for p in STAGE_SHORT if p in present)  # مراحل هذا العرض بترتيبها
-    canvases = [_render(s, lockup, k, n, phases) for k, s in enumerate(deck.slides, start=1)]
+    canvases = [_render(s, k, n, phases, school) for k, s in enumerate(deck.slides, start=1)]
     overrides = [
         ("/ppt/presentation.xml", CT_PML + "presentation.main+xml"),
         ("/ppt/slideMasters/slideMaster1.xml", CT_PML + "slideMaster+xml"),
@@ -402,7 +445,7 @@ def build_period_pptx(deck: PeriodDeck) -> bytes:
     content_types = (
         f'{XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-        '<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>'
+        '<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="svg" ContentType="image/svg+xml"/>'
         + "".join(f'<Override PartName="{p}" ContentType="{t}"/>' for p, t in overrides)
         + "</Types>"
     )
@@ -465,7 +508,7 @@ def build_period_pptx(deck: PeriodDeck) -> bytes:
         parts[f"ppt/slides/_rels/slide{k}.xml.rels"] = _rels(
             [("rId1", f"{REL}/slideLayout", f"../slideLayouts/slideLayout{c.layout}.xml")]
             + [
-                (f"rId{j + 2}", f"{REL}/image", f"../media/slide{k}_{name}")
+                (f"rId{j + 2}", f"{REL}/image", f"../media/{_media_name(k, name)}")
                 for j, (name, _) in enumerate(c.media)
             ]
             + [(f"rId{len(c.media) + 2}", f"{REL}/notesSlide", f"../notesSlides/notesSlide{k}.xml")]
@@ -479,7 +522,7 @@ def build_period_pptx(deck: PeriodDeck) -> bytes:
         )
     for k, c in enumerate(canvases, start=1):
         for name, data in c.media:
-            parts[f"ppt/media/slide{k}_{name}"] = data
+            parts[f"ppt/media/{_media_name(k, name)}"] = data
 
     out = BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:

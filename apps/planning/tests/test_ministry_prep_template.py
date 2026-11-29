@@ -126,3 +126,15 @@ def test_each_objective_keeps_its_teach_and_check_rows_on_one_page():
         assert row._tr.find(qn("w:trPr")).find(qn("w:cantSplit")) is not None
         keeps = row._tr.find(".//" + qn("w:keepNext")) is not None
         assert keeps == (index % 2 == 0)  # صف التعليم يلصق بصف التحقق الذي بعده فقط
+
+
+def test_template_header_carries_the_ministry_logo_and_footer_keeps_the_year_field():
+    """ترويسة المالك (2026-11-28): صورتان في الترويسة، ورمز العام باقٍ في التذييل يُملأ عند التوليد."""
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from apps.planning.prep_word import TEMPLATE
+
+    with ZipFile(BytesIO(TEMPLATE)) as z:
+        assert {"word/media/image1.png", "word/media/image2.png"} <= set(z.namelist())
+        assert "{year}" in z.read("word/footer1.xml").decode("utf-8")
