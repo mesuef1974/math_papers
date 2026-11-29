@@ -739,9 +739,20 @@ def _week_dates(course: str, week: int) -> tuple[date, date]:
     return found.start, found.end
 
 
+def plan_marks(course: str, lesson: str, week: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """مفاتيح الكفايات والقيم من صفوف الدرس في أسبوع الحصة من الخطة الفصلية."""
+    found = next(w for w in term_plan(course).weeks if w.n == week)
+    rows = [e for e in found.entries if e.kind == "lesson" and e.lesson == lesson]
+    return (
+        tuple(dict.fromkeys(key for e in rows for key in e.competencies)),
+        tuple(dict.fromkeys(key for e in rows for key in e.core_values)),
+    )
+
+
 def _render(course: str, item: PreparedPeriod, prep: PeriodPrep) -> PrepSheet:
     found = _plan_course(course)
     title = lessons(found).filter(code=prep.lesson).values_list("title", flat=True).first() or ""
+    competencies, core_values = plan_marks(course, prep.lesson, item.period.week)
     return prep_sheet(
         prep,
         item.checks,
@@ -754,6 +765,8 @@ def _render(course: str, item: PreparedPeriod, prep: PeriodPrep) -> PrepSheet:
         semester=found.semester,
         grade=grade_label(found.grade, found.track),
         standard_texts=approved_standards(course),
+        competencies=competencies,
+        core_values=core_values,
     )
 
 

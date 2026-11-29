@@ -121,6 +121,8 @@ def term_plan_data(course_slug: str) -> tuple[Course, dict]:
                         "lesson": e.lesson.code if e.lesson_id else None,
                         "unit": e.unit,
                         "scope": e.scope or None,
+                        "competencies": e.competencies or [],
+                        "core_values": e.core_values or [],
                     }
                     for e in week.entries.all()
                 ],

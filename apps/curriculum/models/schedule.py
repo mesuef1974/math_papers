@@ -145,6 +145,9 @@ class PlanEntry(models.Model):
     lesson = models.ForeignKey(Lesson, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     unit = models.PositiveSmallIntegerField(null=True, blank=True)  # لاختبار الوحدة
     scope = models.CharField(max_length=8, choices=ExamScope.choices, blank=True)  # للمراجعة والاختبار
+    # مفاتيح خيارات قالب التحضير من صف الدرس في الخطة؛ NULL حين لا بيانات
+    competencies = models.JSONField(null=True, blank=True)
+    core_values = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ["week_id", "order"]

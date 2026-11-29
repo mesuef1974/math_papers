@@ -1,4 +1,5 @@
 """مستخرج الخطة الفصلية للوزارة من PDF إلى `term_plan.json` لمقرر: أعداد وتواريخ وفئات فقط، بلا نص من الوثيقة.
+خلايا الكفايات والقيم في صف الدرس تُحوَّل إلى مفاتيح خيارات قالب التحضير، وما لا يطابق خيارًا خطأ.
 
     python -m tools.extraction.term_plan <ملف PDF> --course <المقرر> [--out <مسار>] [--check <term_plan.json مرجعي>]
 
@@ -22,6 +23,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+
+from apps.knowledge.domain.sources import COMPETENCIES, CORE_VALUES
 
 from .text import norm, squash
 
@@ -98,18 +101,54 @@ def _lesson_order(code: str) -> tuple[int, ...]:
 
 
 _HEADER = {"periods": "الحصص", "lesson": "الدروس", "time": "الزمن", "unit": "الوحدة"}
+_OPTION_HEADER = {"competencies": "الكفايات", "core_values": "القيم"}
+_OPTIONS = {"competencies": COMPETENCIES, "core_values": CORE_VALUES}
+_NOT_LETTER = re.compile(r"[\W\d_]")
 _ENRICHMENT = "ثرا"  # جذع «الإثرائية» بين همزتيها
 
 
 def _columns(row: Row) -> dict[str, int] | None:
-    """أعمدة الجدول الرئيسي من كلمات ترويسته، أو None إن لم يكن الصف ترويسته (عمود الوحدة اختياري)."""
+    """أعمدة الجدول الرئيسي من كلمات ترويسته، أو None إن لم يكن الصف ترويسته.
+
+    أعمدة الوحدة والكفايات والقيم اختيارية.
+    """
     found: dict[str, int] = {}
     for index, cell in enumerate(row):
         key = _key(cell or "")
+        option = next((name for name, word in _OPTION_HEADER.items() if _has(key, word)), None)
+        if option:  # ترويسته قد تذكر الدروس: لا تُحسب لعمود آخر
+            found.setdefault(option, index)
+            continue
         for name, word in _HEADER.items():
             if _has(key, word):
                 found.setdefault(name, index)
     return found if {"periods", "lesson", "time"} <= found.keys() else None
+
+
+def _letters(text: str) -> str:
+    return _NOT_LETTER.sub("", _key(text))
+
+
+def option_keys(cell: str, name: str) -> list[str] | None:
+    """مفاتيح خيارات خلية كفايات أو قيم، أو None إن بقي فيها ما لا يطابق خيارًا.
+
+    الخلية تُقسَّم كاملةً إلى نصوص خيارات القالب (بينها واو أو رموز وأسطر، وقد يلتف الخيار على سطرين).
+    """
+    labels = {key: _letters(label) for key, label in _OPTIONS[name].items()}
+
+    def split(rest: str) -> set[str] | None:
+        if not rest:
+            return set()
+        for key, label in labels.items():
+            for joined in (label, "و" + label):
+                if rest.startswith(joined):
+                    tail = split(rest[len(joined) :])
+                    if tail is not None:
+                        return tail | {key}
+        return None
+
+    found = split(_letters(cell))
+    return None if found is None else [key for key in labels if key in found]
 
 
 def fingerprint(cell: str | None) -> str:
@@ -139,7 +178,20 @@ def _is_enrichment(marks: list[str]) -> bool:
     return 2 * sum(row[0] == "L" for row in marks) >= len(marks)
 
 
-def _continuation(marks: list[str], page: int) -> dict[str, int] | None:
+def _option_column(rows: list[Row], name: str, skip: set[int], width: int) -> int | None:
+    """عمود الكفايات أو القيم في تتمة بلا ترويسة: نصف خلاياه غير الفارغة فأكثر خيارات من القالب."""
+    best: tuple[int, int] | None = None
+    for index in range(width):
+        if index in skip:
+            continue
+        cells = [row[index] or "" for row in rows if index < len(row) and _letters(row[index] or "")]
+        hits = sum(bool(option_keys(cell, name)) for cell in cells)
+        if hits and 2 * hits >= len(cells) and (best is None or hits > best[0]):
+            best = hits, index
+    return None if best is None else best[1]
+
+
+def _continuation(rows: list[Row], marks: list[str], page: int, expected: set[str]) -> dict[str, int] | None:
     """أعمدة تتمة الجدول الرئيسي بلا ترويسة من بصمات خلاياها، أو None إن لم يكن الجدول تتمة (توقيعات وملاحظات)."""
 
     def best(rows: list[str], wanted: str, skip: tuple[int, ...]) -> tuple[int, int]:
@@ -157,11 +209,19 @@ def _continuation(marks: list[str], page: int) -> dict[str, int] | None:
     counted = [
         row for row in marks if row[periods] == "#"
     ]  # صفوف الإجازة قد تحمل سنة خارج عمود الزمن: لا تُحسب
-    lesson, lessons = best(counted, "Lt", (periods,))
-    time, times = best(counted, "Y", (periods, lesson))
+    with_periods = [row for row, mark in zip(rows, marks, strict=True) if mark[periods] == "#"]
+    options: dict[str, int] = {}
+    for name in _OPTIONS:
+        index = _option_column(with_periods, name, {periods, *options.values()}, len(marks[0]))
+        if index is not None:
+            options[name] = index
+    lesson, lessons = best(counted, "Lt", (periods, *options.values()))
+    time, times = best(counted, "Y", (periods, lesson, *options.values()))
     if not lessons or not times:
         raise TermPlanError(f"جدول بلا ترويسة فيه عمود حصص ولم تتعيّن أعمدته (الصفحة {page})")
-    return {"periods": periods, "lesson": lesson, "time": time}
+    if expected - options.keys() and any(row[lesson] == "L" for row in counted):
+        raise TermPlanError(f"جدول بلا ترويسة لم يتعيّن فيه عمود الكفايات أو القيم (الصفحة {page})")
+    return {"periods": periods, "lesson": lesson, "time": time, **options}
 
 
 def week_start(numbers: list[int], after: date | None = None) -> date | None:
@@ -213,6 +273,8 @@ class _Builder:
     unit_cell: int | None = None
     last_unit: int | None = None  # وحدة آخر درس مرّ
     quizzes: int = 0
+    option_cells: dict[str, str] = field(default_factory=dict)  # آخر خلية كفايات وقيم (للمدموجة)
+    option_columns: set[str] = field(default_factory=set)  # ما ظهر منها في ترويسة
     enriched: str | None = None  # رمز الدرس الإثرائي الجاري (لصفوف أمثلته المدموجة)
 
     def main_row(self, row: Row, columns: dict[str, int], where: str) -> None:
@@ -225,6 +287,10 @@ class _Builder:
         if unit is not None and unit.strip():
             numbers = _numbers(unit)
             self.unit_cell = numbers[0] if len(numbers) == 1 else None
+        for name in _OPTIONS:
+            cell = cells.get(name)
+            if cell is not None:
+                self.option_cells[name] = cell
         periods = _numbers(cells["periods"])
         if not periods or periods == [0]:
             return  # إجازة أو اختبار مغلق: بلا حصص
@@ -233,7 +299,22 @@ class _Builder:
         if self.start is None:
             raise TermPlanError(f"بند بحصص لم يتعيّن تاريخ أسبوعه من خلية الزمن ({where})")
         item = self._item(cells["lesson"] or "", where)
+        if item["kind"] == "lesson":
+            item.update(self._marked(columns, where))
         self.weeks.setdefault(self.start, []).append({**item, "periods": periods[0]})
+
+    def _marked(self, columns: dict[str, int], where: str) -> dict[str, list[str]]:
+        found: dict[str, list[str]] = {}
+        for name in _OPTIONS:
+            if name not in columns:
+                continue
+            keys = option_keys(self.option_cells.get(name, ""), name)
+            if keys is None:
+                label = _OPTION_HEADER[name]
+                raise TermPlanError(f"خلية {label} فيها ما لا يطابق خيارات القالب ({where})")
+            if keys:
+                found[name] = keys
+        return found
 
     def _item(self, text: str, where: str) -> dict[str, Any]:
         code = _LESSON.search(norm(text))
@@ -308,10 +389,12 @@ def parse(tables: Iterable[PageTable]) -> dict[str, Any]:
         mode: str | None = None
         columns: dict[str, int] = {}
         marks = _marks(table.rows)
+        builder.option_cells = {}  # الخلية المدموجة لا تعبر الجداول
         for number, row in enumerate(table.rows, start=1):
             header = _columns(row)
             if header:
                 mode, columns = "main", header
+                builder.option_columns |= _OPTIONS.keys() & header.keys()
             elif mode is None and number <= 2 and any(_ENRICHMENT in _key(cell or "") for cell in row):
                 mode = "enrichment"
             elif mode == "main":
@@ -326,7 +409,7 @@ def parse(tables: Iterable[PageTable]) -> dict[str, Any]:
                 if "L" in mark:  # صف الترويسة بلا رمز درس: يُتخطى
                     builder.enrichment_row(row, f"الصفحة {table.page}، الصف {number}")
             continue
-        columns = _continuation(marks, table.page)
+        columns = _continuation(table.rows, marks, table.page, builder.option_columns)
         if columns:
             builder.unit_cell = None  # لا عمود وحدة في التتمة: وحدة الاختبار من آخر درس مرّ
             for number, row in enumerate(table.rows, start=1):
@@ -355,10 +438,21 @@ def validate(result: dict[str, Any], semester: int) -> dict[str, Any]:
     return data.model_dump(mode="json")
 
 
+def _without(weeks: dict[int, dict], name: str) -> dict[int, dict]:
+    return {
+        n: {**week, "items": [{k: v for k, v in item.items() if k != name} for item in week["items"]]}
+        for n, week in weeks.items()
+    }
+
+
 def differences(result: dict[str, Any], reference: dict[str, Any]) -> list[str]:
     """مفاتيح ما اختلف بين خطتين موحَّدتين: أسابيع بأرقامها ثم الحقول المستخرجة؛ اليدوية والمصدر لا تُقارن."""
     ours = {week["n"]: week for week in result["weeks"]}
     theirs = {week["n"]: week for week in reference["weeks"]}
+    # مرجع بلا كفايات ولا قيم (سابق لقراءة عموديهما) لا يُقارن بهما
+    for name in _OPTIONS:
+        if not any(item.get(name) for week in theirs.values() for item in week["items"]):
+            ours, theirs = _without(ours, name), _without(theirs, name)
     keys = [f"الأسبوع {n}" for n in sorted(ours.keys() | theirs.keys()) if ours.get(n) != theirs.get(n)]
     for name in COMPARED_FIELDS:
         a, b = result[name], reference[name]

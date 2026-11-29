@@ -2,7 +2,8 @@
 
 القالب `word/assets/ministry/prep.docx` يبقى كما هو (الترويسة والكفايات والقيم والوسائل والمعايير المهنية والتأمل وتوقيع
 المنسق للمعلم)، وتُملأ رموزه من `PrepSheet`. كتلة الهدف صفّان (التعليم والتحقق، وخانتا الهدف والزمن مدموجتان رأسيًا)
-تُنسخ مرة لكل هدف قبل الملء. الملء يجمع نص الفقرة الموزَّع على أشواط ثم يستبدل (`papers.word.school.fill`).
+تُنسخ مرة لكل هدف قبل الملء.
+خيارات الكفايات والقيم لدرس الحصة تُؤشَّر بمربع Wingdings مُعلَّم. الملء يجمع نص الفقرة الموزَّع على أشواط ثم يستبدل (`papers.word.school.fill`).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
+from apps.knowledge.domain.sources import COMPETENCIES, CORE_VALUES
 from apps.papers.word.builder import isolate_number_ranges
 from apps.papers.word.school.fill import fill
 
@@ -22,6 +24,9 @@ from .domain.prep_sheet import PrepSheet
 
 TEMPLATE = (Path(__file__).parent / "word" / "assets" / "ministry" / "prep.docx").read_bytes()
 TEACH_ROW, CHECK_ROW = 13, 14
+OPTION_ROWS = slice(5, 8)  # صفوف «الكفايات الأساسية» و«القيم الأساسية»
+CHECKED = "\uf0fe"  # مربع مُعلَّم في Wingdings
+EMPTY = "\uf072"  # المربع الفارغ، كما في خيارات القالب غير المعلَّمة
 DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
@@ -99,12 +104,65 @@ def _keep_objective_rows_together(rows) -> None:
             pr.insert(0 if style is None else list(pr).index(style) + 1, keep)
 
 
+def _marked_numbering(document, num_id: str, mark: str, made: dict[tuple[str, str], str]) -> str:
+    """نسخة من ترقيم الخيار رمزها المربع المطلوب، فيبقى تنسيق الفقرة كما في القالب."""
+    if (num_id, mark) in made:
+        return made[num_id, mark]
+    numbering = document.part.numbering_part.element
+    nums = numbering.findall(qn("w:num"))
+    abstracts = numbering.findall(qn("w:abstractNum"))
+    source = next(n for n in nums if n.get(qn("w:numId")) == num_id)
+    abstract_id = source.find(qn("w:abstractNumId")).get(qn("w:val"))
+    clone = copy.deepcopy(next(a for a in abstracts if a.get(qn("w:abstractNumId")) == abstract_id))
+    new_abstract = str(1 + max(int(a.get(qn("w:abstractNumId"))) for a in abstracts))
+    new_num = str(1 + max(int(n.get(qn("w:numId"))) for n in nums))
+    clone.set(qn("w:abstractNumId"), new_abstract)
+    for tag in ("w:nsid", "w:tmpl"):  # معرّف مكرر يجعل Word يدمج القائمتين
+        for old in clone.findall(qn(tag)):
+            clone.remove(old)
+    clone.find(qn("w:lvl")).find(qn("w:lvlText")).set(qn("w:val"), mark)
+    nums[0].addprevious(clone)
+    num = OxmlElement("w:num")
+    num.set(qn("w:numId"), new_num)
+    ref = OxmlElement("w:abstractNumId")
+    ref.set(qn("w:val"), new_abstract)
+    num.append(ref)
+    nums[-1].addnext(num)
+    made[num_id, mark] = new_num
+    return new_num
+
+
+def _tick(document, options: dict[str, str], keys: tuple[str, ...], made: dict[tuple[str, str], str]) -> None:
+    """يؤشّر خيارات صنف (كفايات أو قيم) ويُفرغ ما سواها: القالب يحمل مربعات معلَّمة سلفًا. بلا مفاتيح لا يُمسّ شيء.
+
+    رمز `w:sym` يُبدَّل، وذو التعداد النقطي يُبدَّل تعداده.
+    """
+    if not keys:
+        return
+    marks = {label: CHECKED if key in keys else EMPTY for key, label in options.items()}
+    for row in document.tables[0].rows[OPTION_ROWS]:
+        for paragraph in row._tr.iter(qn("w:p")):
+            text = "".join(t.text or "" for t in paragraph.iter(qn("w:t")))
+            mark = marks.get(" ".join(text.split()))
+            if mark is None:
+                continue
+            symbol = paragraph.find(".//" + qn("w:sym"))
+            if symbol is not None:
+                symbol.set(qn("w:char"), f"{ord(mark):04X}")
+            else:
+                num_id = paragraph.find(qn("w:pPr")).find(qn("w:numPr")).find(qn("w:numId"))
+                num_id.set(qn("w:val"), _marked_numbering(document, num_id.get(qn("w:val")), mark, made))
+
+
 def _minutes(value: int) -> str:
     return f"{value} د"
 
 
 def prep_docx(sheet: PrepSheet, teacher: str) -> bytes:
     document = Document(BytesIO(TEMPLATE))
+    made: dict[tuple[str, str], str] = {}
+    _tick(document, COMPETENCIES, sheet.competencies, made)
+    _tick(document, CORE_VALUES, sheet.core_values, made)
     table = document.tables[0]
     teach, check = table.rows[TEACH_ROW]._tr, table.rows[CHECK_ROW]._tr
     blank = (copy.deepcopy(teach), copy.deepcopy(check))

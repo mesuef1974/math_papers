@@ -175,7 +175,15 @@ def _plan_shape(plan: TermPlan) -> tuple:
             week.start,
             week.end,
             tuple(
-                (e.kind, e.periods, e.lesson.code if e.lesson_id else None, e.unit, e.scope or None)
+                (
+                    e.kind,
+                    e.periods,
+                    e.lesson.code if e.lesson_id else None,
+                    e.unit,
+                    e.scope or None,
+                    tuple(e.competencies or ()),
+                    tuple(e.core_values or ()),
+                )
                 for e in week.entries.all()
             ),
         )
@@ -187,7 +195,15 @@ def _plan_shape(plan: TermPlan) -> tuple:
 
 def _wanted_shape(data: TermPlanData) -> tuple:
     weeks = tuple(
-        (w.n, w.start, w.end, tuple((i.kind, i.periods, i.lesson, i.unit, i.scope) for i in w.items))
+        (
+            w.n,
+            w.start,
+            w.end,
+            tuple(
+                (i.kind, i.periods, i.lesson, i.unit, i.scope, tuple(i.competencies), tuple(i.core_values))
+                for i in w.items
+            ),
+        )
         for w in data.weeks
     )
     extras = [(code, 0) for code in data.enrichment_lessons]
@@ -229,6 +245,8 @@ def sync_term_plan(
                 lesson=lessons[item.lesson] if item.lesson else None,
                 unit=item.unit,
                 scope=item.scope or "",
+                competencies=list(item.competencies) or None,
+                core_values=list(item.core_values) or None,
             )
             for order, item in enumerate(w.items, start=1)
         )
