@@ -10,6 +10,7 @@ import hashlib
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 
 from apps.papers.domain.bidi import isolate_number_ranges, strip_isolation
 from apps.papers.domain.generators import ERROR_KINDS, Problem
@@ -24,13 +25,14 @@ from apps.papers.domain.item_bank import (
 )
 
 from .plain_math import convertible, plain_math
-from .prep import PeriodPrep
+from .prep import PeriodPrep, prep_digest
 
 OPTION_LETTERS = ("أ", "ب", "ج", "د")
 MAX_ITEM_LINES = 2
 WARMUP_QUESTIONS = 2
 SEED_TRIES = 8
 ITEM_LINE_CHARS = 60  # كـ `deck.LINE_CHARS`: حروف السطر بخط 24pt
+ITEMS_CACHE_SIZE = 512  # حصص تُحفظ بنودها في العملية: مقرران كاملان وزيادة
 
 
 @dataclass(frozen=True)
@@ -230,7 +232,34 @@ def split_check_questions(prep: PeriodPrep, items: PeriodItems) -> tuple[list[in
     return with_item, tuple(as_open)
 
 
+class _PrepKey:
+    """التحضير مفتاحًا للحفظ ببصمته: حقوله فيها قواميس فلا يُجزَّأ هو نفسه."""
+
+    __slots__ = ("digest", "prep")
+
+    def __init__(self, prep: PeriodPrep) -> None:
+        self.prep = prep
+        self.digest = prep_digest(prep)
+
+    def __hash__(self) -> int:
+        return hash(self.digest)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _PrepKey) and other.digest == self.digest
+
+
 def period_items(prep: PeriodPrep) -> PeriodItems:
+    """بنود الحصة، محفوظة ببصمة تحضيرها: التحضير والعرض ومعاييره وإدخال النتائج تطلبها للحصة نفسها مرات، وتوليدها
+    (مئات المسائل بـ sympy للحصة) هو زمن البناء كله. النتيجة لا تُعدَّل بعد بنائها."""
+    return _cached_items(_PrepKey(prep))
+
+
+@lru_cache(maxsize=ITEMS_CACHE_SIZE)
+def _cached_items(key: _PrepKey) -> PeriodItems:
+    return _build_items(key.prep)
+
+
+def _build_items(prep: PeriodPrep) -> PeriodItems:
     seed = items_seed(prep)
     formative = {}
     for n in prep.formative:
