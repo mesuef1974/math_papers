@@ -36,6 +36,8 @@ markers = ["slow: اختبارات بطيئة", "integration: تكامل"]
 
 [tool.coverage.run]
 source = ["apps", "config"]
+# محرّك المراقبة (بايثون 3.12+): المتتبّع الافتراضي يدفع كلفة على كل نداء، والاختبارات تنفّذ عشرات ملايين نداءات sympy
+core = "sysmon"
 omit = ["*/migrations/*", "*/tests/*", "config/wsgi.py", "config/asgi.py", "config/settings/development.py"]
 
 [tool.coverage.report]
