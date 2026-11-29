@@ -20,11 +20,13 @@ from apps.knowledge.domain.sources import COMPETENCIES, CORE_VALUES
 from apps.papers.word.builder import isolate_number_ranges
 from apps.papers.word.school.fill import fill
 
-from .domain.prep_sheet import PrepSheet
+from .domain.prep_sheet import SUPPORT_SOURCES, PrepSheet
 
 TEMPLATE = (Path(__file__).parent / "word" / "assets" / "ministry" / "prep.docx").read_bytes()
 TEACH_ROW, CHECK_ROW = 13, 14
 OPTION_ROWS = slice(5, 8)  # صفوف «الكفايات الأساسية» و«القيم الأساسية»
+AID_ROWS = slice(8, 9)  # صف «الوسائل التعليمية»
+AIDS = {"projector": "جهاز العرض", "slides": "العروض التقديمية", "worksheets": "أوراق العمل"}
 CHECKED = "\uf0fe"  # مربع مُعلَّم في Wingdings
 EMPTY = "\uf072"  # المربع الفارغ، كما في خيارات القالب غير المعلَّمة
 DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -104,6 +106,23 @@ def _keep_objective_rows_together(rows) -> None:
             pr.insert(0 if style is None else list(pr).index(style) + 1, keep)
 
 
+def _start_page(row) -> None:
+    """الصف يبدأ صفحة جديدة (فاصل قبل أول فقرة فيه)، بترتيب المخطط: بعد pStyle وkeepNext وkeepLines."""
+    paragraph = next(row._tr.iter(qn("w:p")))
+    pr = paragraph.find(qn("w:pPr"))
+    if pr is None:
+        pr = OxmlElement("w:pPr")
+        paragraph.insert(0, pr)
+    before = {qn(f"w:{tag}") for tag in ("pStyle", "keepNext", "keepLines")}
+    pr.insert(sum(child.tag in before for child in pr), OxmlElement("w:pageBreakBefore"))
+
+
+def _paginate(document) -> None:
+    """الصفحة الأولى حتى التهيئة، ثم صفحات الأهداف، والأخيرة للتأمل والاستراتيجيات (قرار المالك 2026-11-29)."""
+    _start_page(document.tables[0].rows[TEACH_ROW - 1])
+    _start_page(document.tables[1].rows[0])
+
+
 def _marked_numbering(document, num_id: str, mark: str, made: dict[tuple[str, str], str]) -> str:
     """نسخة من ترقيم الخيار رمزها المربع المطلوب، فيبقى تنسيق الفقرة كما في القالب."""
     if (num_id, mark) in made:
@@ -132,7 +151,13 @@ def _marked_numbering(document, num_id: str, mark: str, made: dict[tuple[str, st
     return new_num
 
 
-def _tick(document, options: dict[str, str], keys: tuple[str, ...], made: dict[tuple[str, str], str]) -> None:
+def _tick(
+    document,
+    options: dict[str, str],
+    keys: tuple[str, ...],
+    made: dict[tuple[str, str], str],
+    rows: slice = OPTION_ROWS,
+) -> None:
     """يؤشّر خيارات صنف (كفايات أو قيم) ويُفرغ ما سواها: القالب يحمل مربعات معلَّمة سلفًا. بلا مفاتيح لا يُمسّ شيء.
 
     رمز `w:sym` يُبدَّل، وذو التعداد النقطي يُبدَّل تعداده.
@@ -140,7 +165,7 @@ def _tick(document, options: dict[str, str], keys: tuple[str, ...], made: dict[t
     if not keys:
         return
     marks = {label: CHECKED if key in keys else EMPTY for key, label in options.items()}
-    for row in document.tables[0].rows[OPTION_ROWS]:
+    for row in document.tables[0].rows[rows]:
         for paragraph in row._tr.iter(qn("w:p")):
             text = "".join(t.text or "" for t in paragraph.iter(qn("w:t")))
             mark = marks.get(" ".join(text.split()))
@@ -163,6 +188,8 @@ def prep_docx(sheet: PrepSheet, teacher: str) -> bytes:
     made: dict[tuple[str, str], str] = {}
     _tick(document, COMPETENCIES, sheet.competencies, made)
     _tick(document, CORE_VALUES, sheet.core_values, made)
+    if sheet.support_sources == SUPPORT_SOURCES:  # الوسائل التي تذكرها الورقة (قرار المالك 2026-11-29)
+        _tick(document, AIDS, tuple(AIDS), made, AID_ROWS)
     table = document.tables[0]
     teach, check = table.rows[TEACH_ROW]._tr, table.rows[CHECK_ROW]._tr
     blank = (copy.deepcopy(teach), copy.deepcopy(check))
@@ -211,6 +238,7 @@ def prep_docx(sheet: PrepSheet, teacher: str) -> bytes:
         parts += [section.header._element, section.footer._element]
     fill(parts, mapping)
     _tighten(document)
+    _paginate(document)
     out = BytesIO()
     document.save(out)
     return out.getvalue()
