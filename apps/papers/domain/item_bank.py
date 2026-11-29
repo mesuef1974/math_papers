@@ -66,7 +66,7 @@ class Item:
 def usable(fn: Generator) -> bool:
     """صيغة تعطي بندًا موضوعيًا نصّي الخيارات (الرسوم الخيارية خارج هذه المرحلة)."""
     _, mcq_ok, _, _ = variant_profile(fn)
-    return mcq_ok
+    return mcq_ok and not fn(random.Random(0)).option_graphs  # noqa: S311 — عينة ثابتة لا أمنية
 
 
 def _rng(course: str, lesson: str, name: str, seed: int, index: int) -> random.Random:

@@ -43,7 +43,8 @@ const view = computed(() => {
   };
 });
 
-const title = computed(() => `تمثيل بياني للدالة ${props.graph.label}`);
+// رسم بلا اسم دالة (مستقيم وقطع معًا): لا تسمية تحته
+const title = computed(() => (props.graph.label ? `تمثيل بياني للدالة ${props.graph.label}` : "تمثيل بياني"));
 </script>
 
 <template>
@@ -95,7 +96,7 @@ const title = computed(() => `تمثيل بياني للدالة ${props.graph.l
         :class="closed ? 'dot closed' : 'dot open'"
       />
     </svg>
-    <figcaption v-if="!compact" class="caption">
+    <figcaption v-if="!compact && graph.label" class="caption">
       <i>y</i> = <i>{{ label.name }}</i>{{ label.primes }}(<i>x</i>)
     </figcaption>
   </figure>

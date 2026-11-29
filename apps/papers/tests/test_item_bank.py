@@ -5,7 +5,7 @@ import pytest
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers.domain import item_bank
 from apps.papers.domain.answer_positions import longest_run
-from apps.papers.domain.generators import ERROR_KINDS, REGISTRY
+from apps.papers.domain.generators import ERROR_KINDS, REGISTRY, skill_example
 from apps.papers.domain.item_bank import (
     OPTION_COUNT,
     ItemBankError,
@@ -92,4 +92,9 @@ def test_exit_ticket_variant_differs_and_default_is_unchanged():
     other = item_bank.exit_ticket(course, lesson, example, seed=5, variant=1)
     assert default == item_bank.exit_ticket(course, lesson, example, seed=5, variant=0)
     assert other.variant != default.variant
-    assert item_bank.exit_ticket(course, lesson, example, seed=5, variant=2) == default
+    pool = [
+        fn
+        for fn in REGISTRY[(course, lesson)]
+        if item_bank.usable(fn) and skill_example(course, lesson, fn.__name__) == example
+    ]
+    assert item_bank.exit_ticket(course, lesson, example, seed=5, variant=len(pool)) == default

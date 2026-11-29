@@ -685,7 +685,7 @@ def question_block(
             x.add_text(stem, f"  ({part['marks']})", size=9.5, color=x.SOFT)
         if part.get("graph") and not side:
             graph_picture(doc, part["graph"], compact=booklet)
-            if not booklet:
+            if not booklet and part["graph"]["label"]:  # رسم بلا اسم دالة لا تسمية تحته
                 caption = x.new_paragraph(
                     doc, rtl=False, align="center", after=3, keep_next=bool(part["options"])
                 )
@@ -1271,6 +1271,7 @@ def build_docx(payload: dict[str, Any]) -> bytes:
     first = body[0]
     if first.tag.endswith("}p") and len(first) == 0:
         body.remove(first)
+    x.number_shapes(doc)
     stream = BytesIO()
     doc.save(stream)
     _ = (Pt, to_omml)
