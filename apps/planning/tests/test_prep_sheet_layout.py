@@ -19,7 +19,7 @@ def _document_xml() -> str:
 
 def test_template_token_runs_are_right_to_left_and_stage_text_is_not_justified():
     paragraphs = re.findall(r"<w:p[ >](?:(?!</w:p>).)*</w:p>", _document_xml(), re.S)
-    for token in ("{day_date}", "{support_sources}"):
+    for token in ("{day_date}", "{support_sources}", "{outcomes}"):
         assert all("<w:rtl/>" in p.split("</w:pPr>")[-1] for p in paragraphs if token in p), token
     for token in ("{warmup}", "{closing}"):
         assert not any("lowKashida" in p for p in paragraphs if token in p), token
