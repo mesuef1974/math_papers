@@ -180,6 +180,8 @@ def render_part(problem: Problem, slot: PartSlot, rng: random.Random) -> dict:
         "slot": {"kind": slot.kind, "level": slot.level, "needs_graph": slot.needs_graph},
         # المصدر يُضاف حين يُعرف فقط: أوراق الصيغ بلا مثال (الثاني عشر) تبقى كما كانت بايتًا ببايت (البصمات الذهبية)
         **({"source": source} if (source := _book_source(slot.course, slot.lesson, problem.variant)) else {}),
+        # رسم الإجابة كذلك: يُضاف لصيغ «مثّل بيانيًا» وحدها، ويعرضه المفتاح لا ورقة الطالب
+        **({"answer_graph": problem.answer_graph} if problem.answer_graph else {}),
     }
 
 

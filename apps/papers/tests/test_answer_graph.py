@@ -1,0 +1,106 @@
+"""رسم الإجابة لسؤال «مثّل بيانيًا»: السؤال بشبكة فارغة، ورسم الإجابة يرافق الجزء إلى المفتاح وحده (الشاشة وWord)، ولا يدخل ورقة الطالب ولا الشرائح."""
+
+import io
+import random
+
+import pytest
+from docx import Document
+
+from apps.curriculum.courses import GRADE10_SLUG
+from apps.curriculum.models import BlueprintItem
+from apps.papers import services
+from apps.papers.api import PartOut
+from apps.papers.domain import grade10_graph_problems as drawn
+from apps.papers.domain.generators import REGISTRY
+from apps.papers.domain.item_bank import open_problems
+from apps.papers.tests.test_docx import M, W, sample_payload
+from apps.papers.word.builder import build_docx
+
+DRAWINGS = (
+    ("1.2", drawn.draw_vertex_form),
+    ("1.3", drawn.draw_standard_form),
+    ("2.1", drawn.solve_equation_by_graphing),
+    ("2.2", drawn.draw_factored_form),
+    ("2.8", drawn.solve_system_by_graphing),
+)
+
+
+def essay_part(problem, lesson):
+    slot = services.PartSlot("", lesson, "درس", BlueprintItem.Kind.ESSAY, 4, problem.level)
+    return services.render_part(problem, slot, random.Random(1))
+
+
+@pytest.mark.parametrize(("lesson", "generator"), DRAWINGS)
+def test_drawing_variant_is_registered_asks_on_an_empty_grid_and_answers_with_a_graph(lesson, generator):
+    assert generator in REGISTRY[(GRADE10_SLUG, lesson)]
+    for seed in range(60):
+        problem = generator(random.Random(seed))
+        grid = problem.graph
+        assert grid["window"] == problem.answer_graph["window"] and not grid["curves"] and not grid["dots"]
+        assert not problem.option_graphs and not problem.wrong
+        assert problem.answer_graph["curves"] and problem.answer_graph["dots"]
+        assert not problem.mcq_ok and problem.essay_ok
+
+
+@pytest.mark.django_db
+def test_part_carries_the_answer_graph_only_when_the_problem_has_one(loaded_courses):
+    problem = drawn.draw_vertex_form(random.Random(4))
+    part = essay_part(problem, "1.2")
+    assert part["graph"]["curves"] == [] and part["answer_graph"] == problem.answer_graph
+    plain = essay_part(drawn.vertex_and_axis_from_graph(random.Random(4)), "1.3")
+    assert "answer_graph" not in plain  # المفتاح يُضاف حين يوجد فقط: بصمات الأوراق القديمة لا تتغير
+
+
+@pytest.mark.django_db
+def test_part_schema_keeps_the_answer_graph_for_saving_and_printing(loaded_courses):
+    problem = drawn.solve_system_by_graphing(random.Random(2))
+    out = PartOut.model_validate(essay_part(problem, "2.8")).dict()
+    assert out["graph"]["curves"] == [] and out["graph"]["dots"] == []
+    assert len(out["answer_graph"]["curves"]) == 2
+    assert [tuple(dot[:2]) for dot in out["answer_graph"]["dots"]] == [
+        tuple(dot[:2]) for dot in problem.answer_graph["dots"]
+    ]
+    old = {k: v for k, v in essay_part(problem, "2.8").items() if k != "answer_graph"}
+    assert PartOut.model_validate(old).dict()["answer_graph"] is None  # ورقة محفوظة قبل الحقل
+
+
+def test_slides_never_ask_an_open_question_that_needs_a_drawn_answer():
+    for lesson, generator in DRAWINGS:
+        example = next(
+            n for n in range(1, 7) if any(True for _ in open_problems(GRADE10_SLUG, lesson, n, seed="s"))
+        )
+        asked = [problem for problem, _ in open_problems(GRADE10_SLUG, lesson, example, seed="s")]
+        assert asked and all(problem.answer_graph is None for problem in asked)
+        assert generator.__name__ not in {problem.variant for problem in asked}
+
+
+def drawings(data: bytes) -> int:
+    return len(Document(io.BytesIO(data)).element.body.findall(f".//{W}drawing"))
+
+
+def test_word_key_draws_the_answer_graph_and_the_student_sheet_does_not(client):
+    graph = drawn.draw_vertex_form(random.Random(4)).answer_graph
+    payload = sample_payload(client, "worksheet", show_key=True)
+    before = drawings(build_docx(payload))
+    payload["papers"][0]["questions"][0]["parts"][0]["answer_graph"] = graph
+    assert drawings(build_docx(payload)) == before + 1
+    assert drawings(build_docx({**payload, "show_key": False})) == drawings(
+        build_docx({**sample_payload(client, "worksheet"), "show_key": False})
+    )
+
+
+def test_word_question_with_an_empty_grid_has_no_function_caption(client):
+    problem = drawn.draw_vertex_form(random.Random(4))
+    payload = sample_payload(client, "worksheet")
+    part = payload["papers"][0]["questions"][0]["parts"][0]
+    part["graph"] = {**problem.graph, "label": "g"}
+    named = Document(io.BytesIO(build_docx(payload))).element.body
+    part["graph"] = problem.graph
+    blank = Document(io.BytesIO(build_docx(payload))).element.body
+
+    def math_text(body) -> str:
+        return "".join(t.text or "" for t in body.iter(f"{M}t")).replace(" ", "")
+
+    assert "y=g(x)" in math_text(named)
+    assert "y=(x)" not in math_text(blank)
+    assert len(blank.findall(f".//{W}drawing")) == len(named.findall(f".//{W}drawing"))

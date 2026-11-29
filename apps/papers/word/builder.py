@@ -38,6 +38,7 @@ NBSP = "\u00a0"
 QUIZ_MINUTES = 20
 SHORT_OPTION = 26
 MAX_GRAPH_HEIGHT_CM = 6.2
+KEY_GRAPH_HEIGHT_CM = 5.0  # رسم الإجابة في خانة المفتاح: أصغر من رسم السؤال حتى لا يطول الصف
 FOOTER_LOGO_CM = 1.9  # عرض الشعار المقفل في التذييل (ارتفاعه نحو 0.8 سم): أكبر من الكلمة الحية 8.5pt ويبقى داخل هامش التذييل
 COPYRIGHT_NAME = "سفيان مسيف"  # سطر الحقوق في التذييل؛ نظيره في الواجهة frontend/src/utils/brand.ts
 COPYRIGHT_PHONE = "55296286"
@@ -654,8 +655,9 @@ def work_box(doc, part: dict, booklet: bool, *, keep: bool = False) -> None:
         extra._p.getparent().remove(extra._p)
     picture = x.new_paragraph(merged, rtl=False, align="center", after=0, line=None, keep_next=True)
     x.add_picture(picture, png, width_cm * scale)
-    caption = x.new_paragraph(merged, rtl=False, align="center", after=0, keep_next=True)
-    x.add_math(caption, f"y={graph['label']}(x)")
+    if graph["label"]:  # رسم بلا اسم دالة (نظام، أو شبكة فارغة يرسم عليها الطالب) لا تسمية تحته
+        caption = x.new_paragraph(merged, rtl=False, align="center", after=0, keep_next=True)
+        x.add_math(caption, f"y={graph['label']}(x)")
     x.spacer(doc, 4, keep_next=keep)
 
 
@@ -1038,6 +1040,9 @@ def key_pages(
                     rich(cells[1], part["answer"], size=10.5, bold=True, after=2, first=first)
                 for number, step in enumerate(entry["steps"], start=entry["start"]):
                     numbered_step(cells[1], number, step)
+                # رسم الإجابة لسؤال «مثّل بيانيًا»: مع الجواب (الصف الوحيد أو صف الجواب النهائي) كما في الشاشة
+                if part.get("answer_graph") and (entry["plain"] or entry["final"]):
+                    graph_picture(cells[1], part["answer_graph"], compact=True, cap_cm=KEY_GRAPH_HEIGHT_CM)
                 if has_marks:
                     x.add_text(
                         x.new_paragraph(cells[col["mark"]], align="center", after=0, rtl=False),

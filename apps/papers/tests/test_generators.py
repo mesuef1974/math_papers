@@ -1103,6 +1103,61 @@ def assert_g10_graph_system(c):
         assert values == pytest.approx([py, py], abs=0.05)
 
 
+def dots_on_curve(graph):
+    """كل نقطة معلَّمة تقع على منحنى مرسوم: ما يعيّنه الطالب هو ما يمر به الرسم."""
+    return all(any(abs(v - py) < 0.05 for v in value_at(graph, px)) for px, py, _ in graph["dots"])
+
+
+def assert_g10_draw_vertex(c):
+    graph, h, k = c["graph"], c["h"], c["k"]
+    assert curve_matches(graph, c["f"]) and dots_on_curve(graph)
+    assert one(graph, h) == pytest.approx(k, abs=0.05)
+    drawn = [v for i in range(-27, 28) if (v := one(graph, i / 4)) is not None]
+    assert (min(drawn) if c["up"] else max(drawn)) == pytest.approx(k, abs=0.05)
+
+
+def assert_g10_draw_axis(c):
+    graph, axis = c["graph"], c["axis"]
+    assert curve_matches(graph, c["f"]) and dots_on_curve(graph)
+    assert number(sp.diff(c["f"], x), axis) == pytest.approx(0)
+    (left, height), (right, same) = c["points"]
+    assert left + right == 2 * axis and height == same
+    assert one(graph, left) == pytest.approx(one(graph, right), abs=0.05)
+
+
+def drawn_crossings(graph):
+    values = [(i / 10 + 0.05, v) for i in range(-69, 69) if (v := one(graph, i / 10 + 0.05)) is not None]
+    return [
+        round((p + q) / 2) for (p, a), (q, b) in zip(values, values[1:], strict=False) if (a > 0) != (b > 0)
+    ]
+
+
+def assert_g10_draw_solve(c):
+    graph = c["graph"]
+    assert curve_matches(graph, c["f"]) and dots_on_curve(graph)
+    assert drawn_crossings(graph) == sorted(c["roots"])
+    assert all(number(c["f"], root) == pytest.approx(0) for root in c["roots"])
+
+
+def assert_g10_draw_intercepts(c):
+    graph, (r1, r2) = c["graph"], sorted(c["roots"])
+    assert curve_matches(graph, c["f"]) and dots_on_curve(graph)
+    assert [px for px, py, _ in graph["dots"] if py == 0] == [r1, r2]
+    middle = (r1 + r2) / 2
+    assert one(graph, middle - 1) == pytest.approx(one(graph, middle + 1), abs=0.05)
+    assert (middle, pytest.approx(number(c["f"], middle))) in [(px, py) for px, py, _ in graph["dots"]]
+
+
+def assert_g10_draw_system(c):
+    graph = c["graph"]
+    assert len(graph["curves"]) == 2 and dots_on_curve(graph)
+    for px, py in c["points"]:
+        assert value_at(graph, px) == pytest.approx([py, py], abs=0.05)
+        assert number(c["f"], px) == pytest.approx(py) == number(c["line"], px)
+    assert sorted(px for px, _, _ in graph["dots"]) == sorted(px for px, _ in c["points"])
+    assert sp.degree(c["line"], x) == 1 and sp.degree(c["f"], x) == 2
+
+
 def assert_g10_graph_inequality(c):
     holds = {"<": operator.lt, ">": operator.gt, "<=": operator.le, ">=": operator.ge}[c["op"]]
     for i in range(-27, 28):
@@ -1210,6 +1265,11 @@ CHECKS = {
     "g10_graph_root_count": assert_g10_graph_root_count,
     "g10_graph_system": assert_g10_graph_system,
     "g10_graph_inequality": assert_g10_graph_inequality,
+    "g10_draw_vertex": assert_g10_draw_vertex,
+    "g10_draw_axis": assert_g10_draw_axis,
+    "g10_draw_solve": assert_g10_draw_solve,
+    "g10_draw_intercepts": assert_g10_draw_intercepts,
+    "g10_draw_system": assert_g10_draw_system,
     "concave_set": assert_concave_set,
     "inflections": assert_inflections,
 }
@@ -1235,7 +1295,11 @@ def test_problem_shape(lesson, generator):
         if problem.mcq_ok:
             assert len(set(problem.wrong)) == 3, (seed, problem.answer, problem.wrong)
             assert problem.answer not in problem.wrong
-        if problem.graph is not None:
+        if problem.answer_graph is not None:  # «مثّل بيانيًا»: شبكة فارغة للطالب، والمنحنى في رسم الإجابة وحده
+            assert problem.graph is not None and not problem.graph["curves"] and not problem.graph["dots"]
+            assert problem.graph["window"] == problem.answer_graph["window"]
+            assert_graph_in_window(problem.answer_graph)
+        elif problem.graph is not None:
             assert_graph_in_window(problem.graph)
         for option in problem.option_graphs:
             assert_graph_in_window(option)

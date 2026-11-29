@@ -1,4 +1,5 @@
-"""صيغ العاشر ذات الرسم: قراءة القطع المكافئ (ومعه المستقيم) من تمثيله البياني، واختيار الرسم الصحيح.
+"""صيغ العاشر ذات الرسم: قراءة القطع المكافئ (ومعه المستقيم) من تمثيله البياني، واختيار الرسم الصحيح،
+و«مثّل بيانيًا» (السؤال بشبكة إحداثية فارغة يرسم عليها الطالب، ورسم الإجابة answer_graph في مفتاح الحل وحده).
 
 الأعداد تُختار بحيث تقع النقاط المقروءة (الرأس، المقطعان، نقاط التقاطع) على خطوط الشبكة. الحقل check يحمل
 الرسم نفسه، فالاختبار يقرأ الجواب من النقاط المرسومة لا من معادلة البناء. الخيار الأول من option_graphs هو الصحيح.
@@ -32,6 +33,9 @@ WINDOW = Window(-7, 7, -7, 7)
 LOW, HIGH = WINDOW.x_min, WINDOW.x_max
 GIVEN = "يبيّن الشكل التمثيل البياني للدالة $f$."
 WHICH = "أي التمثيلات البيانية الآتية يمثّل الدالة"
+DRAW = "مثّل بيانيًا الدالة"
+GRID = Graph(WINDOW, label="").as_dict()  # شبكة فارغة يرسم عليها الطالب
+DRAWN = "نعيّن النقاط ونصل بينها بمنحنى أملس، فنحصل على التمثيل البياني في الشكل."
 OPTIONS = ("graph:1", "graph:2", "graph:3")
 # المسافة بين المقطعين ومعاملات x² التي تُبقي الرأس داخل النافذة وعلى نصف مربع على الأكثر
 SPANS: dict[int, tuple[Any, ...]] = {2: (1, 2), 4: (1, HALF), 6: (HALF,)}
@@ -328,8 +332,8 @@ def discriminant_sign_from_graph(rng: random.Random) -> Problem:
     )
 
 
-@variant("2.8", G10, example=2)
-def system_solutions_from_graph(rng: random.Random) -> Problem:
+def drawn_system(rng: random.Random) -> tuple[sp.Expr, sp.Expr, tuple[int, int], tuple[int, int]]:
+    """(القطع المكافئ، المستقيم، نقطتا التقاطع): النقطتان والرأس داخل النافذة على خطوط الشبكة."""
     while True:
         a, slope, shift = rng.choice([-1, 1]), rng.choice([-2, -1, 1, 2]), rng.randint(-3, 3)
         p = rng.randint(-4, 2)
@@ -340,7 +344,12 @@ def system_solutions_from_graph(rng: random.Random) -> Problem:
         vertex = sp.solve(sp.diff(f, x), x)[0]
         # النقطتان والرأس داخل النافذة، والإحداثيان مختلفان حتى يكون خطأ التبديل بديلًا حقيقيًا
         if max(abs(y1), abs(y2), abs(f.subs(x, vertex))) <= 6 and (p, q) != (y1, y2) and abs(vertex) <= 6:
-            break
+            return f, line, (p, y1), (q, y2)
+
+
+@variant("2.8", G10, example=2)
+def system_solutions_from_graph(rng: random.Random) -> Problem:
+    f, line, (p, y1), (q, y2) = drawn_system(rng)
     graph = plot(f, line, dots=((p, y1), (q, y2)))
 
     def pair(first: tuple[int, int], second: tuple[int, int]) -> str:
@@ -398,4 +407,139 @@ def inequality_read_from_graph(rng: random.Random) -> Problem:
         {"type": "g10_graph_inequality", "graph": graph, "op": op, "pieces": pieces},
         graph=graph,
         wrong_kinds=OTHERS_KINDS,
+    )
+
+
+# ---- «مثّل بيانيًا»: السؤال بشبكة فارغة، ورسم الإجابة في المفتاح وحده ----
+
+
+def drawing(
+    lesson: str,
+    stem: str,
+    answer: str,
+    steps: tuple[str, ...],
+    check: dict[str, Any],
+    graph: dict[str, Any],
+) -> Problem:
+    """سؤال مقالي يُطلب فيه الرسم على شبكة فارغة: لا خيارات، ورسم الإجابة يحمله check كذلك فيُفحص عدديًا."""
+    return Problem(
+        lesson,
+        stem,
+        answer,
+        (),
+        steps,
+        "A",
+        check | {"graph": graph},
+        mcq_ok=False,
+        graph=GRID,
+        answer_graph=graph,
+    )
+
+
+def parabola_summary(a: Any, h: int, k: int) -> str:
+    return f"قطع مكافئ رأسه {point(h, k)} ومحور تماثله $x={h}$ ويفتح إلى {opening(a)}"
+
+
+def mirrored(left: int, right: int, height: Any) -> str:
+    return (
+        f"نقطتان متماثلتان حول المحور: $f({left})=f({right})={tex(height)}$، "
+        f"أي {point(left, height)} و{point(right, height)}."
+    )
+
+
+@variant("1.2", G10, example=3)
+def draw_vertex_form(rng: random.Random) -> Problem:
+    a = rng.choice([1, 2, HALF]) * rng.choice([1, -1])
+    step = 2 if abs(a) == HALF else 1
+    h, k = nz(rng, -4, 4), nz(rng, -4, 4)
+    side = k + a * step**2
+    f = rule(a, h, k)
+    graph = plot(f, dots=((h, k), (h - step, side), (h + step, side)))
+    return drawing(
+        "1.2",
+        f"{DRAW} $f(x)={vertex_form(a, h, k)}$.",
+        parabola_summary(a, h, k),
+        (
+            f"الصيغة $f(x)=a(x-h)^2+k$ حيث $h={h}$ و$k={k}$، فالرأس {point(h, k)} ومحور التماثل $x={h}$.",
+            f"$a={tex(sp.sympify(a))}$، فيفتح القطع المكافئ إلى {opening(a)}.",
+            mirrored(h - step, h + step, side),
+            DRAWN,
+        ),
+        {"type": "g10_draw_vertex", "f": f, "h": h, "k": k, "up": a > 0},
+        graph,
+    )
+
+
+@variant("1.3", G10, example=2)
+def draw_standard_form(rng: random.Random) -> Problem:
+    a, h, k = rng.choice([-1, 1]), nz(rng, -3, 3), nz(rng, -3, 3)
+    f = sp.expand(rule(a, h, k))
+    b = f.coeff(x, 1)
+    side = k + a
+    graph = plot(f, dots=((h, k), (h - 1, side), (h + 1, side)))
+    return drawing(
+        "1.3",
+        f"{DRAW} $f(x)={tex(f)}$.",
+        parabola_summary(a, h, k),
+        (
+            rf"محور التماثل $x=-\dfrac{{b}}{{2a}}=-\dfrac{{{tex(b)}}}{{2({a})}}={h}$.",
+            f"الرأس: $f({h})={k}$، أي {point(h, k)}، ومعامل $x^2$ هو ${a}$ فيفتح القطع المكافئ إلى {opening(a)}.",
+            mirrored(h - 1, h + 1, side),
+            DRAWN,
+        ),
+        {"type": "g10_draw_axis", "f": f, "axis": h, "points": ((h - 1, side), (h + 1, side))},
+        graph,
+    )
+
+
+def intercepts_drawing(lesson: str, rng: random.Random, kind: str, factored: bool) -> Problem:
+    a, r1, r2, f = roots_parabola(rng)
+    middle = (r1 + r2) // 2
+    top = f.subs(x, middle)
+    graph = plot(f, dots=((r1, 0), (r2, 0), (middle, top)))
+    if factored:
+        stem = f"{DRAW} $f(x)={lead(a)}{product(r1, r2)}$ مستعملًا مقطعيها $x$."
+        answer = f"قطع مكافئ مقطعاه $x$ هما ${r1}$ و${r2}$ ورأسه {point(middle, top)}"
+        steps = (
+            f"من الصيغة التحليلية: المقطعان $x$ هما ${r1}$ و${r2}$.",
+            f"محور التماثل في منتصف المسافة بينهما: $x={middle}$، والرأس {point(middle, top)}.",
+            DRAWN,
+        )
+    else:
+        standard = tex(sp.expand(f))
+        stem = f"حُلّ المعادلة ${standard}=0$ بالتمثيل البياني."
+        answer = solutions(r1, r2)
+        steps = (
+            f"نمثّل الدالة $f(x)={standard}$ بيانيًا: رأسها {point(middle, top)}.",
+            DRAWN,
+            f"يقطع التمثيل البياني المحور $x$ عند ${r1}$ و${r2}$، إذن {answer}.",
+        )
+    return drawing(lesson, stem, answer, steps, {"type": kind, "f": f, "roots": (r1, r2)}, graph)
+
+
+@variant("2.1", G10, example=1)
+def solve_equation_by_graphing(rng: random.Random) -> Problem:
+    return intercepts_drawing("2.1", rng, "g10_draw_solve", factored=False)
+
+
+@variant("2.2", G10, example=5)
+def draw_factored_form(rng: random.Random) -> Problem:
+    return intercepts_drawing("2.2", rng, "g10_draw_intercepts", factored=True)
+
+
+@variant("2.8", G10, example=2)
+def solve_system_by_graphing(rng: random.Random) -> Problem:
+    f, line, first, second = drawn_system(rng)
+    graph = plot(f, line, dots=(first, second))
+    answer = f"{point(*first)} و{point(*second)}"
+    return drawing(
+        "2.8",
+        f"حُلّ النظام $y={tex(f)}$ و$y={tex(line)}$ بالتمثيل البياني.",
+        answer,
+        (
+            "نمثّل القطع المكافئ والمستقيم في المستوى الإحداثي نفسه، كما في الشكل.",
+            f"يتقاطعان في {answer}، وهما حلّا النظام.",
+        ),
+        {"type": "g10_draw_system", "f": f, "line": line, "points": (first, second)},
+        graph,
     )

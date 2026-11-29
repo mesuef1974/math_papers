@@ -57,6 +57,8 @@ class Problem:
     option_graphs: tuple[dict[str, Any], ...] = field(
         default=(), compare=False
     )  # خيارات رسوم، الأول هو الصحيح
+    # رسم الإجابة لسؤال «مثّل بيانيًا»: يظهر في مفتاح الحل وحده، وخارج هوية المسألة وبصمتها
+    answer_graph: dict[str, Any] | None = field(default=None, compare=False)
     essay_ok: bool = True
     variant: str = field(default="", compare=False)  # اسم الصيغة التي ولّدتها؛ يضعه generate()
     # نوع الخطأ الذي ولّد كل مشتتّ في wrong، بالترتيب نفسه (مفاتيح ERROR_KINDS)؛ فارغ لصيغة لم تُوسَم بعد

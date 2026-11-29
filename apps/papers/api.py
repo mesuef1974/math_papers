@@ -132,6 +132,7 @@ class PartOut(Schema):
     marking: list[MarkItemOut] = []
     graph: GraphOut | None = None
     option_graphs: list[GraphOut] = []
+    answer_graph: GraphOut | None = None  # رسم الإجابة في المفتاح وحده؛ الأوراق المحفوظة قبله بلا رسم
     variant: str
     source: BookSourceOut | None = None  # الأوراق المحفوظة قبله بلا مصدر
     source_label: str = ""  # «ص 5، مثال 1»: مشتق من source دائمًا
