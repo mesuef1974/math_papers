@@ -140,7 +140,8 @@ class _Composer:
             for attempt in range(SEED_TRIES):
                 seed = f"{self.seed}|{kind}|{example.n}|{fn.__name__}|{attempt}"
                 problem = replace(fn(random.Random(seed)), variant=fn.__name__)  # noqa: S311 — بذرة ثابتة
-                if problem.fingerprint in self.used:
+                # «مثّل بيانيًا» خارج الباقة حتى تعرض رسم الإجابة (المرحلة 5 من docs/grade10_figures_plan.md)
+                if problem.answer_graph is not None or problem.fingerprint in self.used:
                     continue
                 rank = levels.index(problem.level)
                 if best is None or rank < best[0]:

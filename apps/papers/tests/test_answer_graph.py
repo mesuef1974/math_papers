@@ -2,6 +2,7 @@
 
 import io
 import random
+from types import SimpleNamespace
 
 import pytest
 from docx import Document
@@ -11,10 +12,11 @@ from apps.curriculum.models import BlueprintItem
 from apps.papers import services
 from apps.papers.api import PartOut
 from apps.papers.domain import grade10_graph_problems as drawn
-from apps.papers.domain.generators import REGISTRY
+from apps.papers.domain.generators import REGISTRY, skill_example
 from apps.papers.domain.item_bank import open_problems
 from apps.papers.tests.test_docx import M, W, sample_payload
 from apps.papers.word.builder import build_docx
+from apps.planning.domain import lesson_package
 
 DRAWINGS = (
     ("1.2", drawn.draw_vertex_form),
@@ -72,6 +74,20 @@ def test_slides_never_ask_an_open_question_that_needs_a_drawn_answer():
         asked = [problem for problem, _ in open_problems(GRADE10_SLUG, lesson, example, seed="s")]
         assert asked and all(problem.answer_graph is None for problem in asked)
         assert generator.__name__ not in {problem.variant for problem in asked}
+
+
+@pytest.mark.parametrize(("lesson", "generator"), DRAWINGS)
+def test_lesson_package_never_takes_a_question_that_needs_a_drawn_answer(monkeypatch, lesson, generator):
+    """الباقة لا تعرض رسم الإجابة بعد (المرحلة 5)، فلا تأخذ صيغة جوابها رسم."""
+    monkeypatch.setitem(lesson_package.REGISTRY, (GRADE10_SLUG, lesson), [generator])
+    monkeypatch.setattr(lesson_package, "items_seed", lambda prep: "s")
+    prep = SimpleNamespace(course=GRADE10_SLUG, lesson=lesson, practice_examples=())
+    items = SimpleNamespace(formative={}, warmup=(), exit=None)
+    composer = lesson_package._Composer(prep, items, ())
+    n = skill_example(GRADE10_SLUG, lesson, generator.__name__)
+    example = SimpleNamespace(n=n, page=None, conceptual=True)
+    levels = lesson_package.LOW_LEVELS + lesson_package.HIGH_LEVELS
+    assert composer.generated(lesson_package.CLASSWORK, example, levels) is None
 
 
 def drawings(data: bytes) -> int:
