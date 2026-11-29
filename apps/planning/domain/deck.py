@@ -70,7 +70,7 @@ class ExampleClip:
 # ---- عرض الحصة من تحضيرها ----
 
 # الإعداد: أرقام التصميم في مكان واحد (افتراضات تُراجع بعد أول تجربة في الصف)
-PERIOD_DECK_FORMAT = 16  # 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
+PERIOD_DECK_FORMAT = 17  # 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
 MINUTES_PER_SLIDE = 2
 TITLE_PT, BODY_PT = 36, 28
 MIN_TITLE_PT, MIN_BODY_PT = 32, 24
@@ -334,7 +334,7 @@ def item_notes(item) -> tuple[str, ...]:
 
 
 def _open_texts(
-    prep: PeriodPrep, n: int, question: OpenQuestion | None
+    prep: PeriodPrep, n: int, question: OpenQuestion | None, *, exit: bool = False
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(بنود السؤال على الشريحة، ملاحظاته): سؤال مقالي بإجابته، وإلا تمرين الكتاب برقمه وصفحته، وإلا مرجع المثال."""
     ref = book_ref("المثال", n, prep.pages.get(n))
@@ -342,7 +342,7 @@ def _open_texts(
         parts = tuple(isolate_outside_math(part) for part in split_stem(question.problem.stem))
         answer = isolate_number_ranges(plain_math(question.problem.answer))
         return parts, (_t("open_note", ref=ref, answer=answer),)
-    number = book_exercise(prep, n)
+    number = book_exercise(prep, n, exit=exit)
     if number is None:
         return (_t("skill_question", ref=ref),), ()
     exercise = book_ref("التمرين", number, prep.exercise_pages.get(number))
@@ -461,7 +461,7 @@ def _draft_slides(
         n, dok = prep.exit_ticket.example, prep.exit_ticket.dok
         depth = _t("depth_note", depths=f"DOK {dok}")
         if items.exit is None:
-            parts, note = _open_texts(prep, n, items.exit_open)
+            parts, note = _open_texts(prep, n, items.exit_open, exit=True)
             slides.append(_slide("exit", _t("exit_title"), bullets=parts, refs=(n,), notes=(depth, *note)))
         else:
             slides.append(

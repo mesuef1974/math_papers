@@ -29,7 +29,7 @@ from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.selectors import print_profile
 
 from .domain.calendar_engine import Closure, Plan, Slot, Term, allocate, parse_terms, sessions
-from .domain.check_items import item_stem, option_text, period_items
+from .domain.check_items import item_stem, option_text, period_items, reserve_exit
 from .domain.deck import ExampleClip, content_digest, deck_key_of, school_key
 from .domain.feedback import ClassOutcome, Decision, decide
 from .domain.lesson_package import LessonPackage, compose_package
@@ -518,6 +518,7 @@ def lesson_preps(
                 audience=None if unit is None else unit.audience,
                 teacher=edit.edit_for(period.k, default_groups),
             )
+            prep = reserve_exit(prep)
             prep = replace(prep, lesson_title=titles.get(code, ""), terms=terms.get(code, ()))
             if position:
                 prep = replace(prep, earlier_lessons=tuple(order[:position]))

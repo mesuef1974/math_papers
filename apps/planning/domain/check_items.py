@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from apps.papers.domain.bidi import isolate_number_ranges, strip_isolation
 from apps.papers.domain.generators import ERROR_KINDS, Problem
@@ -158,15 +158,45 @@ def split_stem(stem: str) -> tuple[str, ...]:
     return ()
 
 
-def book_exercise(prep: PeriodPrep, example: int) -> int | None:
-    """تمرين الكتاب لمثال لا صيغة تعطي له سؤالًا يُعرض (جدول أو دالة متعددة التعريف أو رسم): أول تمرين من صفوفه لم تأخذه
-    تدريبات الحصة ولا الواجب، وإلا أول تمارينه."""
-    found = next((e for e in prep.practice_examples if e.n == example), None)
-    if found is None:
-        return None
-    own = [x for _, exercises in found.all_rows for x in exercises]
+def _free_exercise(prep: PeriodPrep, example: int) -> int | None:
+    """أول تمرين من صفوف المثال لم تأخذه تدريبات الحصة ولا الواجب."""
     taken = {x for c in prep.classwork for x in c.exercises} | {*prep.basic, *prep.advanced, *prep.homework}
-    return next((x for x in own if x not in taken), own[0] if own else None)
+    return next((x for x in _own_exercises(prep, example) if x not in taken), None)
+
+
+def _own_exercises(prep: PeriodPrep, example: int) -> list[int]:
+    found = next((e for e in prep.practice_examples if e.n == example), None)
+    return [] if found is None else [x for _, exercises in found.all_rows for x in exercises]
+
+
+def book_exercise(prep: PeriodPrep, example: int, *, exit: bool = False) -> int | None:
+    """تمرين الكتاب لمثال لا صيغة تعطي له سؤالًا يُعرض (جدول أو دالة متعددة التعريف أو رسم): أول تمرين من صفوفه لم تأخذه
+    تدريبات الحصة ولا الواجب، وإلا أول تمارينه. التقييم البنائي لمثال بطاقة الخروج متابعة تدريبه الصفي، فيبقى الحر للخروج."""
+    if not exit and prep.exit_ticket and prep.exit_ticket.example == example:
+        work = next((c for c in prep.classwork if c.example == example), None)
+        if work:
+            return work.exercises[0]
+    free = _free_exercise(prep, example)
+    if free is not None:
+        return free
+    own = _own_exercises(prep, example)
+    return own[0] if own else None
+
+
+def reserve_exit(prep: PeriodPrep) -> PeriodPrep:
+    """بطاقة خروج بلا سؤال مولَّد ولا تمرين حر: يُسحب آخر تمرين من تدريب مثالها الصفي ويُحجز لها (قرار المالك 2026-11-29)،
+    ما دام يبقى للتدريب تمرين."""
+    if prep.exit_ticket is None:
+        return prep
+    n = prep.exit_ticket.example
+    work = next((c for c in prep.classwork if c.example == n), None)
+    if work is None or len(work.exercises) < 2 or _free_exercise(prep, n) is not None:
+        return prep
+    items = period_items(prep)
+    if items.exit is not None or items.exit_open is not None:
+        return prep
+    kept = replace(work, exercises=work.exercises[:-1])
+    return replace(prep, classwork=tuple(kept if c is work else c for c in prep.classwork))
 
 
 def _open_question(prep: PeriodPrep, example: int, kind: str, taken: set[str]) -> OpenQuestion | None:

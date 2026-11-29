@@ -188,11 +188,13 @@ def _open_question(question: OpenQuestion) -> str:
     return f"{item_stem(question.problem)} (الإجابة: {option_text(question.problem.answer)})"
 
 
-def _book_question(prep: PeriodPrep, n: int) -> str:
-    number = book_exercise(prep, n)
+def _book_question(prep: PeriodPrep, n: int, *, exit: bool = False) -> str:
+    number = book_exercise(prep, n, exit=exit)
     if number is None:
         return ""
-    return f"{book_ref('التمرين', number, prep.exercise_pages.get(number))} من كتاب الطالب"
+    solved = not exit and any(number in c.exercises for c in prep.classwork)
+    prefix = "متابعة حل " if solved else ""
+    return f"{prefix}{book_ref('التمرين', number, prep.exercise_pages.get(number))} من كتاب الطالب"
 
 
 def _formative_question(prep: PeriodPrep, items: PeriodItems, n: int) -> str:
@@ -300,7 +302,7 @@ def _closing(prep: PeriodPrep, strategy: Strategy | None) -> str:
             head += f" — {_item_question(items.exit)}"
         elif items.exit_open is not None:
             head += f" — {_open_question(items.exit_open)}"
-        elif book := _book_question(prep, n):
+        elif book := _book_question(prep, n, exit=True):
             head += f" — {book}"
     else:
         head = f"{title}: تلخيص أفكار الحصة"

@@ -192,12 +192,14 @@ class _Composer:
                 out.append(found)
         return out
 
-    def _card(self, item: Item | None, question: OpenQuestion | None, n: int) -> Entry | None:
+    def _card(
+        self, item: Item | None, question: OpenQuestion | None, n: int, *, exit: bool = False
+    ) -> Entry | None:
         if item is not None:
             return ItemEntry(item)
         if question is not None:
             return GeneratedEntry(n, question.problem.variant, question.seed, question.problem)
-        number = book_exercise(self.prep, n)
+        number = book_exercise(self.prep, n, exit=exit)
         if number is not None and number not in self.blocked:
             dok = self.by_n[n].dok_of(number)
             return BookEntry(n, dok, number, self.prep.exercise_pages.get(number))
@@ -216,7 +218,9 @@ class _Composer:
         ]
         ticket = None
         if self.prep.exit_ticket:
-            ticket = self._card(self.items.exit, self.items.exit_open, self.prep.exit_ticket.example)
+            ticket = self._card(
+                self.items.exit, self.items.exit_open, self.prep.exit_ticket.example, exit=True
+            )
         return formative, [ticket] if ticket else []
 
 
