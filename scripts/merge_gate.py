@@ -37,6 +37,8 @@ ALWAYS_FORBIDDEN = (
     "scripts/prepush_check.py",
     "scripts/deploy_window.py",
     "scripts/check_migration_collisions.py",
+    "scripts/board.py",
+    "scripts/board_approve.py",
     "automation/*.py",
     "security/*",
     ".claude/hooks/*",

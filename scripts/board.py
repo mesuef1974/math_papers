@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """لوحة محلية حية لبطاقات المشغّل: أين وصلت كل بطاقة، وما ينتظر اعتمادك، وما علق.
 
-للقراءة فقط: تقرأ دفتر البطاقات وسجل نبض المشغّل (وقائمة الطلبات المفتوحة من gh إن توفرت) ولا تكتب شيئًا.
+تقرأ دفتر البطاقات وسجل نبض المشغّل (وقائمة الطلبات المفتوحة من gh إن توفرت). الكتابة الوحيدة زر «اعتمد» على
+ما ينتظر الاعتماد، بعبارة مرور المالك ورمز ضد الطلبات الأجنبية (`board_approve.py`).
 تعمل على 127.0.0.1 وحده، وتُغلق نفسها حين لا يطلبها متصفح، فلا يبقى خادم منسي.
 
     .venv\\Scripts\\pythonw.exe scripts\\board.py --open
@@ -13,6 +14,7 @@ import argparse
 import html
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -22,12 +24,13 @@ import webbrowser
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from automation import ledger  # noqa: E402
-from scripts import factory_view  # noqa: E402
+from scripts import board_approve, factory_view  # noqa: E402
 
 PORT = 8791
 REFRESH_SECONDS = 3
@@ -214,6 +217,8 @@ def render_card(row: dict) -> str:
     if row["url"].startswith("https://github.com/"):
         number = e(row["url"].rsplit("/", 1)[-1])
         link = f' <a href="{e(row["url"])}" target="_blank" rel="noreferrer">الطلب {number}</a>'
+        if row.get("group") == "approval" and number.isdigit():
+            link += f' <a class="approve" href="/approve/{number}">اعتمد</a>'
     note = f'<p class="note">{e(row["note"])}</p>' if row["note"] else ""
     return (
         f'<article><h3>{e(row["title"])}</h3><p class="meta"><code>{e(row["id"])}</code>'
@@ -239,6 +244,10 @@ article { background: var(--color-surface); border: 1px solid var(--color-line);
 .meta { margin: 4px 0; color: var(--color-ink-soft); font-size: .88rem; }
 .note { margin: 6px 0 0; color: var(--color-danger); font-size: .9rem; }
 a { color: var(--color-brand); }
+a.approve, button { display: inline-block; background: var(--color-brand); color: var(--color-on-brand); border: 0;
+  border-radius: 8px; padding: 4px 14px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+input[type=password] { font: inherit; padding: 4px 8px; border: 1px solid var(--color-line-strong);
+  border-radius: 8px; background: var(--color-surface); color: var(--color-ink); }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 6px 0 0; padding: 0; }
 .steps li { border: 1px solid var(--color-line); border-radius: 999px; padding: 1px 10px; font-size: .8rem;
   color: var(--color-ink-soft); }
@@ -326,6 +335,49 @@ def local_host(header: str | None) -> bool:
     return (header or "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")
 
 
+def page(title: str, body: str, tokens: str) -> str:
+    return (
+        '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{html.escape(title)}</title><style>{tokens}{STYLE}</style></head><body><main>"
+        f'<h1>{html.escape(title)}</h1>{body}<p><a href="/">العودة إلى اللوحة</a></p></main></body></html>'
+    )
+
+
+def confirm_body(number: int, data: dict, token: str) -> str:
+    """ما يُعتمد بعينه: العنوان والرأس والملفات ومساراتها المحظورة ورابط الفرق؛ النموذج حين لا مانع."""
+    e = html.escape
+    blocked = set(board_approve.forbidden_files(data))
+    files = "".join(
+        f'<li><code dir="ltr">{e(f["path"])}</code>{" — محظور على الدمج الآلي" if f["path"] in blocked else ""}</li>'
+        for f in data.get("files") or []
+    )
+    url, head = data.get("url", ""), data.get("headRefOid", "")
+    body = (
+        f'<article><h3>{e(data.get("title", ""))}</h3><p class="meta">الرأس <code>{e(head[:8])}</code> — '
+        f'<a href="{e(url)}/files" target="_blank" rel="noreferrer">الفرق على GitHub</a></p><ul>{files}</ul>'
+    )
+    if reasons := board_approve.blockers(data):
+        return body + f'<p class="note">لا يُعتمد الآن: {e("، ".join(reasons))}</p></article>'
+    if blocked:
+        body += '<p class="note">بعد الاعتماد يبقى الدمج يدويًا بيدك من صفحة الطلب.</p>'
+    return body + (
+        f'<form method="post" action="/approve/{number}">'
+        f'<input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="head" value="{e(head)}">'
+        '<label>عبارة المرور <input type="password" name="phrase" required autocomplete="off"></label> '
+        f"<button>أعتمد الطلب {number}</button></form></article>"
+    )
+
+
+def approve_number(path: str) -> int | None:
+    prefix, _, number = path.rpartition("/")
+    return int(number) if prefix == "/approve" and number.isascii() and number.isdigit() else None
+
+
+def read_tokens() -> str:
+    return (ROOT / "frontend" / "src" / "styles" / "tokens.css").read_text(encoding="utf-8")
+
+
 class Board(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False  # وإلا سمح ويندوز بخادمين على المنفذ نفسه
@@ -333,6 +385,7 @@ class Board(ThreadingHTTPServer):
     def __init__(self, port: int):
         super().__init__(("127.0.0.1", port), Handler)
         self.seen = time.monotonic()
+        self.token = secrets.token_urlsafe(32)
         self.prs: tuple[float, set[str] | None] = (float("-inf"), None)
 
     def open_prs(self) -> set[str] | None:
@@ -349,14 +402,49 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not local_host(self.headers.get("Host")):
             return self.send_error(403)
-        if self.path != "/":
+        number = approve_number(self.path)
+        if self.path != "/" and number is None:
             return self.send_error(404)
         self.server.seen = time.monotonic()
-        tokens = (ROOT / "frontend" / "src" / "styles" / "tokens.css").read_text(encoding="utf-8")
-        body = render(snapshot(open_prs=self.server.open_prs()), tokens).encode("utf-8")
+        if number is None:
+            return self.reply(render(snapshot(open_prs=self.server.open_prs()), read_tokens()))
+        try:
+            body = confirm_body(number, board_approve.fetch(number), self.server.token)
+        except board_approve.ApprovalRefusedError as exc:
+            body = f'<p class="note">{html.escape(str(exc))}</p>'
+        self.reply(page(f"اعتماد الطلب {number}", body, read_tokens()))
+
+    def do_POST(self):
+        port = self.server.server_address[1]
+        origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+        if not local_host(self.headers.get("Host")) or self.headers.get("Origin") not in origins:
+            return self.send_error(403)
+        number = approve_number(self.path)
+        if number is None:
+            return self.send_error(404)
+        length = self.headers.get("Content-Length", "")
+        if not length.isdigit() or int(length) > 4096:
+            return self.send_error(400)
+        fields = parse_qs(self.rfile.read(int(length)).decode("utf-8", errors="replace"))
+        form = {key: values[0] for key, values in fields.items()}
+        if not secrets.compare_digest(form.get("token", "").encode(), self.server.token.encode()):
+            return self.send_error(403)
+        self.server.seen = time.monotonic()
+        try:
+            enabled, output = board_approve.approve(number, form.get("head", ""), form.get("phrase", ""))
+            verdict = "اعتُمد وفُعّل الدمج" if enabled else "اعتُمد، والدمج يدوي أو لم تكتمل شروطه"
+            body = f'<p>{verdict}</p><pre dir="auto">{html.escape(output)}</pre>'
+        except board_approve.ApprovalRefusedError as exc:
+            body = f'<p class="note">رُفض: {html.escape(str(exc))}</p>'
+        self.server.seen = time.monotonic()
+        self.reply(page(f"اعتماد الطلب {number}", body, read_tokens()))
+
+    def reply(self, content: str) -> None:
+        body = content.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
