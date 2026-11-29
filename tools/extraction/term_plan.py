@@ -129,17 +129,34 @@ def _letters(text: str) -> str:
     return _NOT_LETTER.sub("", _key(text))
 
 
+# صياغة الخطة حين تخالف نص خيار القالب
+_ALIASES = {
+    "creative_critical": ("الإبداع والتفكير الناقد",),
+    "integrity": ("المسؤولية والنزاهة الشخصية", "الحقوق والمسؤولية والنزاهة"),
+}
+# خط الخطة يقلب «لا» و«الم» ويُسقط «لا» والياء أحيانًا، فتُطابَق الخيارات بلا هذه الحروف
+_UNSTABLE = str.maketrans("", "", "اليى")
+
+
+def _option_letters(text: str) -> str:
+    return _letters(text).translate(_UNSTABLE)
+
+
 def option_keys(cell: str, name: str) -> list[str] | None:
     """مفاتيح خيارات خلية كفايات أو قيم، أو None إن بقي فيها ما لا يطابق خيارًا.
 
     الخلية تُقسَّم كاملةً إلى نصوص خيارات القالب (بينها واو أو رموز وأسطر، وقد يلتف الخيار على سطرين).
     """
-    labels = {key: _letters(label) for key, label in _OPTIONS[name].items()}
+    labels = [
+        (key, _option_letters(text))
+        for key, label in _OPTIONS[name].items()
+        for text in (label, *_ALIASES.get(key, ()))
+    ]
 
     def split(rest: str) -> set[str] | None:
         if not rest:
             return set()
-        for key, label in labels.items():
+        for key, label in labels:
             for joined in (label, "و" + label):
                 if rest.startswith(joined):
                     tail = split(rest[len(joined) :])
@@ -147,8 +164,8 @@ def option_keys(cell: str, name: str) -> list[str] | None:
                         return tail | {key}
         return None
 
-    found = split(_letters(cell))
-    return None if found is None else [key for key in labels if key in found]
+    found = split(_option_letters(cell))
+    return None if found is None else [key for key in _OPTIONS[name] if key in found]
 
 
 def fingerprint(cell: str | None) -> str:
@@ -191,6 +208,18 @@ def _option_column(rows: list[Row], name: str, skip: set[int], width: int) -> in
     return None if best is None else best[1]
 
 
+def _fold_split_columns(rows: list[Row], options: dict[str, int], used: set[int]) -> None:
+    """الخلية المدموجة أفقيًا قد تقع في التتمة بعمود مجاور: عمود كل نصوصه خيارات الصنف يُضمّ إلى عموده."""
+    for name, primary in options.items():
+        for index in range(max(map(len, rows))):
+            texts = [row[index] for row in rows if index < len(row) and _letters(row[index] or "")]
+            if index in used or not texts or not all(option_keys(text or "", name) for text in texts):
+                continue
+            for row in rows:
+                if index < len(row) and _letters(row[index] or "") and not _letters(row[primary] or ""):
+                    row[primary] = row[index]
+
+
 def _continuation(rows: list[Row], marks: list[str], page: int, expected: set[str]) -> dict[str, int] | None:
     """أعمدة تتمة الجدول الرئيسي بلا ترويسة من بصمات خلاياها، أو None إن لم يكن الجدول تتمة (توقيعات وملاحظات)."""
 
@@ -219,7 +248,17 @@ def _continuation(rows: list[Row], marks: list[str], page: int, expected: set[st
     time, times = best(counted, "Y", (periods, lesson, *options.values()))
     if not lessons or not times:
         raise TermPlanError(f"جدول بلا ترويسة فيه عمود حصص ولم تتعيّن أعمدته (الصفحة {page})")
-    if expected - options.keys() and any(row[lesson] == "L" for row in counted):
+    _fold_split_columns(rows, options, {periods, lesson, time, *options.values()})
+    # خلايا الكفايات والقيم الفارغة في صفوف الدروس ليست خطأ؛ الخطأ نص فيها لم يتعيّن عموده
+    used = {periods, lesson, time, *options.values()}
+    unread = any(
+        _letters(cell or "")
+        for row, mark in zip(rows, marks, strict=True)
+        if mark[periods] == "#" and mark[lesson] == "L"
+        for index, cell in enumerate(row)
+        if index not in used
+    )
+    if expected - options.keys() and unread:
         raise TermPlanError(f"جدول بلا ترويسة لم يتعيّن فيه عمود الكفايات أو القيم (الصفحة {page})")
     return {"periods": periods, "lesson": lesson, "time": time, **options}
 

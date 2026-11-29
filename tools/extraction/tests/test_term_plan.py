@@ -72,7 +72,19 @@ def week_table(*rows: list, start: str = "2026-08-30") -> PageTable:
 
 @pytest.fixture
 def reference() -> dict:
-    return json.loads(REFERENCE.read_text(encoding="utf-8"))
+    """الخطة المرجعية بلا عمودي الكفايات والقيم: الجداول الاصطناعية هنا للبنية، ولهما اختباراتهما."""
+    plan = json.loads(REFERENCE.read_text(encoding="utf-8"))
+    for item in (item for week in plan["weeks"] for item in week["items"]):
+        item.pop("competencies", None)
+        item.pop("core_values", None)
+    return plan
+
+
+@pytest.fixture
+def reference_file(reference, tmp_path) -> Path:
+    path = tmp_path / "reference.json"
+    path.write_text(json.dumps(reference, ensure_ascii=False), encoding="utf-8")
+    return path
 
 
 def test_logical_reverses_text_and_keeps_number_runs():
@@ -362,16 +374,16 @@ def run(tables, *args):
     return main(["plan.pdf", "--course", "g10-s1", *map(str, args)], read=lambda pdf: tables)
 
 
-def test_check_prints_one_line_match(reference, capsys):
-    assert run(tables_of(reference), "--check", REFERENCE) == 0
+def test_check_prints_one_line_match(reference, reference_file, capsys):
+    assert run(tables_of(reference), "--check", reference_file) == 0
     assert capsys.readouterr().out == "مطابق\n"
 
 
-def test_check_prints_differing_week_keys_only(reference, capsys):
+def test_check_prints_differing_week_keys_only(reference, reference_file, capsys):
     reference["weeks"][2]["items"][0]["periods"] = 2  # الأسبوع 3: حصة تنتقل بين بندين والمجموع ثابت
     reference["weeks"][2]["items"][2]["periods"] = 2
     reference["enrichment_examples"]["2.5"] = [4]
-    assert run(tables_of(reference), "--check", REFERENCE) == 1
+    assert run(tables_of(reference), "--check", reference_file) == 1
     assert capsys.readouterr().out == "فروق: 2 (الأسبوع 3، enrichment_examples)\n"
 
 

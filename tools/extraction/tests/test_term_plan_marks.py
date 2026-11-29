@@ -61,6 +61,9 @@ def test_unknown_option_is_an_error_with_page_and_row_and_no_cell_text():
 
 def test_old_plan_stays_valid_and_is_not_compared_on_the_new_columns():
     old = json.loads((term_plan.COURSES / "g10-s1" / "term_plan.json").read_text(encoding="utf-8"))
+    for item in (item for week in old["weeks"] for item in week["items"]):
+        item.pop("competencies", None)
+        item.pop("core_values", None)
     unified = term_plan.validate(old, 1)
     assert unified["weeks"][0]["items"][0]["competencies"] == []
     marked = TermPlanData(**old).model_dump(mode="json")
@@ -71,3 +74,23 @@ def test_old_plan_stays_valid_and_is_not_compared_on_the_new_columns():
     bad["weeks"][0]["items"][0]["core_values"] = ["x"]
     with pytest.raises(ValueError):
         TermPlanData(**bad)
+
+
+@pytest.mark.parametrize(
+    ("cell", "name", "keys"),
+    [
+        ("اإلبداع\nوالتفكير الناقد\nحل املشكالت", "competencies", ["creative_critical", "problem_solving"]),
+        ("حل املشك ت\nاإلبداع\nوالتفك ر الناقد", "competencies", ["creative_critical", "problem_solving"]),
+        ("التقص ي والبحث\nالتعاون واملشاركة", "competencies", ["collaboration", "inquiry"]),
+        ("االحترام\nوالتعاطف\nاملهارات الحياتية", "core_values", ["respect", "life_skills"]),
+        ("اإليجابية واملثابرة\nالبيئة واالستدامة", "core_values", ["positivity", "environment"]),
+    ],
+)
+def test_garbled_font_cells_match_their_options(cell, name, keys):
+    assert option_keys(cell, name) == keys
+
+
+def test_split_option_column_is_folded_into_its_primary():
+    rows = [[None, "حل المشكلات"], ["التواصل", None]]
+    term_plan._fold_split_columns(rows, {"competencies": 0}, {0})
+    assert [row[0] for row in rows] == ["حل المشكلات", "التواصل"]
