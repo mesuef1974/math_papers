@@ -10,6 +10,7 @@ import pytest
 from docx import Document
 
 from apps.knowledge.domain.contract import COURSES_DIR
+from apps.knowledge.domain.sources import COMPETENCIES, CORE_VALUES
 from apps.planning.domain.calendar_engine import PlanningError, Slot, allocate, sessions
 from apps.planning.domain.semester_plan import (
     load_term_plan,
@@ -98,7 +99,10 @@ def test_data_file_has_no_document_text_only_numbers_and_codes():
     assert not RAW_BOOK_REFS.search(raw)
     for w in json.loads(raw)["weeks"]:
         for e in w["items"]:
-            assert set(e) <= {"kind", "periods", "lesson", "unit", "scope"}
+            assert set(e) <= {"kind", "periods", "lesson", "unit", "scope", "competencies", "core_values"}
+            # مفاتيح ثابتة لا نص من الخطة
+            assert set(e.get("competencies", [])) <= set(COMPETENCIES)
+            assert set(e.get("core_values", [])) <= set(CORE_VALUES)
 
 
 def test_invalid_weeks_are_rejected(tmp_path):
