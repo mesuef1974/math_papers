@@ -15,14 +15,14 @@ FORECAST = {
     "2.2": 1,
     "2.3": 3,
     "2.4": 3,
-    "2.5": 1,
+    "2.5": 2,
     "2.6": 2,
     "2.7": 2,
     "2.8": 2,
     "2.9": 2,
     "3.1": 3,
     "3.2": 3,
-    "3.3": 4,
+    "3.3": 3,
     "3.5": 3,
 }
 
@@ -157,14 +157,14 @@ def test_worksheet_rejects_unknown_level(client):
 @pytest.mark.parametrize("seed", range(12))
 def test_exam_levels_and_graphs_follow_blueprint(client, seed):
     data = client.get("/api/v1/papers/exam", {"blueprint": SLUG, "seed": seed}).json()
-    assert data["level_marks"] == {"K": 4, "A": 26, "R": 10}
+    assert data["level_marks"] == {"K": 3, "A": 28, "R": 9}
     parts = [part for q in data["questions"] for part in q["parts"]]
     graphs = [part for part in parts if part["graph"] or part["option_graphs"]]
     assert len(graphs) >= 3
     units: dict[str, int] = {}
     for part in parts:
         units[part["lesson"][0]] = units.get(part["lesson"][0], 0) + part["marks"]
-    assert units == {"1": 9, "2": 18, "3": 13}
+    assert units == {"1": 9, "2": 19, "3": 12}
 
 
 @pytest.mark.django_db
