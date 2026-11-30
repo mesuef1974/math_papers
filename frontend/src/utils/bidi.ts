@@ -32,3 +32,10 @@ export function isolateNumberRanges(text: string): string {
     )
     .join("");
 }
+
+// كلام عربي: ما يجعل الجملة عربية الاتجاه ولو خالطتها رياضيات. المدى نفسه في ARABIC بـ apps/papers/domain/bidi.py.
+const ARABIC = /[؀-ۿݐ-ݿ]/;
+
+export function hasArabic(text: string): boolean {
+  return ARABIC.test(text);
+}

@@ -1,4 +1,4 @@
-import { isolateNumberRanges } from "./bidi";
+import { hasArabic, isolateNumberRanges } from "./bidi";
 
 const isolated = (range: string) => `⁦${range}⁩`;
 
@@ -33,5 +33,14 @@ describe("isolateNumberRanges", () => {
     ["DOK 2-3", "2-3"],
   ])("يبقي عزل المدى في النص: %s", (text, range) => {
     expect(isolateNumberRanges(text)).toBe(text.replace(range, isolated(range)));
+  });
+});
+
+describe("hasArabic", () => {
+  it("يميّز الكلام العربي من الرموز والأرقام", () => {
+    expect(hasArabic("للدالة")).toBe(true);
+    expect(hasArabic("(AA) تطابق")).toBe(true);
+    expect(hasArabic("x = -3, 4")).toBe(false);
+    expect(hasArabic("")).toBe(false);
   });
 });

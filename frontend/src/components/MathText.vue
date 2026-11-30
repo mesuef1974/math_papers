@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { hasArabic } from "@/utils/bidi";
 import { splitMath } from "@/utils/mathText";
 
 const props = defineProps<{ text: string }>();
@@ -22,10 +23,17 @@ const segments = computed(() =>
       : segment,
   ),
 );
+
+// الجملة التي فيها كلام عربي خارج المعادلات عربية الاتجاه من محتواها لا من حاويها: بدائل الاختيار تُصفّ A ثم B
+// من اليسار (حاوٍ LTR)، ولو ورثت الجملة اتجاهه لانقلب «للدالة $g$» ووقع الرمز في غير آخر الجملة.
+// الرياضي الخالص بلا اتجاه خاص: يبقى على اتجاه حاويه.
+const dir = computed(() =>
+  segments.value.some((segment) => !segment.math && hasArabic(segment.value)) ? "rtl" : undefined,
+);
 </script>
 
 <template>
-  <span class="math-text">
+  <span class="math-text" :dir="dir">
     <template v-for="(segment, index) in segments" :key="index">
       <bdi v-if="segment.math" class="math" :class="{ display: segment.display }" dir="ltr" v-html="segment.value" />
       <template v-else>{{ segment.value }}</template>

@@ -18,7 +18,7 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 from docx.shared import Cm, Pt
 
-from ..domain.bidi import isolate_number_ranges
+from ..domain.bidi import arabic_prose, isolate_number_ranges
 from ..domain.book_source import source_cells
 from ..domain.generators import ERROR_KINDS
 from ..domain.graphs import is_number_line
@@ -38,6 +38,7 @@ DOTS = "." * 20
 NBSP = "\u00a0"
 QUIZ_MINUTES = 20
 SHORT_OPTION = 26
+OPTION_MARK_CM = 1.1  # خلية مربع التظليل وحرف البديل، وبعدها خلية قيمته
 MAX_GRAPH_HEIGHT_CM = 6.2
 KEY_GRAPH_HEIGHT_CM = 5.0  # رسم الإجابة في خانة المفتاح: أصغر من رسم السؤال حتى لا يطول الصف
 FOOTER_LOGO_CM = 1.9  # عرض الشعار المقفل في التذييل (ارتفاعه نحو 0.8 سم): أكبر من الكلمة الحية 8.5pt ويبقى داخل هامش التذييل
@@ -551,19 +552,46 @@ def question_head(doc, question: dict, booklet: bool) -> None:
         x.add_text(par, f"   {marks}", size=10, color=x.SOFT)
 
 
-def option_cell(cell, index: int, part: dict, width: float, keep_next: bool) -> None:
-    """keep_next يربط صف البدائل بالصف الذي يليه، فلا ينقسم سؤال الاختيار بين صفحتين."""
-    x.set_cell(cell, width, valign="top")
-    par = x.new_paragraph(cell, rtl=False, align="left", after=3, keep_next=keep_next)
-    x.add_text(par, "☐ ", size=11, font=x.SYMBOL_FONT)
-    x.add_text(par, f"{OPTION_LABELS[index]}. ", size=11, bold=True, color=x.BRAND_STRONG)
+def option_value(
+    cell,
+    index: int,
+    part: dict,
+    *,
+    keep_next: bool,
+    graph_cm: float,
+    after: float = 0,
+    latin_indent_cm: float = 0,
+) -> None:
+    """قيمة البديل في خليتها، للإخراجين («أوراق» وقالب المدرسة). الحروف تُصفّ من اليسار، واتجاه القيمة من محتواها:
+    البديل الذي فيه كلام عربي فقرته عربية الاتجاه محاذاتها يسار، فتلاصق حرفه ويقع رمزه الأخير في آخر الجملة،
+    والرياضي الخالص فقرة لاتينية. في فقرة لاتينية واحدة مع الحرف كان «للدالة $g$» يُعرض والرمز في أقصى اليمين.
+    w:ind start في الفقرة العربية طرفها الأيمن، فإزاحة latin_indent_cm عن الحرف للاتينية وحدها."""
     graphs = part.get("option_graphs") or []
-    if graphs and index < len(graphs):
-        png, w, h = render_graph(graphs[index], compact=True)
-        scale = min(1.0, 4.0 / (h / 96 * 2.54))
+    graph = graphs[index] if index < len(graphs) else None
+    rtl = graph is None and arabic_prose(part["options"][index])
+    par = x.new_paragraph(
+        cell, rtl=rtl, align="left", after=after, keep_next=keep_next, indent_cm=0 if rtl else latin_indent_cm
+    )
+    # فقرة فيها معادلة وحدها يعرضها Word معادلة مستقلة في الوسط؛ المسافة قبلها تبقيها في السطر عند اليسار
+    x.add_text(par, NBSP, size=11)
+    if graph is not None:
+        png, w, h = render_graph(graph, compact=True)
+        scale = min(1.0, graph_cm / (h / 96 * 2.54))
         x.add_picture(par, png, w / 96 * 2.54 * scale)
     else:
-        rich(cell, part["options"][index], size=11, rtl=False, first=par, keep_next=keep_next)
+        rich(cell, part["options"][index], size=11, rtl=rtl, first=par, keep_next=keep_next)
+
+
+def option_cells(mark, value, index: int, part: dict, width: float, keep_next: bool) -> None:
+    """بديل في خليتين: مربع التظليل وحرفه ثم قيمته. keep_next يربط صف البدائل بالصف الذي يليه، فلا ينقسم سؤال
+    الاختيار بين صفحتين. بديل الرسم حرفه عند أعلاه، وغيره في وسط ارتفاع قيمته (كسر أو سطران)."""
+    valign = "top" if part.get("option_graphs") else "center"
+    x.set_cell(mark, OPTION_MARK_CM, valign=valign)
+    par = x.new_paragraph(mark, rtl=False, align="left", after=3, keep_next=keep_next)
+    x.add_text(par, "☐ ", size=11, font=x.SYMBOL_FONT)
+    x.add_text(par, f"{OPTION_LABELS[index]}.", size=11, bold=True, color=x.BRAND_STRONG)
+    x.set_cell(value, width - OPTION_MARK_CM, valign=valign)
+    option_value(value, index, part, keep_next=keep_next, graph_cm=4.0, after=3)
 
 
 def options_block(doc, part: dict, booklet: bool, *, keep: bool = False) -> None:
@@ -573,23 +601,24 @@ def options_block(doc, part: dict, booklet: bool, *, keep: bool = False) -> None
     if graphs or short:
         rows = (len(options) + 1) // 2
         width = CONTENT_CM / 2 - 0.6
-        table = x.make_table(doc, rows, [width, width], rtl=False, borders=None, align="center")
-        for r in range(rows):
-            x.set_row(table.rows[r])
-            for c in range(2):
-                index = r * 2 + c
-                cell = table.cell(r, c)
-                last = r == rows - 1 and not keep
-                if index < len(options):
-                    option_cell(cell, index, part, width, not last)
-                else:
-                    x.set_cell(cell, width)
-                    x.new_paragraph(cell, after=0, keep_next=not last)
+        columns = [OPTION_MARK_CM, width - OPTION_MARK_CM] * 2
     else:
-        table = x.make_table(doc, len(options), [CONTENT_CM - 1.0], rtl=False, borders=None, align="center")
-        for index in range(len(options)):
-            x.set_row(table.rows[index])
-            option_cell(table.cell(index, 0), index, part, CONTENT_CM - 1.0, keep or index < len(options) - 1)
+        rows = len(options)
+        width = CONTENT_CM - 1.0
+        columns = [OPTION_MARK_CM, width - OPTION_MARK_CM]
+    table = x.make_table(doc, rows, columns, rtl=False, borders=None, align="center", cell_margin_cm=0.05)
+    per_row = len(columns) // 2
+    for r in range(rows):
+        x.set_row(table.rows[r])
+        last = r == rows - 1 and not keep
+        for c in range(per_row):
+            index = r * per_row + c
+            mark, value = table.cell(r, c * 2), table.cell(r, c * 2 + 1)
+            if index < len(options):
+                option_cells(mark, value, index, part, width, not last)
+            else:
+                for cell in (mark, value):
+                    x.new_paragraph(cell, after=0, keep_next=not last)
     x.spacer(doc, 3, keep_next=keep)
 
 

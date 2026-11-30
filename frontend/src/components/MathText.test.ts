@@ -12,6 +12,17 @@ describe("MathText", () => {
     expect(math.find(".katex").exists()).toBe(true);
   });
 
+  it("الجملة التي فيها كلام عربي RTL من محتواها أيًّا كان موضع الرياضيات فيها، والرياضي الخالص بلا اتجاه", () => {
+    const dir = (text: string) => mount(MathText, { props: { text } }).find(".math-text").attributes("dir");
+    expect(dir("أضيق من التمثيل البياني للدالة $g$")).toBe("rtl");
+    expect(dir("$4$ ساعات")).toBe("rtl");
+    expect(dir("غير موجودة")).toBe("rtl");
+    expect(dir("$x^2$")).toBeUndefined();
+    expect(dir("$x=2$, $x=3$")).toBeUndefined();
+    // حرف عربي داخل المعادلة ليس كلامًا: الاتجاه من النص خارجها
+    expect(dir("$5\\text{ سم}$")).toBeUndefined();
+  });
+
   it("لا يفسر الوسوم داخل النص العربي", () => {
     const wrapper = mount(MathText, { props: { text: "<b>نص</b>" } });
     expect(wrapper.find("b").exists()).toBe(false);

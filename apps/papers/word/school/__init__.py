@@ -24,7 +24,6 @@ from docx.oxml.ns import qn
 from docx.shared import Cm
 
 from .. import ooxml as x
-from ..graph_png import render_graph
 from .fill import fill
 
 COVER = (Path(__file__).parent.parent / "assets" / "school" / "cover.docx").read_bytes()
@@ -252,14 +251,6 @@ def _head(table, question: dict, widths: list[float]) -> None:
     x.keep_row_with_next(row)
 
 
-MATH = re.compile(r"\$[^$]*\$")
-
-
-def arabic_option(text: str) -> bool:
-    """بديل فيه كلام عربي خارج المعادلات («$4$ ساعات») فقرته عربية الاتجاه؛ في فقرة لاتينية يُقرأ «ساعات 4»."""
-    return bool(x.ARABIC.search(MATH.sub("", text)))
-
-
 def _nested(cell, table) -> None:
     """python-docx يضع الجدول المتداخل بين فقرتين فارغتين (فقرة الخلية الأولى والفقرة التي يشترطها Word بعده)،
     فكان كل بديل ثلاثة أسطر وإطار السؤال الموضوعي نصف صفحة. الأولى تُحذف هنا (الخلية تبدأ بجدول)، والأخيرة
@@ -270,8 +261,10 @@ def _nested(cell, table) -> None:
 
 
 def _option(cell, index: int, part: dict, width: float, keep: bool) -> None:
-    """صف بديل: الحرف في مربع صغير ثم القيمة، من اليسار إلى اليمين كما في القالب. القيمة العربية فقرة عربية
-    الاتجاه محاذاتها يسار، فتلاصق المربع."""
+    """صف بديل: الحرف في مربع صغير ثم القيمة، من اليسار إلى اليمين كما في القالب. القيمة واتجاهها (العربية فقرة
+    عربية محاذاتها يسار فتلاصق المربع) من `option_value` المشتركة مع إخراج «أوراق»."""
+    from ..builder import option_value
+
     inner = x.make_table(
         cell, 1, [0.6, width - 0.6], rtl=False, borders=None, align="left", cell_margin_cm=0.08
     )
@@ -283,20 +276,7 @@ def _option(cell, index: int, part: dict, width: float, keep: bool) -> None:
         x.new_paragraph(letter, rtl=False, align="center", after=0, keep_next=keep), LETTERS[index], size=9
     )
     x.set_cell(value, width - 0.6)
-    graphs = part.get("option_graphs") or []
-    rtl = not (graphs and index < len(graphs)) and arabic_option(part["options"][index])
-    # w:ind start في الفقرة العربية طرفها الأيمن، فالإزاحة عن المربع للاتينية وحدها
-    par = x.new_paragraph(value, rtl=rtl, align="left", after=0, keep_next=keep, indent_cm=0 if rtl else 0.2)
-    # فقرة فيها معادلة وحدها يعرضها Word معادلة مستقلة في الوسط؛ المسافة قبلها تبقيها في السطر عند اليسار
-    x.add_text(par, " ", size=11)
-    if graphs and index < len(graphs):
-        png, w, h = render_graph(graphs[index], compact=True)
-        scale = min(1.0, 3.6 / (h / 96 * 2.54))
-        x.add_picture(par, png, w / 96 * 2.54 * scale)
-    else:
-        from ..builder import rich
-
-        rich(value, part["options"][index], size=11, rtl=rtl, first=par, keep_next=keep)
+    option_value(value, index, part, keep_next=keep, graph_cm=3.6, latin_indent_cm=0.2)
 
 
 def _options(cell, part: dict, width: float, keep: bool) -> None:

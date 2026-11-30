@@ -37,6 +37,17 @@ def _in_expression(text: str, start: int, end: int) -> bool:
     return bool(_MATH_BEFORE.search(before)) and not _ABBREVIATION_BEFORE.search(before)
 
 
+ARABIC = re.compile(r"[؀-ۿݐ-ݿ]")  # المدى نفسه في hasArabic بـ frontend/src/utils/bidi.ts
+_INLINE_MATH = re.compile(r"\$[^$]*\$")
+
+
+def arabic_prose(text: str) -> bool:
+    """نص فيه كلام عربي خارج المعادلات («$4$ ساعات»، «أضيق من التمثيل البياني للدالة $g$»): جملة عربية الاتجاه
+    ولو صُفّت في حاوٍ لاتيني. في فقرة لاتينية يُقرأ «ساعات 4» ويقع الرمز الأخير في غير آخر الجملة. نظيره في
+    الواجهة اتجاه MathText."""
+    return bool(ARABIC.search(_INLINE_MATH.sub("", text)))
+
+
 def range_matches(text: str) -> Iterator[re.Match[str]]:
     """المدى الرقمي المستقل في نص بلا علامات عزل: ما ليس جزءًا من تعبير رياضي."""
     return (m for m in NUMBER_RANGE.finditer(text) if not _in_expression(text, m.start(), m.end()))
