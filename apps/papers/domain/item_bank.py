@@ -184,7 +184,7 @@ def open_problems(course: str, lesson: str, example: int, *, seed: str, attempts
         for fn in pool:
             used = f"{seed}|{fn.__name__}|{attempt}"
             problem = replace(fn(random.Random(used)), variant=fn.__name__)  # noqa: S311 — بذرة ثابتة
-            if problem.graph is None and not problem.option_graphs:
+            if problem.graph is None and not problem.option_graphs and problem.answer_graph is None:
                 yield problem, used
 
 

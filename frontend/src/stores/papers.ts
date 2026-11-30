@@ -82,6 +82,8 @@ export interface Part {
   marking?: MarkItem[]; // يحسبه الخادم؛ فارغ للموضوعي ولما لا درجة له
   graph: Graph | null;
   option_graphs: Graph[];
+  // رسم الإجابة لسؤال «مثّل بيانيًا»: في المفتاح وحده؛ الأوراق المحفوظة قبله بلا هذا الحقل
+  answer_graph?: Graph | null;
   variant: string;
   // مصدر فكرة الجزء في كتاب الطالب (أرقام فقط)، ونصه المشتق في الخادم «ص 5، مثال 1»؛ فارغ لصيغة بلا مثال ولما حُفظ قبله.
   source?: BookSource | null;

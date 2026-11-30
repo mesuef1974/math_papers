@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
-import type { Paper, Part } from "@/stores/papers";
+import type { Graph, Paper, Part } from "@/stores/papers";
 import type { PaperHeaderData } from "@/stores/print";
 import AnswerKey from "./AnswerKey.vue";
 
@@ -64,6 +64,16 @@ const header: PaperHeaderData = {
 const heads = (wrapper: ReturnType<typeof mount>) => wrapper.findAll(".key thead th").map((th) => th.text());
 
 describe("AnswerKey", () => {
+  it("رسم الإجابة لسؤال «مثّل بيانيًا» يظهر مرة مع الجواب النهائي، ولا رسم لجزء بلا رسم إجابة", () => {
+    const graph: Graph = { window: [-7, 7, -7, 7], label: "f", curves: [[[0, 0], [1, 1]]], dots: [], asymptotes: [], lines: [] };
+    const wrapper = mount(AnswerKey, {
+      props: { paper: paper([part({ fingerprint: "a", answer_graph: graph }), part({ fingerprint: "b" })]), header },
+    });
+    const rows = wrapper.findAll(".key tbody tr");
+    expect(rows.map((row) => row.findAll(".answer-graph").length)).toEqual([0, 1, 0, 0]);
+    expect(rows[1].classes()).toContain("final-row");
+  });
+
   it("المستوى بعمق المعرفة DOK، وعمود الخطوات وحده غير موسَّط (قرار المالك 2026-11-18)", () => {
     const wrapper = mount(AnswerKey, {
       props: { paper: paper([part({ level: "K" }), part({ level: "A", fingerprint: "b" }), part({ level: "R", fingerprint: "c" })]), header },

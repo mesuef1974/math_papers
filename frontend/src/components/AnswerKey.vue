@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import GraphPlot from "@/components/GraphPlot.vue";
 import MathText from "@/components/MathText.vue";
 import PaperHeader from "@/components/PaperHeader.vue";
 import { KEY_LEVELS, type Paper, type Part } from "@/stores/papers";
@@ -114,6 +115,13 @@ const keyParts = computed(() =>
                 <ol v-if="row.steps.length" class="steps" :class="{ marked: !row.plain }" :start="row.start">
                   <li v-for="step in row.steps" :key="step"><MathText :text="step" /></li>
                 </ol>
+                <!-- رسم الإجابة لسؤال «مثّل بيانيًا»: مع الجواب (الصف الوحيد أو صف الجواب النهائي) -->
+                <GraphPlot
+                  v-if="part.answer_graph && (row.plain || row.final)"
+                  class="answer-graph"
+                  :graph="part.answer_graph"
+                  compact
+                />
               </td>
               <td v-if="hasMarks" class="num step-mark"><bdi dir="ltr">{{ row.marks || "" }}</bdi></td>
               <td v-if="index === 0" class="lesson" :rowspan="rows.length">{{ part.lesson }}</td>
