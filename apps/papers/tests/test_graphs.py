@@ -1,3 +1,4 @@
+import hashlib
 import itertools
 import json
 import math
@@ -20,6 +21,7 @@ from apps.papers.domain.graphs import (
     Graph,
     NumberLine,
     Triangle,
+    TriangleFigure,
     Window,
     is_triangle,
     value_at,
@@ -465,3 +467,228 @@ def test_angle_text_erases_no_side_pixel(name, compact):
     for arc in bare["figure"]["triangles"][0]["arcs"]:
         arc["text"] = ""
     assert dark_side_pixels(labelled) >= dark_side_pixels(bare) > 1000
+
+
+# --- مثلثان متشابهان بأوضاعهما ---
+
+
+def pair_figure(mode: str) -> TriangleFigure:
+    """شكل مثبت لكل وضع؛ القيم نفسها في utils/triangleLayout.test.ts."""
+    if mode == "separate":
+        return TriangleFigure.separate(
+            Triangle(("A", 0, 0), ("B", 4, 0), ("C", 1, 3)).label_side("A", "B", "8"),
+            Triangle(("D", 6, 0), ("E", 8, 0), ("F", 6.5, 1.5)).label_side("D", "E", "4"),
+        )
+    if mode == "crossed":
+        first = Triangle(("A", -4, 3), ("B", -4, -1), ("C", 0, 0)).label_side("C", "A", "6")
+        second = Triangle(("D", 2, -1.5), ("E", 2, 0.5), ("C", 0, 0)).label_side("C", "D", "3")
+        return TriangleFigure.crossed(first.mark_angle("C", 1, "x"), second.mark_angle("C", 1, "x"))
+    big = Triangle(("A", 2, 5), ("B", 0, 0), ("C", 7, 0)).label_side("B", "C", "15").mark_angle("B")
+    small = Triangle(("A", 2, 5), ("D", 0.8, 2), ("E", 5, 2)).mark_angle("D")
+    small.label_side("A", "D", "6").label_side("D", "E", "9")
+    return TriangleFigure.nested(big, small).label_part("D", "B", "4").label_part("E", "C", "x")
+
+
+# (العرض، الارتفاع، ولكل مثلث: أسماء رؤوسه ثم تسميات أضلاعه ثم زواياه بمراكزها)
+PAIR_LAYOUTS = {
+    "separate": (
+        382,
+        183,
+        [
+            [("A", 11.27, 159.3), ("B", 201.79, 156.87), ("C", 60.67, 13.32), ("8", 105.85, 169.28)],
+            [("D", 265.82, 159.3), ("E", 371.5, 156.87), ("F", 294.02, 76.96), ("4", 317.98, 169.28)],
+        ],
+    ),
+    "crossed": (
+        256,
+        212,
+        [
+            [
+                ("A", 14.41, 13.82),
+                ("B", 11.38, 180.03),
+                ("C", 167.07, 117.81),
+                ("6", 102.74, 64.68),
+                ("x", 132.14, 126.57),
+            ],
+            [("D", 241.59, 198.18), ("E", 244.62, 103.97), ("3", 189.26, 174.32), ("x", 195.86, 139.43)],
+        ],
+    ),
+    "nested": (
+        221,
+        183,
+        [
+            [
+                ("A", 69.5, 13.25),
+                ("B", 11.06, 159.01),
+                ("C", 210.28, 156.87),
+                ("15", 110.1, 169.28),
+                ("4", 16.77, 121.06),
+                ("x", 186.14, 114.42),
+            ],
+            [("D", 30.22, 96.91), ("E", 158.18, 91.47), ("6", 42.23, 57.42), ("9", 94.82, 118.37)],
+        ],
+    ),
+}
+MODES = list(PAIR_LAYOUTS)
+
+
+def pair_layout(mode: str, compact: bool = False) -> dict:
+    side = TRIANGLE_SIDE_COMPACT if compact else TRIANGLE_SIDE
+    return triangle_layout(pair_figure(mode).as_dict()["figure"]["triangles"], side, LABEL_CHAR_WIDTH)
+
+
+def pair_texts(shape: dict) -> list[tuple]:
+    """(النص، مركزه، صندوقه) لكل نص في المثلث."""
+    return shape["names"] + shape["labels"] + [item[1:] for item in shape["angle_labels"]]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mode", MODES)
+def test_triangle_pair_serializes_as_two_triangles(loaded_courses, mode):
+    data = pair_figure(mode).as_dict()
+    assert data["kind"] == "triangle" and set(data) == set(right_triangle().as_dict())
+    assert json.loads(json.dumps(data)) == data
+    first, second = data["figure"]["triangles"]
+    assert set(first) == set(second) == set(right_triangle().element())
+    shared = {v["name"] for v in first["vertices"]} & {v["name"] for v in second["vertices"]}
+    assert len(shared) == (0 if mode == "separate" else 1)
+    assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == data
+
+
+def tri(names: str, *points: tuple[float, float]) -> Triangle:
+    return Triangle(*((n, *p) for n, p in zip(names, points, strict=True)))
+
+
+@pytest.mark.parametrize(
+    ("mode", "second"),
+    [
+        ("separate", tri("ADE", (6, 0), (8, 0), (6, 2))),  # اسم مكرر
+        ("separate", tri("DEF", (2, 1), (6, 1), (6, 3))),  # تقاطع
+        ("separate", tri("DEF", (4, 0), (6, 0), (6, 2))),  # تماس
+        ("separate", tri("DEF", (1, 1), (2, 1), (1, 2))),  # محتوى
+        ("separate", tri("DEF", (-5, -5), (20, -5), (-5, 20))),  # يحتوي
+        ("crossed", tri("ADE", (1, 0), (-1, 0), (1, -2))),  # إحداثيان للرأس المشترك
+        ("crossed", tri("ADE", (0, 0), (-2, 0), (-1, -2))),  # ضلع ليس على استقامة
+        ("crossed", tri("ADE", (0, 0), (2, 0), (0, 2))),  # على الضلعين نفسيهما لا مقابلهما
+        ("crossed", tri("ABE", (0, 0), (4, 0), (0, -2))),  # رأسان مشتركان
+        ("crossed", tri("DEF", (0, 0), (-2, 0), (0, -2))),  # لا رأس مشترك
+        ("nested", tri("ADE", (0, 0), (2, 0), (1, 1))),  # رأس داخل الكبير لا على ضلعه
+        ("nested", tri("ADE", (0, 0), (5, 0), (0, 2))),  # خارج الضلع
+        ("nested", tri("ADE", (0, 0), (4, 0), (0, 2))),  # على طرف الضلع
+        ("nested", tri("ADE", (0, 1), (2, 0), (0, 2))),  # إحداثيان للرأس المشترك
+    ],
+)
+def test_triangle_pair_rejects_a_wrong_geometry(mode, second):
+    with pytest.raises(ValueError):
+        getattr(TriangleFigure, mode)(tri("ABC", (0, 0), (4, 0), (0, 4)), second)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [("A", "B", "1"), ("D", "D", "1"), ("D", "Z", "1"), ("D", "C", "1"), ("D", "B", "س")],
+)
+def test_label_part_rejects_what_is_not_a_part_of_a_side(args):
+    with pytest.raises(ValueError):
+        pair_figure("nested").label_part(*args)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_triangle_pair_layout_is_the_pinned_one(mode):
+    # عرض الحرف 9 كما تمرره GraphPlot.vue، فيتطابق العارضان
+    layout = triangle_layout(pair_figure(mode).as_dict()["figure"]["triangles"], TRIANGLE_SIDE, 9)
+    width, height, shapes = PAIR_LAYOUTS[mode]
+    assert (layout["width"], layout["height"]) == (width, height)
+    for shape, expected in zip(layout["shapes"], shapes, strict=True):
+        assert [text for text, _, _ in pair_texts(shape)] == [text for text, _, _ in expected]
+        centers = [v for _, center, _ in pair_texts(shape) for v in center]
+        assert centers == pytest.approx([v for _, *center in expected for v in center], abs=0.01)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("mode", MODES)
+def test_triangle_pair_texts_are_clear_of_each_other_and_of_every_line(mode, compact):
+    layout = pair_layout(mode, compact)
+    shapes = layout["shapes"]
+    longest = max(math.dist(a, b) for s in shapes for a, b in itertools.combinations(s["corners"], 2))
+    assert longest == pytest.approx(TRIANGLE_SIDE_COMPACT if compact else TRIANGLE_SIDE, abs=1e-2)
+
+    boxes = [box for shape in shapes for _, _, box in pair_texts(shape)]
+    assert not any(boxes_overlap(a, b) for a, b in itertools.combinations(boxes, 2))
+    segments = [side for s in shapes for side in itertools.combinations(s["corners"], 2)]
+    for s in shapes:
+        for path in s["squares"] + [p for _, p in s["arcs"]] + s["ticks"] + s["parallels"]:
+            segments += itertools.pairwise(path)
+    assert not any(segment_hits_box(*segment, box) for segment in segments for box in boxes)
+    assert all(
+        0 <= x0 and 0 <= y0 and x1 <= layout["width"] and y1 <= layout["height"] for x0, y0, x1, y1 in boxes
+    )
+    names = [text for shape in shapes for text, _, _ in shape["names"]]
+    assert len(names) == len(set(names)) == (6 if mode == "separate" else 5)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("mode", MODES)
+def test_word_png_draws_both_triangles(mode, compact):
+    png, width, height = render_graph(pair_figure(mode).as_dict(), compact=compact)
+    layout = pair_layout(mode, compact)
+    assert (width, height) == (layout["width"], layout["height"])
+    raw, stride = pixels(png)
+    for shape in layout["shapes"]:
+        for x, y in shape["corners"]:
+            assert raw[round(y * K) * stride + 1 + round(x * K)] == 0
+
+
+def test_nested_shared_sides_are_drawn_once_and_parts_are_labelled_at_their_middle():
+    big, small = pair_layout("nested")["shapes"]
+    assert [len(path) for path in big["outline"]] == [4]
+    assert small["outline"] == [[small["corners"][1], small["corners"][2]]]  # DE وحده
+    b, d = big["corners"][1], small["corners"][1]
+    (center,) = [center for text, center, _ in big["labels"] if text == "4"]
+    middle = ((b[0] + d[0]) / 2, (b[1] + d[1]) / 2)
+    along = (center[0] - middle[0]) * (d[0] - b[0]) + (center[1] - middle[1]) * (d[1] - b[1])
+    assert along == pytest.approx(0, abs=0.1)
+
+
+# ناتج المثلث الواحد قبل إضافة المثلثين (#238): الأبعاد والرؤوس ومراكز النصوص وبصمة البكسلات
+SINGLE_238 = {
+    "small": (
+        (204, 128),
+        [20.0, 105.498, 180.997, 105.498, 20.0, 25.0],
+        [11.161, 114.337, 192.676, 108.255, 13.165, 13.942, 105.084, 87.577, 36.561, 51.795],
+        ("176be5f1d3442391", "fbff8bacd728ef65"),
+    ),
+    "acute": (
+        (250, 63),
+        [48.0, 45.0, 228.0, 45.0, 208.0, 25.0],
+        [36.023, 45.746, 239.087, 49.592, 211.894, 13.65, 15.563, 47.019],
+        ("b4099a195dfa7efe", "b8bea97a106b7211"),
+    ),
+    "apex": (
+        (224, 194),
+        [22.0, 175.0, 202.0, 175.0, 112.0, 25.0],
+        [11.558, 180.912, 212.442, 180.912, 112.0, 13.0, 112.0, 58.5],
+        ("6e794e5ac8ac0336", "0762047a3523b9cc"),
+    ),
+    "plain": (
+        (202, 183),
+        [21.0, 152.279, 180.099, 152.279, 52.82, 25.0],
+        [11.542, 159.664, 191.186, 156.871, 49.617, 13.435]  # الأسماء
+        + [100.549, 169.279, 18.247, 83.974, 130.21, 131.614],  # الأضلاع ثم الزاوية
+        ("a63966d2ee7059d9", "71bf761b609fb3be"),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_single_triangle_is_drawn_as_before(name):
+    size, corners, centers, hashes = SINGLE_238[name]
+    layout = layout_of(preview_case(name))
+    (shape,) = layout["shapes"]
+    assert (layout["width"], layout["height"]) == size
+    assert [v for point in shape["corners"] for v in point] == pytest.approx(corners, abs=1e-3)
+    assert [v for _, center, _ in pair_texts(shape) for v in center] == pytest.approx(centers, abs=1e-3)
+    saved = preview_case(name).as_dict()
+    del saved["figure"]["triangles"][0]["part_labels"]  # الرسم المحفوظ قبل المفتاح
+    for compact, expected in zip((False, True), hashes, strict=True):
+        raw = pixels(render_graph(saved, compact)[0])[0]
+        assert hashlib.sha256(raw).hexdigest()[:16] == expected

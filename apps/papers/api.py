@@ -98,6 +98,7 @@ class TriangleOut(Schema):
     ticks: list[SideTicksOut] = []
     arcs: list[AngleArcsOut] = []
     parallels: list[SideArrowsOut] = []
+    part_labels: list[SideLabelOut] = []  # أجزاء من أضلاع في المثلثين المتداخلين
 
 
 class FigureOut(Schema):
