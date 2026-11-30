@@ -111,11 +111,12 @@ def test_example_titles_and_title_slide_carry_book_pages(built):
 
 
 @pytest.mark.django_db
-def test_last_period_has_no_example_and_carries_quiz(built):
+def test_last_period_shows_only_its_own_example_and_carries_quiz(built):
     for prep, _, _, deck in built:
         kinds = [s.kind for s in deck.slides]
         if prep.is_last:
-            assert "example" not in kinds and "objectives" not in kinds
+            assert ("example" in kinds) == ("objectives" in kinds) == bool(prep.examples)
+            assert len(prep.examples) <= 1
             assert ("quiz" in kinds) == bool(prep.quiz)
         else:
             assert kinds[:4] == ["title", "recall", "recall", "objectives"]

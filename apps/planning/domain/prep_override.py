@@ -6,7 +6,8 @@
      "periods": {"2": {"strategies": {"guided": "think-pair-share"}, "removed": [14, 15]}}}
 
 - `allocation`: أمثلة كل حصة من حصص الدرس بترتيبها. يحفظ قواعد `allocate`: الأمثلة الأساسية كلها بترتيبها، ومن مثال إلى
-  ثلاثة لكل حصة قبل الأخيرة، والأخيرة بلا مثال؛ فنقل مثال بين حصتين تحريك حدٍّ بين حصتين متجاورتين.
+  مثالين لكل حصة قبل الأخيرة، والأخيرة بلا مثال إلا واحدًا حين تمتلئ كل حصة قبلها؛ فنقل مثال بين حصتين تحريك حدٍّ بين
+  حصتين متجاورتين.
 - `periods`: لكل حصة (`k` نصًّا) استراتيجيات اختارها لمراحل من `stage_options`، وتمارين حذفها من تدريباتها.
 
 التعديل يُطبَّق داخل الاشتقاق (`build_prep(teacher=…)`) لا بعده، ثم تُعاد المعايير؛ والخدمة ترفض حفظ ما يُفشل معيارًا حاجبًا.
@@ -18,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from .calendar_engine import PlanningError
-from .prep import MAX_OBJECTIVES, STAGE_NAMES, TeacherEdit, stage_options
+from .prep import LAST_PERIOD_OBJECTIVES, MAX_OBJECTIVES, STAGE_NAMES, TeacherEdit, stage_options
 from .strategies import Strategy
 
 MAX_REMOVED = 40  # سقف التمارين المحذوفة في حصة: حدّ للمدخل لا قاعدة تربوية
@@ -52,8 +53,12 @@ def _allocation(value: object, examples: Sequence[int], n: int) -> tuple[tuple[i
     if not isinstance(value, list) or len(value) != n:
         raise OverrideError(f"التوزيع: {n} حصص للدرس")
     groups = tuple(_ints(g, f"أمثلة الحصة {i}") for i, g in enumerate(value, start=1))
-    if groups[-1]:
-        raise OverrideError("الحصة الأخيرة للتمايز والتقويم بلا مثال جديد")
+    if len(groups[-1]) > LAST_PERIOD_OBJECTIVES or (
+        groups[-1] and any(len(g) < MAX_OBJECTIVES for g in groups[:-1])
+    ):
+        raise OverrideError(
+            f"الحصة الأخيرة للتمايز والتقويم: لا مثال جديد فيها إلا {LAST_PERIOD_OBJECTIVES} حين تمتلئ كل حصة قبلها"
+        )
     for i, g in enumerate(groups[:-1], start=1):
         if not 1 <= len(g) <= MAX_OBJECTIVES:
             raise OverrideError(f"الحصة {i}: من مثال إلى {MAX_OBJECTIVES} أمثلة")

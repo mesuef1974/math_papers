@@ -228,34 +228,12 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
     direct, guided, independent = (s.title if s else "" for s in chosen.values())
     teach_total = stages["direct"].minutes + stages["guided"].minutes
     check_total = stages["independent"].minutes
-    if not prep.examples:  # الحصة الأخيرة: التمايز والتقويم واختبار الدرس على أمثلة الدرس كلها
-        return (
-            ObjectiveRow(
-                example=None,
-                text="مراجعة أمثلة الدرس وحل تدريباتها بمستويين، ثم اختبار الدرس",
-                pending=False,
-                teach_activity=_activity(
-                    f"مراجعة متمايزة ({direct}): أساسي {numbers_with_pages(list(prep.basic), prep.exercise_pages)}",
-                    chosen["direct"],
-                ),
-                teach_assessment=_activity(
-                    f"ممارسة موجهة ({guided}) ومتابعة الأداء في المجموعات", chosen["guided"]
-                ),
-                teach_minutes=teach_total,
-                check_activity=_activity(
-                    f"متقدم {numbers_with_pages(list(prep.advanced), prep.exercise_pages)} ({independent})",
-                    chosen["independent"],
-                ),
-                check_assessment="اختبار الدرس بأعماق " + "، ".join(map(str, prep.quiz))
-                if prep.quiz
-                else "اختبار الدرس",
-                check_minutes=check_total,
-            ),
-        )
+    # الحصة الأخيرة: صف للتمايز والتقويم واختبار الدرس على أمثلة الدرس كلها، بعد صف هدفها الجديد إن حملت مثالًا
+    count = len(prep.objectives) + (1 if prep.is_last else 0)
+    teach = split_minutes(teach_total, count)
+    check = split_minutes(check_total, count)
     examples = {e.n: e for e in prep.examples}
     classwork = {c.example: c for c in prep.classwork}
-    teach = split_minutes(teach_total, len(prep.objectives))
-    check = split_minutes(check_total, len(prep.objectives))
     rows = []
     for i, objective in enumerate(prep.objectives):
         example = examples[objective.example]
@@ -277,6 +255,30 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
                 ),
                 check_assessment=_assessment(prep, example),
                 check_minutes=check[i],
+            )
+        )
+    if prep.is_last:
+        rows.append(
+            ObjectiveRow(
+                example=None,
+                text="مراجعة أمثلة الدرس وحل تدريباتها بمستويين، ثم اختبار الدرس",
+                pending=False,
+                teach_activity=_activity(
+                    f"مراجعة متمايزة ({direct}): أساسي {numbers_with_pages(list(prep.basic), prep.exercise_pages)}",
+                    chosen["direct"],
+                ),
+                teach_assessment=_activity(
+                    f"ممارسة موجهة ({guided}) ومتابعة الأداء في المجموعات", chosen["guided"]
+                ),
+                teach_minutes=teach[-1],
+                check_activity=_activity(
+                    f"متقدم {numbers_with_pages(list(prep.advanced), prep.exercise_pages)} ({independent})",
+                    chosen["independent"],
+                ),
+                check_assessment="اختبار الدرس بأعماق " + "، ".join(map(str, prep.quiz))
+                if prep.quiz
+                else "اختبار الدرس",
+                check_minutes=check[-1],
             )
         )
     return tuple(rows)
@@ -350,7 +352,7 @@ def prep_sheet(
 ) -> PrepSheet:
     titles = {slug: s.title for slug, s in library.items()}
     stages = {s.name: s for s in prep.stages}
-    examples = prep.examples or prep.review
+    examples = prep.practice_examples
     pages = [_example_ref(e) for e in examples]
     return PrepSheet(
         course=prep.course,
