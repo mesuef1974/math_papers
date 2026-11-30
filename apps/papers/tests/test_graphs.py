@@ -1,3 +1,4 @@
+import json
 import math
 import random
 import struct
@@ -9,6 +10,7 @@ import sympy as sp
 from apps.curriculum.models import BlueprintItem
 from apps.papers import services
 from apps.papers.api import PartOut
+from apps.papers.domain import graphs
 from apps.papers.domain.generators import Problem
 from apps.papers.domain.graphs import (
     LABEL_CHARS,
@@ -19,7 +21,7 @@ from apps.papers.domain.graphs import (
     is_triangle,
     value_at,
 )
-from apps.papers.word.graph_png import GLYPHS, K, render_graph
+from apps.papers.word.graph_png import GLYPHS, K, render_graph, triangle_layout
 
 x = sp.Symbol("x", real=True)
 
@@ -231,3 +233,119 @@ def test_word_png_draws_the_triangle_with_equal_scale(compact):
 
 def test_every_allowed_label_character_has_a_word_glyph():
     assert LABEL_CHARS - {" "} <= set(GLYPHS)
+
+
+def plain_triangle() -> Triangle:
+    return Triangle(("A", 0, 0), ("B", 4, 0), ("C", 0, 3))
+
+
+def test_triangle_serializes_arcs_and_parallels_as_plain_json():
+    data = plain_triangle().mark_angle("B", 2, "40°").mark_angle("C").mark_parallel("B", "A", 2).as_dict()
+    (shape,) = data["figure"]["triangles"]
+    assert shape["arcs"] == [
+        {"vertex": "B", "count": 2, "text": "40°"},
+        {"vertex": "C", "count": 1, "text": ""},
+    ]
+    assert shape["parallels"] == [{"side": ["B", "A"], "count": 2}]
+    assert json.loads(json.dumps(data)) == data
+    (bare,) = plain_triangle().as_dict()["figure"]["triangles"]
+    assert bare["arcs"] == [] and bare["parallels"] == []
+
+
+@pytest.mark.parametrize(
+    ("method", "args"),
+    [
+        ("mark_angle", ("B", 0)),
+        ("mark_angle", ("B", 4)),
+        ("mark_angle", ("D",)),
+        ("mark_angle", ("A",)),  # عليه مربع القائمة
+        ("mark_angle", ("B", 1, "س")),
+        ("mark_angle", ("B", 1, " ")),
+        ("mark_angle", ("B", 1, "x" * 11)),
+        ("mark_parallel", ("A", "B", 0)),
+        ("mark_parallel", ("A", "B", 3)),
+        ("mark_parallel", ("A", "D")),
+        ("mark_parallel", ("A", "A")),
+    ],
+)
+def test_triangle_rejects_a_wrong_arc_or_parallel_mark(method, args):
+    with pytest.raises(ValueError):
+        getattr(right_triangle(), method)(*args)
+
+
+def test_triangle_rejects_a_right_angle_square_over_an_arc():
+    with pytest.raises(ValueError):
+        plain_triangle().mark_angle("A").mark_right_angle("A")
+
+
+@pytest.mark.django_db
+def test_triangle_saved_before_arcs_opens_and_draws_unchanged(loaded_courses):
+    data = right_triangle().as_dict()
+    saved = json.loads(json.dumps(data))
+    for key in ("arcs", "parallels"):
+        del saved["figure"]["triangles"][0][key]
+    assert PartOut.model_validate(rendered_part(saved)).model_dump(mode="json")["graph"] == data
+    assert render_graph(saved)[0] == render_graph(data)[0]
+
+
+def test_triangle_window_margin_follows_the_glyph_width(monkeypatch):
+    labelled = plain_triangle().label_side("A", "B", "x + 10")
+    narrow = labelled.as_dict()["window"]
+    monkeypatch.setattr(graphs, "LABEL_CHAR_WIDTH", graphs.LABEL_CHAR_WIDTH * 2)
+    wide = labelled.as_dict()["window"]
+    assert wide[0] < narrow[0] and wide[1] > narrow[1]
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_puts_the_triangle_sides_where_the_window_says(compact):
+    data = plain_triangle().as_dict()
+    png, width, height = render_graph(data, compact=compact)
+    start = png.index(b"IDAT")
+    (length,) = struct.unpack(">I", png[start - 4 : start])
+    raw = zlib.decompress(png[start + 4 : start + 4 + length])
+    x_min, _, _, y_max = data["window"]
+    unit = 17 if compact else 26
+
+    def pixel(px: float, py: float) -> int:
+        row, col = round((y_max - py) * unit * K), round((px - x_min) * unit * K)
+        return raw[row * (width * K + 1) + 1 + col]
+
+    for point in ((0, 0), (4, 0), (0, 3), (2, 0), (0, 1.5), (2, 1.5)):
+        assert pixel(*point) == 0, point
+    assert pixel(4, 3) == 255 and pixel(1.3, 1) == 255
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_draws_arcs_and_parallel_arrows(compact):
+    def png(shape: Triangle) -> bytes:
+        return render_graph(shape.as_dict(), compact=compact)[0]
+
+    pictures = [
+        png(plain_triangle()),
+        png(plain_triangle().mark_angle("B")),
+        png(plain_triangle().mark_angle("B", 2)),
+        png(plain_triangle().mark_angle("B", 1, "x")),
+        png(plain_triangle().mark_parallel("A", "B")),
+        png(plain_triangle().mark_parallel("B", "A")),
+        png(plain_triangle().mark_parallel("A", "B", 2)),
+    ]
+    assert len(set(pictures)) == len(pictures)
+
+
+def test_arc_stays_inside_and_its_text_sits_past_it_on_the_bisector():
+    place = {"A": (0.0, 200.0), "B": (200.0, 200.0), "C": (0.0, 0.0)}
+    layout = triangle_layout({"arcs": [{"vertex": "A", "count": 3, "text": "x"}]}, place, 9, 10)
+    assert [vertex for vertex, _ in layout["arcs"]] == ["A"] * 3
+    points = [point for _, arc in layout["arcs"] for point in arc]
+    assert all(px >= -1e-6 and py <= 200 + 1e-6 for px, py in points)
+    px, py = dict(layout["labels"])["x"]
+    assert px == pytest.approx(200 - py)
+    assert math.dist((0, 200), (px, py)) > max(math.dist((0, 200), point) for point in points)
+
+
+def test_congruent_ticks_and_parallel_arrows_part_ways_on_one_side():
+    place = {"A": (0.0, 100.0), "B": (200.0, 100.0), "C": (0.0, 0.0)}
+    shape = {"ticks": [{"side": ["B", "A"], "count": 3}], "parallels": [{"side": ["A", "B"], "count": 2}]}
+    layout = triangle_layout(shape, place, 9, 10)
+    ticks_end = max(point[0] for tick in layout["ticks"] for point in tick)
+    assert ticks_end < min(point[0] for arrow in layout["parallels"] for point in arrow)

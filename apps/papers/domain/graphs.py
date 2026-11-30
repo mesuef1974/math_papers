@@ -162,6 +162,11 @@ TRIANGLE = "triangle"
 LABEL_LENGTH = 10
 # ما يرسمه عارض Word من الحروف (GLYPHS)، فلا تقبل التسمية حرفًا يسقط من الصورة
 LABEL_CHARS = frozenset(string.ascii_letters + string.digits + " +-−=./()°²√")
+# مقاس حروف الأشكال في صورة Word (بكسل CSS): مصدر واحد للعارض ولهامش النافذة
+LABEL_SIZE = 10  # ارتفاع الحرف الكبير
+GLYPH_ADVANCE = 5.6  # المسافة بين حرفين على صندوق ارتفاعه 6
+LABEL_CHAR_WIDTH = LABEL_SIZE * GLYPH_ADVANCE / 6
+COMPACT_UNIT = 17  # بكسلات الوحدة في أصغر مقياس
 
 
 class Triangle:
@@ -188,22 +193,33 @@ class Triangle:
         self.labels: dict[frozenset[str], tuple[str, str, str]] = {}
         self.right_angles: list[str] = []
         self.ticks: dict[frozenset[str], tuple[str, str, int]] = {}
+        self.arcs: dict[str, tuple[int, str]] = {}
+        self.parallels: dict[frozenset[str], tuple[str, str, int]] = {}
 
     def _side(self, start: str, end: str) -> frozenset[str]:
         if start == end or start not in self.points or end not in self.points:
             raise ValueError(f"لا ضلع باسم {start}{end}")
         return frozenset((start, end))
 
+    @staticmethod
+    def _check_text(text: str) -> None:
+        if not text.strip() or len(text) > LABEL_LENGTH or not set(text) <= LABEL_CHARS:
+            raise ValueError(f"تسمية غير صالحة: {text!r}")
+
+    def _vertex(self, name: str) -> None:
+        if name not in self.points:
+            raise ValueError(f"لا رأس باسم {name}")
+
     def label_side(self, start: str, end: str, text: str) -> Triangle:
         side = self._side(start, end)
-        if not text.strip() or len(text) > LABEL_LENGTH or not set(text) <= LABEL_CHARS:
-            raise ValueError(f"تسمية ضلع غير صالحة: {text!r}")
+        self._check_text(text)
         self.labels[side] = (start, end, text)
         return self
 
     def mark_right_angle(self, name: str) -> Triangle:
-        if name not in self.points:
-            raise ValueError(f"لا رأس باسم {name}")
+        self._vertex(name)
+        if name in self.arcs:
+            raise ValueError(f"على الرأس {name} قوس، والقائمة علامتها المربع وحده")
         cx, cy = self.points[name]
         (ux, uy), (vx, vy) = ((px - cx, py - cy) for other, (px, py) in self.points.items() if other != name)
         if abs(ux * vx + uy * vy) > 1e-3 * math.hypot(ux, uy) * math.hypot(vx, vy):
@@ -219,14 +235,34 @@ class Triangle:
         self.ticks[side] = (start, end, count)
         return self
 
+    def mark_angle(self, name: str, count: int = 1, text: str | None = None) -> Triangle:
+        """قوس أو اثنان أو ثلاثة داخل الزاوية (لتمييز المتطابقة)، وتسمية اختيارية لقياسها."""
+        self._vertex(name)
+        if name in self.right_angles:
+            raise ValueError(f"الزاوية عند {name} قائمة وعلامتها المربع وحده")
+        if count not in (1, 2, 3):
+            raise ValueError("أقواس الزاوية قوس أو اثنان أو ثلاثة")
+        if text is not None:
+            self._check_text(text)
+        self.arcs[name] = (count, text or "")
+        return self
+
+    def mark_parallel(self, start: str, end: str, count: int = 1) -> Triangle:
+        """سهم توازٍ أو اثنان عند منتصف الضلع، يشيران من start إلى end."""
+        side = self._side(start, end)
+        if count not in (1, 2):
+            raise ValueError("علامة التوازي سهم أو سهمان")
+        self.parallels[side] = (start, end, count)
+        return self
+
     def as_dict(self) -> dict[str, Any]:
         """مفاتيح Graph نفسها (الفارغ منها فارغ) ومعها kind وfigure.
 
-        figure.triangles قائمة فتتسع لأكثر من مثلث، وما يلحق (أقواس، متوازيات) مفاتيح جديدة بافتراض فارغ.
-        هامش النافذة يتسع لأطول تسمية في أصغر مقياس (17 بكسلًا للوحدة، ونحو 9 بكسلات للحرف).
+        figure.triangles قائمة فتتسع لأكثر من مثلث، وكل علامة مفتاح فيه بافتراض فارغ.
+        هامش النافذة يتسع لأطول تسمية ضلع في أصغر مقياس (تسميات الزوايا داخل المثلث).
         """
         longest = max((len(text) for _, _, text in self.labels.values()), default=1)
-        margin = max(2, math.ceil((8 + 9 * longest) / 17))
+        margin = max(2, math.ceil((8 + LABEL_CHAR_WIDTH * longest) / COMPACT_UNIT))
         xs, ys = zip(*self.points.values(), strict=True)
         return {
             "kind": TRIANGLE,
@@ -249,6 +285,8 @@ class Triangle:
                         "labels": [{"side": [a, b], "text": t} for a, b, t in self.labels.values()],
                         "right_angles": list(self.right_angles),
                         "ticks": [{"side": [a, b], "count": n} for a, b, n in self.ticks.values()],
+                        "arcs": [{"vertex": v, "count": n, "text": t} for v, (n, t) in self.arcs.items()],
+                        "parallels": [{"side": [a, b], "count": n} for a, b, n in self.parallels.values()],
                     }
                 ]
             },

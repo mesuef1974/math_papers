@@ -181,6 +181,52 @@ describe("GraphPlot المثلث", () => {
     expect(c[1]).toBeLessThan(52);
   });
 
+  const marked = (extra: object) => {
+    const [shape] = triangle.figure.triangles;
+    return { ...triangle, figure: { triangles: [{ ...shape, right_angles: [] as string[], ...extra }] } };
+  };
+  const numbers = (d: string) => d.match(/-?\d+(\.\d+)?/g)!.map(Number);
+
+  it("القوس عند رأسه وحده بالعدد المطلوب وتسميته تظهر", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: marked({ arcs: [{ vertex: "B", count: 2, text: "40°" }] }) } });
+    const arcs = wrapper.findAll("path.arc");
+    expect(arcs.map((a) => a.attributes("data-vertex"))).toEqual(["B", "B"]);
+    for (const arc of arcs) {
+      const [x, y] = numbers(arc.attributes("d")!);
+      expect(Math.hypot(x - 156, y - 130)).toBeLessThan(20); // B عند (156، 130)
+    }
+    const label = wrapper.find("text.angle-label");
+    expect([label.text(), label.attributes("direction")]).toEqual(["40°", "ltr"]);
+    expect(Number(label.attributes("x"))).toBeLessThan(156);
+    expect(Number(label.attributes("y"))).toBeLessThan(130);
+  });
+
+  it("أسهم التوازي بالعدد المطلوب على ضلعها ولا تتراكب مع شرطات التطابق", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: marked({ parallels: [{ side: ["A", "B"], count: 2 }] }) } });
+    const arrows = wrapper.findAll("path.parallel");
+    expect(arrows.map((a) => a.attributes("data-side"))).toEqual(["AB", "AB"]);
+    const arrowXs = arrows.flatMap((a) => numbers(a.attributes("d")!).filter((_, i) => i % 2 === 0));
+    const tickXs = wrapper.findAll("line.tick").map((t) => Number(t.attributes("x1")));
+    expect(Math.max(...tickXs)).toBeLessThan(104); // منتصف AB
+    expect(Math.min(...arrowXs)).toBeGreaterThan(104);
+  });
+
+  it("النصوص بعد الأضلاع والعلامات في ترتيب DOM", () => {
+    const graph = marked({ arcs: [{ vertex: "C", count: 1, text: "x" }], parallels: [{ side: ["A", "C"], count: 1 }] });
+    const tags = mount(GraphPlot, { props: { graph } })
+      .findAll("path, line, text")
+      .map((e) => e.element.tagName.toLowerCase());
+    expect(tags.indexOf("text")).toBeGreaterThan(Math.max(tags.lastIndexOf("path"), tags.lastIndexOf("line")));
+  });
+
+  it("المثلث المحفوظ بلا أقواس ولا متوازيات يبقى كما كان", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: triangle } });
+    for (const absent of ["path.arc", "path.parallel", "text.angle-label"]) {
+      expect(wrapper.find(absent).exists()).toBe(false);
+    }
+    expect(wrapper.findAll("line.tick").map((t) => Number(t.attributes("x1")))).toEqual([102, 106]);
+  });
+
   it("رسم المستوى بلا عناصر المثلث", () => {
     const plane = mount(GraphPlot, { props: { graph } });
     expect(plane.find(".grid").exists()).toBe(true);

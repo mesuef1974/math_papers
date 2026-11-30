@@ -11,7 +11,14 @@ import struct
 import zlib
 from typing import Any
 
-from ..domain.graphs import is_number_line, is_triangle
+from ..domain.graphs import (
+    COMPACT_UNIT,
+    GLYPH_ADVANCE,
+    LABEL_CHAR_WIDTH,
+    LABEL_SIZE,
+    is_number_line,
+    is_triangle,
+)
 from .letters import LETTERS
 
 K = 3  # بكسل صورة لكل بكسل CSS
@@ -61,7 +68,6 @@ GLYPHS: dict[str, list[list[tuple[float, float]]]] = {
 GLYPHS |= LETTERS  # x وy السابقتان خارج letters.py فلا يتغير رسم المحاور
 GLYPHS["−"] = GLYPHS["-"]
 DESCENDERS = frozenset("gjpqy")
-ADVANCE = 5.6
 
 
 class Canvas:
@@ -154,7 +160,7 @@ class Canvas:
     ) -> None:
         """size = ارتفاع الرقم بالبكسل؛ anchor: start | middle | end (من اليسار)."""
         unit = size / 6
-        width = len(value) * ADVANCE * unit - (ADVANCE - 4) * unit
+        width = len(value) * GLYPH_ADVANCE * unit - (GLYPH_ADVANCE - 4) * unit
         left = x - (width / 2 if anchor == "middle" else width if anchor == "end" else 0)
         top = baseline - size
         self.rect(
@@ -165,7 +171,7 @@ class Canvas:
             None,
         )
         for index, char in enumerate(value):
-            ox = left + index * ADVANCE * unit
+            ox = left + index * GLYPH_ADVANCE * unit
             for stroke in GLYPHS.get(char, []):
                 self.polyline(
                     [(ox + gx * unit, top + gy * unit) for gx, gy in stroke], max(unit * 0.62, 1.8), level
@@ -191,7 +197,7 @@ class Canvas:
 def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, float, float]:
     """يعيد (PNG، العرض، الارتفاع) بوحدة بكسل CSS، أي 96 بكسلًا للبوصة عند الحجم الطبيعي."""
     x_min, x_max, y_min, y_max = graph["window"]
-    unit = 17 if compact else 26
+    unit = COMPACT_UNIT if compact else 26
     if is_number_line(graph):
         return render_number_line(graph, unit)
     if is_triangle(graph):
@@ -258,7 +264,8 @@ def triangle_layout(shape: dict[str, Any], place: dict[str, Point], char_width: 
     """موضع كل عنصر في المثلث بإحداثيات الصورة (بكسل CSS)، كما في utils/triangleLayout.ts.
 
     place موضع كل رأس. اسم الرأس خارج المثلث على امتداد الخط من مركزه، وتسمية الضلع عند منتصفه خارجه،
-    ومربع القائمة داخله، والشرطات عمودية على الضلع حول منتصفه.
+    ومربع القائمة وأقواس الزوايا داخله، وتسمية الزاوية على منصفها بعد القوس، والشرطات عمودية على الضلع
+    حول منتصفه، وأسهم التوازي باتجاهه؛ وإن اجتمعا على ضلع أزيحت الأسهم باتجاهه والشرطات بعكسه.
     """
     cx, cy = (sum(axis) / 3 for axis in zip(*place.values(), strict=True))
 
@@ -299,14 +306,61 @@ def triangle_layout(shape: dict[str, Any], place: dict[str, Point], char_width: 
             ]
         )
 
+    arcs = []
+    for item in shape.get("arcs", []):
+        vx, vy = place[item["vertex"]]
+        legs = [(px - vx, py - vy) for other, (px, py) in place.items() if other != item["vertex"]]
+        p, q = (math.hypot(*leg) for leg in legs)
+        (ax, ay), (bx, by) = (unit(*leg) for leg in legs)
+        start = math.atan2(ay, ax)
+        sweep = math.atan2(ax * by - ay * bx, ax * bx + ay * by)  # الزاوية الداخلة بإشارتها
+        radius = min(14.0, p / 4, q / 4)
+        for i in range(item["count"]):
+            r = radius + i * 3.5
+            angles = [start + sweep * step / 16 for step in range(17)]
+            arcs.append((item["vertex"], [(vx + r * math.cos(t), vy + r * math.sin(t)) for t in angles]))
+        if item.get("text"):
+            dx, dy = unit(ax + bx, ay + by)
+            outer = radius + (item["count"] - 1) * 3.5
+            wanted = outer + 4 + abs(dx) * len(item["text"]) * char_width / 2 + abs(dy) * height / 2
+            to_opposite = p * q * math.hypot(ax + bx, ay + by) / (p + q)
+            reach = min(wanted, to_opposite * 0.8)
+            labels.append((item["text"], (vx + dx * reach, vy + dy * reach)))
+
+    # إزاحة كل ضلع يجمع العلامتين، باتجاه سهمه
+    marked = {frozenset(item["side"]) for item in shape.get("ticks", [])}
+    shifts = {}
+    for item in shape.get("parallels", []):
+        if frozenset(item["side"]) in marked:
+            _, (ux, uy), _ = side_frame(item["side"])
+            shifts[frozenset(item["side"])] = (ux * 9, uy * 9)
+
     ticks = []
     for item in shape.get("ticks", []):
         (mx, my), (ux, uy), (nx, ny) = side_frame(item["side"])
+        sx, sy = shifts.get(frozenset(item["side"]), (0, 0))
         for i in range(item["count"]):
             shift = (i - (item["count"] - 1) / 2) * 4
-            px, py = mx + ux * shift, my + uy * shift
+            px, py = mx - sx + ux * shift, my - sy + uy * shift
             ticks.append(((px - nx * 5, py - ny * 5), (px + nx * 5, py + ny * 5)))
-    return {"names": names, "labels": labels, "squares": squares, "ticks": ticks}
+
+    parallels = []
+    for item in shape.get("parallels", []):
+        (mx, my), (ux, uy), (nx, ny) = side_frame(item["side"])
+        sx, sy = shifts.get(frozenset(item["side"]), (0, 0))
+        for i in range(item["count"]):
+            shift = (i - (item["count"] - 1) / 2) * 7
+            px, py = mx + sx + ux * shift, my + sy + uy * shift
+            first, second = ((px - ux * 3 + nx * w, py - uy * 3 + ny * w) for w in (4.5, -4.5))
+            parallels.append([first, (px + ux * 3, py + uy * 3), second])
+    return {
+        "names": names,
+        "labels": labels,
+        "squares": squares,
+        "arcs": arcs,
+        "ticks": ticks,
+        "parallels": parallels,
+    }
 
 
 def render_triangle(graph: dict[str, Any], unit: int) -> tuple[bytes, float, float]:
@@ -314,24 +368,25 @@ def render_triangle(graph: dict[str, Any], unit: int) -> tuple[bytes, float, flo
     x_min, x_max, y_min, y_max = graph["window"]
     width, height = (x_max - x_min) * unit, (y_max - y_min) * unit
     canvas = Canvas(width * K, height * K)
-    size = 10  # ارتفاع الحرف الكبير
 
     def scaled(point: Point) -> Point:
         return point[0] * K, point[1] * K
 
+    texts: list[tuple[str, Point]] = []
     for shape in graph["figure"]["triangles"]:
         place = {v["name"]: ((v["x"] - x_min) * unit, (y_max - v["y"]) * unit) for v in shape["vertices"]}
-        layout = triangle_layout(shape, place, size * ADVANCE / 6, size)
-        # النصوص أولًا فلا تمحو هالاتها البيضاء خطًّا
-        for text, point in layout["names"] + layout["labels"]:
-            px, py = scaled(point)
-            canvas.text(text, px, py + size * K / 2, size * K, INK, "middle")
+        layout = triangle_layout(shape, place, LABEL_CHAR_WIDTH, LABEL_SIZE)
         corners = [scaled(point) for point in place.values()]
         canvas.polyline([*corners, corners[0]], 1.8 * K)
-        for square in layout["squares"]:
-            canvas.polyline([scaled(point) for point in square], 1.3 * K)
+        for path in layout["squares"] + [points for _, points in layout["arcs"]] + layout["parallels"]:
+            canvas.polyline([scaled(point) for point in path], 1.3 * K)
         for start, end in layout["ticks"]:
             canvas.line(scaled(start), scaled(end), 1.3 * K)
+        texts += layout["names"] + layout["labels"]
+    # النصوص فوق الأضلاع والعلامات كلها بهالة بيضاء، بالترتيب نفسه في GraphPlot.vue
+    for text, point in texts:
+        px, py = scaled(point)
+        canvas.text(text, px, py + LABEL_SIZE * K / 2, LABEL_SIZE * K, INK, "middle")
     return canvas.png(), width, height
 
 

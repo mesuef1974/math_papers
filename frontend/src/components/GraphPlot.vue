@@ -128,6 +128,7 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       role="img"
       aria-label="رسم مثلث"
     >
+      <!-- الأضلاع والعلامات كلها أولًا ثم النصوص فوقها، بالترتيب نفسه في graph_png.py -->
       <g v-for="(shape, i) in figure.shapes" :key="i">
         <path :d="shape.outline" class="shape" />
         <path v-for="square in shape.squares" :key="square.vertex" :d="square.d" class="mark right-angle" :data-vertex="square.vertex" />
@@ -141,8 +142,23 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
           :x2="tick.x2"
           :y2="tick.y2"
         />
+        <path v-for="(arc, j) in shape.arcs" :key="`a${j}`" :d="arc.d" class="mark arc" :data-vertex="arc.vertex" />
+        <path v-for="(arrow, j) in shape.parallels" :key="`p${j}`" :d="arrow.d" class="mark parallel" :data-side="arrow.side" />
+      </g>
+      <g v-for="(shape, i) in figure.shapes" :key="`text${i}`">
         <text v-for="v in shape.names" :key="v.name" class="vertex-name" :x="v.x" :y="v.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ v.name }}</text>
         <text v-for="(side, j) in shape.labels" :key="`s${j}`" class="side-label" :x="side.x" :y="side.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ side.text }}</text>
+        <text
+          v-for="angle in shape.angleLabels"
+          :key="`g${angle.vertex}`"
+          class="angle-label"
+          :data-vertex="angle.vertex"
+          :x="angle.x"
+          :y="angle.y"
+          dy="0.35em"
+          text-anchor="middle"
+          direction="ltr"
+        >{{ angle.text }}</text>
       </g>
     </svg>
     <svg
@@ -259,9 +275,14 @@ svg {
   stroke-width: 1.3;
 }
 .vertex-name,
-.side-label {
+.side-label,
+.angle-label {
   fill: currentColor;
   font-size: 15px;
+  stroke: var(--color-sheet);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 .interval {
   stroke: currentColor;
