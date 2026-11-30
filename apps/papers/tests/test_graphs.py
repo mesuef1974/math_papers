@@ -1,7 +1,12 @@
+import math
+import struct
+import zlib
+
 import pytest
 import sympy as sp
 
 from apps.papers.domain.graphs import Graph, Window, value_at
+from apps.papers.word.graph_png import K, render_graph
 
 x = sp.Symbol("x", real=True)
 
@@ -24,6 +29,50 @@ def test_value_at_reads_the_drawn_curve():
     graph = Graph(Window(-5, 5, -5, 5)).add_curve(2 * x - 1, -2, 3).as_dict()
     assert value_at(graph, 1.0)[0] == pytest.approx(1.0, abs=1e-3)
     assert value_at(graph, 4.0) == []
+
+
+def test_circle_is_one_closed_curve_at_the_radius():
+    graph = Graph(Window(-7, 7, -7, 7), label="").add_circle((2, -1), 4).as_dict()
+    (curve,) = graph["curves"]
+    assert curve[0] == curve[-1] and len(curve) > 100
+    assert all(math.hypot(px - 2, py + 1) == pytest.approx(4, abs=1e-3) for px, py in curve)
+    # محيط كامل: لا فجوة بين نقطتين متتاليتين، ومجموع الأوتار هو المحيط
+    chords = [math.dist(a, b) for a, b in zip(curve, curve[1:], strict=False)]
+    assert max(chords) < 0.2 and sum(chords) == pytest.approx(8 * math.pi, abs=0.01)
+
+
+@pytest.mark.parametrize(("center", "radius"), [((4, 0), 4), ((0, -6), 2), ((0, 0), 0)])
+def test_circle_must_fit_in_the_window(center, radius):
+    with pytest.raises(ValueError):
+        Graph(Window(-7, 7, -7, 7)).add_circle(center, radius)
+
+
+def png_rows(graph: Graph, compact: bool) -> list[bytes]:
+    """صفوف البكسل من صورة Word (رمادية 8 بت بلا مرشّحات)."""
+    png, _, _ = render_graph(graph.as_dict(), compact=compact)
+    width, height = struct.unpack(">II", png[16:24])
+    start = png.index(b"IDAT")
+    (length,) = struct.unpack(">I", png[start - 4 : start])
+    raw = zlib.decompress(png[start + 4 : start + 4 + length])
+    return [raw[row * (width + 1) + 1 : (row + 1) * (width + 1)] for row in range(height)]
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_draws_the_circle_with_equal_scale(compact):
+    """عرض الدائرة وارتفاعها بالبكسل: ما تغيّر في الصورة حين أُضيفت الدائرة."""
+    window = Window(-7, 7, -7, 7)
+    bare = png_rows(Graph(window, label=""), compact)
+    drawn = png_rows(Graph(window, label="").add_circle((1, -2), 4), compact)
+    changed = [
+        (col, row)
+        for row, (before, after) in enumerate(zip(bare, drawn, strict=True))
+        for col, (a, b) in enumerate(zip(before, after, strict=True))
+        if a != b
+    ]
+    cols, rows = [c for c, _ in changed], [r for _, r in changed]
+    across, down = max(cols) - min(cols), max(rows) - min(rows)
+    assert abs(across - down) <= 1
+    assert across == pytest.approx(8 * (17 if compact else 26) * K, abs=3 * K)
 
 
 def test_dots_outside_window_are_rejected():

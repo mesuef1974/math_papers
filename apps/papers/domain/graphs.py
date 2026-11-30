@@ -63,6 +63,18 @@ class Graph:
         self._keep(segment)
         return self
 
+    def add_circle(self, center: tuple[float, float], radius: float) -> Graph:
+        """دائرة كاملة منحنى واحدًا مغلقًا (آخر نقطة هي الأولى). النافذة بمقياس واحد على المحورين في العارضات."""
+        h, k = center
+        w = self.window
+        if radius <= 0 or not (w.contains(h - radius, k - radius) and w.contains(h + radius, k + radius)):
+            raise ValueError(f"الدائرة ({h}, {k}, {radius}) ليست كاملة داخل النافذة")
+        turn = [2 * math.pi * (i % SAMPLES) / SAMPLES for i in range(SAMPLES + 1)]
+        self.curves.append(
+            [(round(h + radius * math.cos(t), 4), round(k + radius * math.sin(t), 4)) for t in turn]
+        )
+        return self
+
     def _keep(self, segment: list[tuple[float, float]]) -> None:
         if len(segment) >= 2:
             self.curves.append(segment)
