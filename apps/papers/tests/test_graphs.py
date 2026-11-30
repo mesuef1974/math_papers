@@ -1266,9 +1266,9 @@ def test_figure_saved_before_the_rectangle_keys_opens_and_draws_the_same(loaded_
 @pytest.mark.parametrize(
     ("variant", "fingerprint"),
     [
-        ("similarity_criterion_from_figure", "ab5c53e4b7fa"),  # 3.3
-        ("similarity_statement_from_figure", "3aecfd989031"),  # 3.4
-        ("segment_from_parallel_figure", "0b403a8ca6a4"),  # 3.5
+        ("similarity_criterion_from_figure", "ab5c53e4b7fa"),  # pragma: allowlist secret — بصمة 3.3
+        ("similarity_statement_from_figure", "3aecfd989031"),  # pragma: allowlist secret — بصمة 3.4
+        ("segment_from_parallel_figure", "0b403a8ca6a4"),  # pragma: allowlist secret — بصمة 3.5
     ],
 )
 def test_figure_variant_fingerprints_are_unchanged(variant, fingerprint):
