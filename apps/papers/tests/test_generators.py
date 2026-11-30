@@ -1,6 +1,7 @@
 """كل جواب يُتحقق منه عدديًا بطريقة مستقلة عن طريقة بنائه، عبر بذور كثيرة."""
 
 import dataclasses
+import itertools
 import math
 import operator
 import random
@@ -26,7 +27,17 @@ from apps.papers.domain.generators import (
     x,
     y,
 )
-from apps.papers.domain.graphs import value_at
+from apps.papers.domain.grade10_graph_problems import NOT_SIMILAR
+from apps.papers.domain.grade10_problems import CRITERIA
+from apps.papers.domain.graphs import (
+    LABEL_CHAR_WIDTH,
+    LABEL_CHARS,
+    LABEL_LENGTH,
+    TRIANGLE_SIDE,
+    TRIANGLE_SIDE_COMPACT,
+    value_at,
+)
+from apps.papers.word.graph_png import boxes_overlap, segment_hits_box, triangle_layout
 
 SEEDS = range(120)
 ALL = [(lesson, fn) for (_, lesson), fns in REGISTRY.items() for fn in fns]
@@ -1276,7 +1287,269 @@ def assert_g10_line_draw(c):
     assert line_matches(c["graph"], c["inequality"])
 
 
+# ---- أشكال 3.3 إلى 3.5: الجواب يُقرأ من إحداثيات figure ومقارنتها بالتسميات، لا من نص الحل ----
+
+
+def figure_points(graph):
+    figure = graph["figure"]
+    vertices = [v for shape in figure["triangles"] for v in shape["vertices"]] + figure["cuts"]["points"]
+    return {v["name"]: (v["x"], v["y"]) for v in vertices}
+
+
+def figure_labels(graph):
+    """(الطرفان، النص) لكل ضلع أو جزء مسمّى."""
+    figure = graph["figure"]
+    labels = [item for s in figure["triangles"] for item in s["labels"] + s["part_labels"]]
+    return [(tuple(item["side"]), item["text"]) for item in labels + figure["cuts"]["labels"]]
+
+
+def length_of(graph, ends):
+    points = figure_points(graph)
+    return math.dist(points[ends[0]], points[ends[1]])
+
+
+def angle_at(points, vertex, first, second):
+    (vx, vy), (ax, ay), (bx, by) = points[vertex], points[first], points[second]
+    u, v = (ax - vx, ay - vy), (bx - vx, by - vy)
+    return math.degrees(math.atan2(abs(cross(u, v)), u[0] * v[0] + u[1] * v[1]))
+
+
+def near(value):
+    return pytest.approx(float(value), rel=1e-3, abs=1e-3)
+
+
+def label_value(text, at=None):
+    expr = parse_expr(
+        text.replace("−", "-"),
+        transformations=(*standard_transformations, implicit_multiplication_application),
+        local_dict={"x": x},
+    )
+    return float(expr if at is None else expr.subs(x, at))
+
+
+def assert_drawn_to_scale(graph, unknown):
+    """كل تسمية (عددًا أو تعبيرًا في x بقيمته) هي طول قطعتها في الرسم بالمقياس نفسه."""
+    labels = figure_labels(graph)
+    assert labels
+    for ends, text in labels:
+        assert length_of(graph, ends) == near(label_value(text, unknown)), (ends, text)
+
+
+def answers_in(c):
+    return [int(n) for n in re.findall(r"=(\d+)", c["answer"])]
+
+
+def unknown_side(graph):
+    (found,) = [ends for ends, text in figure_labels(graph) if text == "x"]
+    return found
+
+
+def assert_x_is_the_answer(c):
+    (value,) = answers_in(c)
+    assert length_of(c["graph"], unknown_side(c["graph"])) == near(value)
+    assert_drawn_to_scale(c["graph"], value)
+    return value
+
+
+def vertex_names(shape):
+    return [v["name"] for v in shape["vertices"]]
+
+
+def sorted_sides(graph, shape):
+    names = vertex_names(shape)
+    return sorted(length_of(graph, (names[i], names[i - 1])) for i in range(3))
+
+
+def similar_in_figure(graph):
+    one, two = (sorted_sides(graph, shape) for shape in graph["figure"]["triangles"])
+    ratios = [q / p for p, q in zip(one, two, strict=True)]
+    return ratios == pytest.approx([ratios[0]] * 3, rel=1e-3)
+
+
+def assert_g10_figure_criterion(c):
+    graph = c["graph"]
+    points = figure_points(graph)
+    shapes = graph["figure"]["triangles"]
+
+    def arc_angles(shape):
+        names = vertex_names(shape)
+        return {
+            arc["count"]: angle_at(points, arc["vertex"], *(n for n in names if n != arc["vertex"]))
+            for arc in shape["arcs"]
+        }
+
+    labelled = [[(item["side"], int(item["text"])) for item in shape["labels"]] for shape in shapes]
+    for side, value in labelled[0] + labelled[1]:
+        assert length_of(graph, side) == near(value)
+    first, second = (arc_angles(shape) for shape in shapes)
+    if not labelled[0]:  # أقواس الزوايا وحدها
+        assert sorted(first) == [1, 2] and all(first[n] == near(second[n]) for n in first)
+        criterion = CRITERIA["AA"]
+    else:
+        one, two = (sorted(value for _, value in side) for side in labelled)
+        proportional = len({Fraction(q, p) for p, q in zip(one, two, strict=True)}) == 1
+        if len(one) == 3:
+            assert not first and not second
+            criterion = CRITERIA["SSS"]
+        else:  # ضلعان، والقوس على الزاوية المحصورة بينهما
+            assert first[1] == near(second[1])
+            for shape in shapes:
+                assert all(shape["arcs"][0]["vertex"] in item["side"] for item in shape["labels"])
+            criterion = CRITERIA["SAS"]
+        if not proportional:
+            criterion = NOT_SIMILAR
+    assert c["answer"] == criterion
+    assert similar_in_figure(graph) == (criterion != NOT_SIMILAR)
+
+
+def assert_g10_figure_similar(c):
+    assert_x_is_the_answer(c)
+    assert similar_in_figure(c["graph"])
+
+
+def assert_g10_figure_crossed(c):
+    graph = c["graph"]
+    assert_g10_figure_similar(c)
+    points = figure_points(graph)
+    first, second = graph["figure"]["triangles"]
+    (shared,) = set(vertex_names(first)) & set(vertex_names(second))
+    arms = [[n for n in vertex_names(shape) if n != shared] for shape in (first, second)]
+    # الزاويتان المعلَّمتان متطابقتان، وكذلك المتقابلتان بالرأس
+    marked = [
+        angle_at(points, v, shared, *(n for n in arm if n != v))
+        for shape, arm in zip((first, second), arms, strict=True)
+        for v in [shape["arcs"][0]["vertex"]]
+    ]
+    assert marked[0] == near(marked[1])
+    assert angle_at(points, shared, *arms[0]) == near(angle_at(points, shared, *arms[1]))
+
+
+def assert_g10_figure_shadow(c):
+    graph = c["graph"]
+    assert_x_is_the_answer(c)
+    assert similar_in_figure(graph)
+    points = figure_points(graph)
+    for shape in graph["figure"]["triangles"]:
+        (foot,) = shape["right_angles"]
+        assert angle_at(points, foot, *(n for n in vertex_names(shape) if n != foot)) == near(90)
+
+
+def right_with_altitude(c):
+    """(الأطوال من الرسم، a، b، c، d) بعد التحقق من القائمة وتعامد العمود."""
+    graph = c["graph"]
+    a, b, apex, d = c["names"]
+    points = figure_points(graph)
+    assert graph["figure"]["triangles"][0]["right_angles"] == [apex]
+    assert angle_at(points, apex, a, b) == near(90) and angle_at(points, d, apex, b) == near(90)
+    assert length_of(graph, (a, d)) + length_of(graph, (d, b)) == near(length_of(graph, (a, b)))
+    return (lambda p, q: length_of(graph, (p, q))), a, b, apex, d
+
+
+def assert_g10_figure_leg(c):
+    length, a, b, apex, d = right_with_altitude(c)
+    assert_x_is_the_answer(c)
+    end = next(n for n in unknown_side(c["graph"]) if n != apex)
+    assert length(end, apex) ** 2 == near(length(end, d) * length(a, b))
+
+
+def assert_g10_figure_altitude(c):
+    length, a, b, apex, d = right_with_altitude(c)
+    assert_x_is_the_answer(c)
+    assert set(unknown_side(c["graph"])) == {apex, d}
+    assert length(apex, d) ** 2 == near(length(a, d) * length(d, b))
+
+
+def assert_g10_figure_statement(c):
+    """الترتيب المذكور يطابق تناظر الزوايا المحسوبة من الإحداثيات."""
+    right_with_altitude(c)
+    points = figure_points(c["graph"])
+    base = c["names"][:3]
+    order = re.search(r"triangle (\w{3})", c["answer"]).group(1)
+    for i in range(3):
+        own = angle_at(points, order[i], order[i - 1], order[i - 2])
+        assert own == near(angle_at(points, base[i], base[i - 1], base[i - 2])), (order, i)
+
+
+def parts_in_figure(c):
+    """DE يوازي BC ويقسم الضلعين بنسبة واحدة."""
+    graph = c["graph"]
+    a, b, cc, d, e = c["names"]
+    points = figure_points(graph)
+    assert_de_parallel_to_bc_loosely(points, b, cc, d, e)
+    length = {
+        name: length_of(graph, ends)
+        for name, ends in (("AD", (a, d)), ("DB", (d, b)), ("AE", (a, e)), ("EC", (e, cc)))
+    }
+    assert length["AD"] / length["DB"] == near(length["AE"] / length["EC"])
+    assert length["AD"] + length["DB"] == near(length_of(graph, (a, b)))
+    return length
+
+
+def assert_de_parallel_to_bc_loosely(points, b, c, d, e):
+    de = (points[e][0] - points[d][0], points[e][1] - points[d][1])
+    bc = (points[c][0] - points[b][0], points[c][1] - points[b][1])
+    assert cross(de, bc) / (math.hypot(*de) * math.hypot(*bc)) == pytest.approx(0, abs=1e-4)
+
+
+def assert_g10_figure_parallel(c):
+    parts_in_figure(c)
+    assert_x_is_the_answer(c)
+    assert len(figure_labels(c["graph"])) == 4
+
+
+def assert_g10_figure_parallel_algebra(c):
+    length = parts_in_figure(c)
+    unknown, whole = answers_in(c)
+    assert_drawn_to_scale(c["graph"], unknown)
+    assert sum("x" in text for _, text in figure_labels(c["graph"])) == 2
+    assert length["AD"] + length["DB"] == near(whole)
+
+
+def assert_g10_figure_midsegment(c):
+    graph = c["graph"]
+    length = parts_in_figure(c)
+    a, b, cc, d, e = c["names"]
+    assert length["AD"] == near(length["DB"]) and length["AE"] == near(length["EC"])
+    assert length_of(graph, (d, e)) == near(length_of(graph, (b, cc)) / 2)
+    assert_x_is_the_answer(c)
+    figure = graph["figure"]
+    ticks = [item for shape in figure["triangles"] for item in shape["ticks"]] + figure["cuts"]["ticks"]
+    marked = {count: [length_of(graph, t["side"]) for t in ticks if t["count"] == count] for count in (1, 2)}
+    assert len(ticks) == 4 and all(pair == [near(pair[0])] * 2 for pair in marked.values())
+
+
+def assert_g10_figure_transversals(c):
+    graph = c["graph"]
+    first, second = c["names"]
+    points = figure_points(graph)
+    for left, right in zip(first, second, strict=True):
+        assert points[left][1] == near(points[right][1])
+    ratios = []
+    for p, q, r in (first, second):
+        assert length_of(graph, (p, q)) + length_of(graph, (q, r)) == near(length_of(graph, (p, r)))
+        ratios.append(length_of(graph, (p, q)) / length_of(graph, (q, r)))
+    assert ratios[0] == near(ratios[1])
+    assert_x_is_the_answer(c)
+    assert len(figure_labels(graph)) == 4
+
+
+FIGURE_CHECKS = {
+    "g10_figure_criterion": assert_g10_figure_criterion,
+    "g10_figure_similar": assert_g10_figure_similar,
+    "g10_figure_crossed": assert_g10_figure_crossed,
+    "g10_figure_shadow": assert_g10_figure_shadow,
+    "g10_figure_leg": assert_g10_figure_leg,
+    "g10_figure_altitude": assert_g10_figure_altitude,
+    "g10_figure_statement": assert_g10_figure_statement,
+    "g10_figure_parallel": assert_g10_figure_parallel,
+    "g10_figure_parallel_algebra": assert_g10_figure_parallel_algebra,
+    "g10_figure_midsegment": assert_g10_figure_midsegment,
+    "g10_figure_transversals": assert_g10_figure_transversals,
+}
+
+
 CHECKS = {
+    **FIGURE_CHECKS,
     "g10_line_read": assert_g10_line_read,
     "g10_line_choice": assert_g10_line_choice,
     "g10_line_draw": assert_g10_line_draw,
@@ -1417,6 +1690,79 @@ def test_problem_shape(lesson, generator):
         for option in problem.option_graphs:
             assert_graph_in_window(option)
         assert problem.mcq_ok or problem.essay_ok
+
+
+FIGURE_VARIANTS = (
+    "similarity_criterion_from_figure",
+    "missing_side_from_figure",
+    "missing_side_in_crossed_triangles",
+    "height_from_shadow_figure",
+    "similarity_statement_from_figure",
+    "leg_from_projection_figure",
+    "altitude_mean_from_figure",
+    "segment_from_parallel_figure",
+    "parallel_find_x_from_figure",
+    "midsegment_from_figure",
+    "transversals_from_figure",
+)
+
+
+def drawn_texts(layout):
+    """صناديق كل النصوص المرسومة (أسماء الرؤوس والنقاط وتسميات الأضلاع والزوايا)."""
+    groups = [layout["cuts"], *layout["shapes"]]
+    return [
+        item[-1]
+        for group in groups
+        for key in ("names", "labels", "angle_labels")
+        for item in group.get(key, [])
+    ]
+
+
+def drawn_lines(layout):
+    """كل قطعة مستقيمة مرسومة: الأضلاع والقطع والعلامات."""
+    paths = []
+    for shape in layout["shapes"]:
+        paths += shape["outline"] + shape["squares"] + shape["parallels"] + shape["ticks"]
+        paths += [points for _, points in shape["arcs"]]
+    cuts = layout["cuts"]
+    paths += cuts["lines"] + cuts["ticks"] + cuts["parallels"]
+    paths += [points for _, points in cuts["squares"] + cuts["arcs"]]
+    return [line for path in paths for line in itertools.pairwise(path)]
+
+
+@pytest.mark.parametrize("name", FIGURE_VARIANTS)
+def test_figure_variant_is_true_to_scale_and_readable_over_200_seeds(name):
+    ((lesson, generator),) = [(lesson, fn) for lesson, fn in ALL if fn.__name__ == name]
+    for seed in range(200):
+        problem = generator(random.Random(seed))
+        graph = problem.graph
+        assert problem.lesson == lesson and graph["kind"] == "triangle"
+        CHECKS[problem.check["type"]](problem.check)
+        assert problem.check["graph"] is graph and problem.check["answer"] == problem.answer
+        assert problem.mcq_ok != problem.essay_ok
+        for _, text in figure_labels(graph):
+            assert len(text) <= LABEL_LENGTH and set(text) <= LABEL_CHARS, text
+        figure = graph["figure"]
+        for side in (TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT):
+            layout = triangle_layout(figure["triangles"], side, LABEL_CHAR_WIDTH, figure["cuts"])
+            overlapping = [
+                pair for pair in itertools.combinations(drawn_texts(layout), 2) if boxes_overlap(*pair)
+            ]
+            assert not overlapping, (seed, side)
+            crossed_out = [
+                box
+                for box in drawn_texts(layout)
+                for line in drawn_lines(layout)
+                if segment_hits_box(*line, box)
+            ]
+            assert not crossed_out, (seed, side)
+
+
+def test_figure_criterion_shows_every_answer_and_names_change_with_the_seed():
+    (generator,) = [fn for _, fn in ALL if fn.__name__ == "similarity_criterion_from_figure"]
+    problems = [generator(random.Random(seed)) for seed in range(200)]
+    assert {p.answer for p in problems} == {*CRITERIA.values(), NOT_SIMILAR}
+    assert len({tuple(figure_points(p.graph)) for p in problems}) > 5
 
 
 def solution_set(expr):
@@ -1634,6 +1980,10 @@ def assert_graph_in_window(graph):
         assert graph["intervals"], "خط أعداد بلا فترات"
         for low, high, _, _ in graph["intervals"]:
             assert all(v is None or x_min < v < x_max for v in (low, high))
+        return
+    if graph.get("kind") == "triangle":
+        for px, py in figure_points(graph).values():
+            assert x_min <= px <= x_max and y_min <= py <= y_max
         return
     margin = (y_max - y_min) * 0.021
     assert graph["curves"], "رسم بلا منحنى"

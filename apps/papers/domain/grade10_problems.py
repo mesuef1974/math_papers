@@ -3563,53 +3563,68 @@ def pair_of_triangles(rng: random.Random) -> tuple[tuple[str, str, str], tuple[s
     return first, second
 
 
+def criterion_data(rng: random.Random, kind: str, k: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    """معطيات المثلثين لمعيار التشابه kind بمعامل k: زاويتان (AA) أو أضلاع (SSS) أو ضلعان وزاوية (SAS)."""
+    if kind == "AA":
+        first = rng.randint(35, 85)
+        second = rng.choice([n for n in range(30, 95, 5) if n != first and first + n < 170])
+        return {"angles": (first, second)}, {"angles": (first, second)}
+    if kind == "SSS":
+        sides = rng.choice(SIDE_TRIPLES)
+        return {"sides": sides}, {"sides": tuple(k * s for s in sides)}
+    p, q = rng.choice(SIDE_TRIPLES)[:2]
+    angle = rng.choice(range(40, 130, 5))
+    return {"sides": (p, q), "angle": angle}, {"sides": (k * p, k * q), "angle": angle}
+
+
+def criterion_reason(kind: str, first: dict, second: dict, k: int, a1: str, a2: str) -> str:
+    if kind == "AA":
+        return (
+            "زاويتان في المثلث الأول تساويان زاويتين في المثلث الثاني (ليستا بالترتيب نفسه، "
+            "والترتيب لا يهم في AA)."
+        )
+    if kind == "SSS":
+        sides, scaled = first["sides"], second["sides"]
+        return (
+            f"النسب بين الأضلاع المتناظرة متساوية: ${scaled[0]}\\div{sides[0]}={scaled[1]}\\div{sides[1]}"
+            f"={scaled[2]}\\div{sides[2]}={k}$."
+        )
+    p, q = first["sides"]
+    return (
+        f"الضلعان متناسبان: ${k * p}\\div{p}={k * q}\\div{q}={k}$، والزاوية $\\angle {a1}$ محصورة بين الضلعين "
+        f"وتساوي $\\angle {a2}$."
+    )
+
+
 @variant("3.3", G10, example=3)
 def triangle_similarity_criterion(rng: random.Random) -> Problem:
     (a1, b1, c1), (a2, b2, c2) = pair_of_triangles(rng)
     kind = rng.choice(list(CRITERIA))
     k = rng.choice(FACTORS)
     question = "ما المبرهنة التي تُستعمل لإثبات أن المثلثين متشابهان؟"
+    first_data, second_data = criterion_data(rng, kind, k)
+    data = {"first": first_data, "second": second_data}
     if kind == "AA":
-        first = rng.randint(35, 85)
-        second = rng.choice([n for n in range(30, 95, 5) if n != first and first + n < 170])
+        first, second = first_data["angles"]
         stem = (
             f"في المثلث ${a1}{b1}{c1}$ قياس $\\angle {a1}={first}^\\circ$ وقياس $\\angle {b1}={second}^\\circ$، "
             f"وفي المثلث ${a2}{b2}{c2}$ قياس $\\angle {b2}={first}^\\circ$ وقياس $\\angle {c2}={second}^\\circ$. {question}"
         )
-        data = {"first": {"angles": (first, second)}, "second": {"angles": (first, second)}}
-        reason = (
-            "زاويتان في المثلث الأول تساويان زاويتين في المثلث الثاني (ليستا بالترتيب نفسه، "
-            "والترتيب لا يهم في AA)."
-        )
     elif kind == "SSS":
-        sides = rng.choice(SIDE_TRIPLES)
-        scaled = tuple(k * s for s in sides)
+        sides, scaled = first_data["sides"], second_data["sides"]
         stem = (
             f"في المثلث ${a1}{b1}{c1}$: ${a1}{b1}={sides[0]}$ سم و${b1}{c1}={sides[1]}$ سم و${c1}{a1}={sides[2]}$ سم. "
             f"وفي المثلث ${a2}{b2}{c2}$: ${a2}{b2}={scaled[0]}$ سم و${b2}{c2}={scaled[1]}$ سم و${c2}{a2}={scaled[2]}$ سم. "
             f"{question}"
         )
-        data = {"first": {"sides": sides}, "second": {"sides": scaled}}
-        reason = (
-            f"النسب بين الأضلاع المتناظرة متساوية: ${scaled[0]}\\div{sides[0]}={scaled[1]}\\div{sides[1]}"
-            f"={scaled[2]}\\div{sides[2]}={k}$."
-        )
     else:
-        p, q = rng.choice(SIDE_TRIPLES)[:2]
-        angle = rng.choice(range(40, 130, 5))
+        (p, q), angle = first_data["sides"], first_data["angle"]
         stem = (
             f"في المثلث ${a1}{b1}{c1}$: ${a1}{b1}={p}$ سم و${a1}{c1}={q}$ سم وقياس $\\angle {a1}={angle}^\\circ$. "
             f"وفي المثلث ${a2}{b2}{c2}$: ${a2}{b2}={k * p}$ سم و${a2}{c2}={k * q}$ سم وقياس $\\angle {a2}={angle}^\\circ$. "
             f"{question}"
         )
-        data = {
-            "first": {"sides": (p, q), "angle": angle},
-            "second": {"sides": (k * p, k * q), "angle": angle},
-        }
-        reason = (
-            f"الضلعان متناسبان: ${k * p}\\div{p}={k * q}\\div{q}={k}$، والزاوية $\\angle {a1}$ محصورة بين الضلعين "
-            f"وتساوي $\\angle {a2}$."
-        )
+    reason = criterion_reason(kind, first_data, second_data, k, a1, a2)
     answer = CRITERIA[kind]
     return Problem(
         "3.3",
@@ -3627,12 +3642,37 @@ def triangle_similarity_criterion(rng: random.Random) -> Problem:
     )
 
 
+SIMILAR_FACTORS = (2, 3, 4, sp.Rational(3, 2), sp.Rational(5, 2))
+
+
+def similar_sides_values(
+    rng: random.Random, factors: Sequence[Any] = SIMILAR_FACTORS
+) -> tuple[Any, int, int]:
+    """(معامل التشابه، ضلعان من الأول) بحيث يكون الضلعان المناظران صحيحين."""
+    k = rng.choice(list(factors))
+    step = 2 if isinstance(k, sp.Rational) else 1
+    p, q = rng.sample([n for n in range(4, 15) if n % step == 0], 2)
+    return k, p, q
+
+
+def similar_sides_steps(
+    first: Sequence[str], second: Sequence[str], k: Any, p: int, q: int
+) -> tuple[str, str, str]:
+    """خطوات إيجاد مناظر q: الضلعان p وk·p متناظران معلومان. الأسماء رؤوس المثلثين بترتيب التناظر."""
+    (a1, b1, c1), (a2, b2, c2) = first, second
+    big_p, big_q = k * p, k * q
+    return (
+        "الأضلاع المتناظرة في المثلثين المتشابهين متناسبة: "
+        f"$\\dfrac{{{a2}{b2}}}{{{a1}{b1}}}=\\dfrac{{{b2}{c2}}}{{{b1}{c1}}}$",
+        f"نعوّض: $\\dfrac{{{big_p}}}{{{p}}}=\\dfrac{{{b2}{c2}}}{{{q}}}$، فمعامل التكبير $\\dfrac{{{big_p}}}{{{p}}}={tex(k)}$.",
+        f"${b2}{c2}={tex(k)}\\times {q}={tex(big_q)}$ سم.",
+    )
+
+
 @variant("3.3", G10, example=4)
 def missing_side_in_similar_triangles(rng: random.Random) -> Problem:
     (a1, b1, c1), (a2, b2, c2) = pair_of_triangles(rng)
-    k = rng.choice([2, 3, 4, sp.Rational(3, 2), sp.Rational(5, 2)])
-    step = 2 if isinstance(k, sp.Rational) else 1
-    p, q = rng.sample([n for n in range(4, 15) if n % step == 0], 2)
+    k, p, q = similar_sides_values(rng)
     big_p, big_q = k * p, k * q
     wrong, kinds = tagged_lengths(
         big_q,
@@ -3646,12 +3686,7 @@ def missing_side_in_similar_triangles(rng: random.Random) -> Problem:
         f"إذا كان ${a1}{b1}={p}$ سم و${b1}{c1}={q}$ سم و${a2}{b2}={big_p}$ سم، فما طول ${b2}{c2}$؟",
         lengths(big_q),
         wrong,
-        (
-            "الأضلاع المتناظرة في المثلثين المتشابهين متناسبة: "
-            f"$\\dfrac{{{a2}{b2}}}{{{a1}{b1}}}=\\dfrac{{{b2}{c2}}}{{{b1}{c1}}}$",
-            f"نعوّض: $\\dfrac{{{big_p}}}{{{p}}}=\\dfrac{{{b2}{c2}}}{{{q}}}$، فمعامل التكبير $\\dfrac{{{big_p}}}{{{p}}}={tex(k)}$.",
-            f"${b2}{c2}={tex(k)}\\times {q}={tex(big_q)}$ سم.",
-        ),
+        similar_sides_steps((a1, b1, c1), (a2, b2, c2), k, p, q),
         "K",
         {"type": "similar_sides", "first": (p, q), "second": (big_p, big_q), "asked": 1},
         wrong_kinds=kinds,
@@ -3745,11 +3780,26 @@ SHADOW_SCENES = (
 )
 
 
+def shadow_values(rng: random.Random, low: int = 3, high: int = 14) -> tuple[int, int, int]:
+    """(الارتفاع المعلوم، ظله، معامل التكبير)."""
+    h, s = rng.choice([(1, 2), (2, 3), (3, 2), (2, 5), (3, 4), (4, 3), (5, 4), (3, 5), (6, 5)])
+    return h, s, rng.randint(low, high)
+
+
+def shadow_steps(target: str, h: int, s: int, big_s: int, big_h: int) -> tuple[str, str, str]:
+    return (
+        "أشعة الشمس متوازية، فالمثلثان القائمان (الجسم وظله) فيهما زاوية ارتفاع الشمس نفسها وزاوية قائمة، "
+        "فهما متشابهان بتطابق زاويتين.",
+        f"نسبة الارتفاع إلى الظل واحدة في المثلثين. نفرض ارتفاع {target} $=y$: "
+        f"$\\dfrac{{{h}}}{{{s}}}=\\dfrac{{y}}{{{big_s}}}$",
+        f"$y=\\dfrac{{{h}\\times {big_s}}}{{{s}}}={big_h}$ م.",
+    )
+
+
 @variant("3.3", G10, example=5)
 def height_from_shadows(rng: random.Random) -> Problem:
     target, known, pronoun = rng.choice(SHADOW_SCENES)
-    h, s = rng.choice([(1, 2), (2, 3), (3, 2), (2, 5), (3, 4), (4, 3), (5, 4), (3, 5), (6, 5)])
-    t = rng.randint(3, 14)
+    h, s, t = shadow_values(rng)
     big_h, big_s = h * t, s * t
     wrong, kinds = tagged_lengths(
         big_h,
@@ -3764,13 +3814,7 @@ def height_from_shadows(rng: random.Random) -> Problem:
         f"ويبلغ طول ظل {target} ما مقداره ${big_s}$ م. ما ارتفاع {target}؟",
         lengths(big_h, METER),
         wrong,
-        (
-            "أشعة الشمس متوازية، فالمثلثان القائمان (الجسم وظله) فيهما زاوية ارتفاع الشمس نفسها وزاوية قائمة، "
-            "فهما متشابهان بتطابق زاويتين.",
-            f"نسبة الارتفاع إلى الظل واحدة في المثلثين. نفرض ارتفاع {target} $=y$: "
-            f"$\\dfrac{{{h}}}{{{s}}}=\\dfrac{{y}}{{{big_s}}}$",
-            f"$y=\\dfrac{{{h}\\times {big_s}}}{{{s}}}={big_h}$ م.",
-        ),
+        shadow_steps(target, h, s, big_s, big_h),
         "A",
         {"type": "proportion", "pairs": ((h, s), (big_h, big_s)), "value": big_h},
         wrong_kinds=kinds,
@@ -3888,16 +3932,37 @@ def legs_for_angle(degrees: int, at_a: bool) -> tuple[float, float]:
     return (adjacent, opposite) if at_a else (opposite, adjacent)
 
 
+def statement_sequence(names: Sequence[str], common: str) -> tuple[str, str, str]:
+    """رؤوس المثلث الصغير المشترك مع abc في الزاوية common، بترتيب تناظرها مع a وb وc."""
+    a, b, c, d = names
+    return (a, c, d) if common == a else (c, b, d)
+
+
+def wrong_orders(rng: random.Random, sequence: tuple[str, ...]) -> list[tuple[str, ...]]:
+    orders = [order for order in itertools.permutations(sequence) if order != sequence]
+    rng.shuffle(orders)
+    return orders
+
+
+def statement_steps(names: Sequence[str], common: str, sequence: Sequence[str]) -> tuple[str, str, str]:
+    a, b, c, d = names
+    mapping = f"${a}\\to {sequence[0]}$ و${b}\\to {sequence[1]}$ و${c}\\to {sequence[2]}$"
+    return (
+        f"المثلثان قائمان: القائمة في ${triangle(a + b + c)}$ عند ${c}$، وفي المثلث الآخر عند ${d}$ "
+        f"(لأن ${c}{d}\\perp {a}{b}$).",
+        f"الزاوية ${common}$ مشتركة، فالمثلثان متشابهان بتطابق زاويتين، والرؤوس المتناظرة: {mapping}.",
+        f"إذن $\\triangle {a}{b}{c}\\sim{triangle(''.join(sequence))}$.",
+    )
+
+
 @variant("3.4", G10, example=1)
 def similarity_statement_with_altitude(rng: random.Random) -> Problem:
     a, b, c, d = rng.choice(RIGHT_NAMES)
     common = rng.choice([a, b])
     degrees = rng.randint(25, 65)
     # abc قائم في c، وd أسفل العمود من c على ab: abc ~ acd (الزاوية a مشتركة) وabc ~ cbd (الزاوية b مشتركة).
-    sequence = (a, c, d) if common == a else (c, b, d)
-    mapping = f"${a}\\to {sequence[0]}$ و${b}\\to {sequence[1]}$ و${c}\\to {sequence[2]}$"
-    orders = [order for order in itertools.permutations(sequence) if order != sequence]
-    rng.shuffle(orders)
+    sequence = statement_sequence((a, b, c, d), common)
+    orders = wrong_orders(rng, sequence)
     options = [f"${triangle(''.join(order))}$" for order in orders]
     return Problem(
         "3.4",
@@ -3906,12 +3971,7 @@ def similarity_statement_with_altitude(rng: random.Random) -> Problem:
         f"علمًا بأن الزاوية ${common}$ مشتركة بين المثلثين وقياسها ${degrees}^\\circ$.",
         f"${triangle(''.join(sequence))}$",
         tuple(options[:3]),
-        (
-            f"المثلثان قائمان: القائمة في ${triangle(a + b + c)}$ عند ${c}$، وفي المثلث الآخر عند ${d}$ "
-            f"(لأن ${c}{d}\\perp {a}{b}$).",
-            f"الزاوية ${common}$ مشتركة، فالمثلثان متشابهان بتطابق زاويتين، والرؤوس المتناظرة: {mapping}.",
-            f"إذن $\\triangle {a}{b}{c}\\sim{triangle(''.join(sequence))}$.",
-        ),
+        statement_steps((a, b, c, d), common, sequence),
         "K",
         {
             "type": "similarity_statement",
@@ -3922,6 +3982,17 @@ def similarity_statement_with_altitude(rng: random.Random) -> Problem:
             "wrong": tuple(orders[:3]),
         },
         wrong_kinds=("swap", "swap", "swap"),
+    )
+
+
+def leg_steps(
+    leg_name: str, near: str, whole_name: str, projection: int, whole: int, leg: int
+) -> tuple[str, str, str]:
+    return (
+        "طول كل ساق هو المتوسط الهندسي بين طول الوتر وطول مسقط الساق عليه: "
+        f"${leg_name}^2={near}\\times {whole_name}$",
+        f"${leg_name}^2={projection}\\times {whole}={projection * whole}$",
+        f"${leg_name}=\\sqrt{{{projection * whole}}}={leg}$ سم.",
     )
 
 
@@ -3945,12 +4016,7 @@ def leg_from_projection(rng: random.Random) -> Problem:
         f"إذا كان ${near}={projection}$ سم و${a}{b}={values['AB']}$ سم، فما طول ${leg_name}$؟",
         lengths(leg),
         wrong,
-        (
-            "طول كل ساق هو المتوسط الهندسي بين طول الوتر وطول مسقط الساق عليه: "
-            f"${leg_name}^2={near}\\times {a}{b}$",
-            f"${leg_name}^2={projection}\\times {values['AB']}={projection * values['AB']}$",
-            f"${leg_name}=\\sqrt{{{projection * values['AB']}}}={leg}$ سم.",
-        ),
+        leg_steps(leg_name, near, f"{a}{b}", projection, values["AB"], leg),
         "K",
         {
             "type": "altitude",
@@ -4068,9 +4134,25 @@ def segment_from_similar_right_triangles(rng: random.Random) -> Problem:
     )
 
 
+def square_product_parts(rng: random.Random) -> tuple[int, int]:
+    """(AD, DB) جداؤهما مربع كامل."""
+    first, second = rng.sample(rng.choice(SQUARE_PRODUCT_PAIRS), 2)
+    return first, second
+
+
+def altitude_mean_steps(names: Sequence[str], first: int, second: int, height: int) -> tuple[str, str, str]:
+    a, b, c, d = names
+    return (
+        "طول العمود النازل من رأس القائمة على الوتر هو المتوسط الهندسي بين طولي قطعتي الوتر: "
+        f"${c}{d}^2={a}{d}\\times {d}{b}$",
+        f"${c}{d}^2={first}\\times {second}={first * second}$",
+        f"${c}{d}=\\sqrt{{{first * second}}}={height}$ سم.",
+    )
+
+
 @variant("3.4", G10, example=4)
 def altitude_as_geometric_mean(rng: random.Random) -> Problem:
-    first, second = rng.sample(rng.choice(SQUARE_PRODUCT_PAIRS), 2)
+    first, second = square_product_parts(rng)
     a, b, c, d = rng.choice(RIGHT_NAMES)
     height = math.isqrt(first * second)
     wrong, kinds = tagged_lengths(
@@ -4085,12 +4167,7 @@ def altitude_as_geometric_mean(rng: random.Random) -> Problem:
         f"إذا كان ${a}{d}={first}$ سم و${d}{b}={second}$ سم، فما طول ${c}{d}$؟",
         lengths(height),
         wrong,
-        (
-            "طول العمود النازل من رأس القائمة على الوتر هو المتوسط الهندسي بين طولي قطعتي الوتر: "
-            f"${c}{d}^2={a}{d}\\times {d}{b}$",
-            f"${c}{d}^2={first}\\times {second}={first * second}$",
-            f"${c}{d}=\\sqrt{{{first * second}}}={height}$ سم.",
-        ),
+        altitude_mean_steps((a, b, c, d), first, second, height),
         "K",
         {"type": "geometric_mean", "parts": (first, second), "value": height},
         wrong_kinds=kinds,
@@ -4174,6 +4251,38 @@ def parallel_values(rng: random.Random, small: int = 2, large: int = 7) -> tuple
     return u * s, v * s, u * t, v * t
 
 
+# AD/DB = AE/EC: المجهول ← (حدّا البسط المعلومان، المقام)
+FOURTH_TERMS = {
+    "AD": ("AE", "DB", "EC"),
+    "DB": ("AD", "EC", "AE"),
+    "AE": ("AD", "EC", "DB"),
+    "EC": ("AE", "DB", "AD"),
+}
+
+
+def parallel_steps(letters: Sequence[str], given: dict[str, int], unknown: str) -> tuple[str, str, str]:
+    a, b, c, d, e = letters
+    names = {"AD": f"{a}{d}", "DB": f"{d}{b}", "AE": f"{a}{e}", "EC": f"{e}{c}"}
+    theorem = "المستقيم الموازي لأحد أضلاع المثلث يقسم الضلعين الآخرين إلى أجزاء متناسبة"
+    return proportion_steps(theorem, names, given, unknown)
+
+
+def proportion_steps(
+    theorem: str, names: dict[str, str], given: dict[str, int], unknown: str
+) -> tuple[str, str, str]:
+    """خطوات الحد الرابع في AD/DB=AE/EC بأسماء القطع names (مفاتيحها AD وDB وAE وEC)."""
+    top, bottom_one, bottom_two = (given[n] for n in FOURTH_TERMS[unknown])
+
+    def label(n: str) -> str:
+        return names[n] if n == unknown else str(given[n])
+
+    return (
+        f"{theorem}: $\\dfrac{{{names['AD']}}}{{{names['DB']}}}=\\dfrac{{{names['AE']}}}{{{names['EC']}}}$",
+        f"نعوّض: $\\dfrac{{{label('AD')}}}{{{label('DB')}}}=\\dfrac{{{label('AE')}}}{{{label('EC')}}}$",
+        f"نضرب طرفًا في وسط: ${names[unknown]}=\\dfrac{{{top}\\times {bottom_one}}}{{{bottom_two}}}={given[unknown]}$ سم.",
+    )
+
+
 @variant("3.5", G10, example=1)
 def segment_from_parallel_line(rng: random.Random) -> Problem:
     ad, db, ae, ec = parallel_values(rng)
@@ -4181,15 +4290,9 @@ def segment_from_parallel_line(rng: random.Random) -> Problem:
     given = {"AD": ad, "DB": db, "AE": ae, "EC": ec}
     names = {"AD": f"{a}{d}", "DB": f"{d}{b}", "AE": f"{a}{e}", "EC": f"{e}{c}"}
     unknown = rng.choice(["EC", "DB", "AE"])
-    top, bottom_one, bottom_two = (
-        given[n]
-        for n in {"EC": ("AE", "DB", "AD"), "DB": ("AD", "EC", "AE"), "AE": ("AD", "EC", "DB")}[unknown]
-    )
+    top, bottom_one, bottom_two = (given[n] for n in FOURTH_TERMS[unknown])
     value = given[unknown]
     facts = " و".join(f"${names[n]}={given[n]}$ سم" for n in given if n != unknown)
-
-    def label(n: str) -> str:
-        return names[n] if n == unknown else str(given[n])
 
     wrong, kinds = tagged_lengths(
         value,
@@ -4203,12 +4306,7 @@ def segment_from_parallel_line(rng: random.Random) -> Problem:
         f"إذا كان {facts}، فما طول ${names[unknown]}$؟",
         lengths(value),
         wrong,
-        (
-            "المستقيم الموازي لأحد أضلاع المثلث يقسم الضلعين الآخرين إلى أجزاء متناسبة: "
-            f"$\\dfrac{{{a}{d}}}{{{d}{b}}}=\\dfrac{{{a}{e}}}{{{e}{c}}}$",
-            f"نعوّض: $\\dfrac{{{label('AD')}}}{{{label('DB')}}}=\\dfrac{{{label('AE')}}}{{{label('EC')}}}$",
-            f"نضرب طرفًا في وسط: ${names[unknown]}=\\dfrac{{{top}\\times {bottom_one}}}{{{bottom_two}}}={value}$ سم.",
-        ),
+        parallel_steps((a, b, c, d, e), given, unknown),
         "K",
         {"type": "parallel_division", "values": given, "asked": unknown, "value": value},
         wrong_kinds=kinds,
@@ -4267,12 +4365,25 @@ def spot_error_in_side_cut_by_parallel(rng: random.Random) -> ErrorSpotting:
             return item
 
 
+def midsegment_values(rng: random.Random) -> tuple[int, bool]:
+    """(طول القطعة المتوسطة، أالقاعدة معلومة؟)."""
+    return rng.randint(3, 25), rng.choice([True, False])
+
+
+def midsegment_steps(letters: Sequence[str], asked_name: str, value: int) -> tuple[str, str]:
+    _, b, c, d, e = letters
+    return (
+        f"القطعة ${d}{e}$ تصل بين منتصفي ضلعين في المثلث، فهي توازي الضلع الثالث وطولها نصف طوله: "
+        f"${d}{e}=\\dfrac{{1}}{{2}}{b}{c}$",
+        f"إذن ${asked_name}={value}$ سم.",
+    )
+
+
 @variant("3.5", G10, example=3)
 def midsegment_length(rng: random.Random) -> Problem:
     a, b, c, d, e = rng.choice(LETTER_SETS)
-    half = rng.randint(3, 25)
+    half, know_base = midsegment_values(rng)
     base = 2 * half
-    know_base = rng.choice([True, False])
     value, given = (half, base) if know_base else (base, half)
     given_text = f"${b}{c}={base}$ سم" if know_base else f"${d}{e}={half}$ سم"
     asked_name = f"{d}{e}" if know_base else f"{b}{c}"
@@ -4288,11 +4399,7 @@ def midsegment_length(rng: random.Random) -> Problem:
         f"إذا كان {given_text}، فما طول ${asked_name}$؟",
         lengths(value),
         wrong,
-        (
-            f"القطعة ${d}{e}$ تصل بين منتصفي ضلعين في المثلث، فهي توازي الضلع الثالث وطولها نصف طوله: "
-            f"${d}{e}=\\dfrac{{1}}{{2}}{b}{c}$",
-            f"إذن ${asked_name}={value}$ سم.",
-        ),
+        midsegment_steps((a, b, c, d, e), asked_name, value),
         "K",
         {
             "type": "midsegment",
@@ -4399,9 +4506,8 @@ def medial_triangle_perimeter(rng: random.Random) -> Problem:
     )
 
 
-@variant("3.5", G10, example=2)
-def parallel_line_find_x(rng: random.Random) -> Problem:
-    a, b, c, d, e = rng.choice(LETTER_SETS)
+def parallel_algebra_values(rng: random.Random) -> tuple[int, int, int, int, int, int, int]:
+    """(x، m₁، m₂، n₁، n₂، DB، EC): AD=m₁x+n₁ وAE=m₂x+n₂ وAD/DB=AE/EC بحل وحيد."""
     while True:
         u, v = reduced_pair(rng, 2, 6)
         x0, unit_one, unit_two = rng.randint(2, 9), rng.randint(2, 4), rng.randint(1, 3)
@@ -4409,11 +4515,38 @@ def parallel_line_find_x(rng: random.Random) -> Problem:
         db, ad0, ec, ae0 = v * unit_one, u * unit_one, v * unit_two, u * unit_two
         n1, n2 = ad0 - m1 * x0, ae0 - m2 * x0
         if m1 * ec != m2 * db and abs(n1) <= 12 and abs(n2) <= 12:
-            break
-    shown_ad, shown_ae = f"{lead(m1)}x{signed(n1)}", f"{lead(m2)}x{signed(n2)}"
+            return x0, m1, m2, n1, n2, db, ec
+
+
+def linear_label(coefficient: int, constant: int) -> str:
+    return f"{lead(coefficient)}x{signed(constant)}"
+
+
+def parallel_algebra_steps(
+    letters: Sequence[str], x0: int, m1: int, m2: int, n1: int, n2: int, db: int, ec: int
+) -> tuple[str, ...]:
+    a, b, c, d, e = letters
+    shown_ad, shown_ae = linear_label(m1, n1), linear_label(m2, n2)
+    ad_expr, ae_expr = m1 * x + n1, m2 * x + n2
+    ad0 = m1 * x0 + n1
+    coefficient, constant = m1 * ec - m2 * db, n2 * db - n1 * ec
+    return (
+        f"توازي ${d}{e}$ و${b}{c}$ يعطي التناسب $\\dfrac{{{a}{d}}}{{{d}{b}}}=\\dfrac{{{a}{e}}}{{{e}{c}}}$، "
+        f"أي $\\dfrac{{{shown_ad}}}{{{db}}}=\\dfrac{{{shown_ae}}}{{{ec}}}$",
+        f"نضرب طرفًا في وسط: ${ec}({shown_ad})={db}({shown_ae})$، أي ${tex(sp.expand(ec * ad_expr))}={tex(sp.expand(db * ae_expr))}$",
+        f"نجمع الحدود المتشابهة: ${coefficient}x={constant}$، إذن $x=\\dfrac{{{constant}}}{{{coefficient}}}={x0}$.",
+        f"${a}{d}={m1}({x0}){signed(n1)}={ad0}$ سم، فـ${a}{b}={a}{d}+{d}{b}={ad0}+{db}={ad0 + db}$ سم.",
+    )
+
+
+@variant("3.5", G10, example=2)
+def parallel_line_find_x(rng: random.Random) -> Problem:
+    a, b, c, d, e = rng.choice(LETTER_SETS)
+    x0, m1, m2, n1, n2, db, ec = parallel_algebra_values(rng)
+    ad0 = m1 * x0 + n1
+    shown_ad, shown_ae = linear_label(m1, n1), linear_label(m2, n2)
     ad_expr, ae_expr = m1 * x + n1, m2 * x + n2
     whole = ad0 + db
-    coefficient, constant = m1 * ec - m2 * db, n2 * db - n1 * ec
     return Problem(
         "3.5",
         f"في المثلث ${a}{b}{c}$ تقع ${d}$ على ${a}{b}$ و${e}$ على ${a}{c}$ بحيث ${d}{e}\\parallel {b}{c}$. "
@@ -4425,13 +4558,7 @@ def parallel_line_find_x(rng: random.Random) -> Problem:
             f"$x={x0 - 1}$ و${a}{b}={whole - m1}$ سم",
             f"$x={x0}$ و${a}{b}={ad0}$ سم",
         ),
-        (
-            f"توازي ${d}{e}$ و${b}{c}$ يعطي التناسب $\\dfrac{{{a}{d}}}{{{d}{b}}}=\\dfrac{{{a}{e}}}{{{e}{c}}}$، "
-            f"أي $\\dfrac{{{shown_ad}}}{{{db}}}=\\dfrac{{{shown_ae}}}{{{ec}}}$",
-            f"نضرب طرفًا في وسط: ${ec}({shown_ad})={db}({shown_ae})$، أي ${tex(sp.expand(ec * ad_expr))}={tex(sp.expand(db * ae_expr))}$",
-            f"نجمع الحدود المتشابهة: ${coefficient}x={constant}$، إذن $x=\\dfrac{{{constant}}}{{{coefficient}}}={x0}$.",
-            f"${a}{d}={m1}({x0}){signed(n1)}={ad0}$ سم، فـ${a}{b}={a}{d}+{d}{b}={ad0}+{db}={whole}$ سم.",
-        ),
+        parallel_algebra_steps((a, b, c, d, e), x0, m1, m2, n1, n2, db, ec),
         "R",
         {"type": "parallel_algebra", "proportion": (ad_expr, db, ae_expr, ec), "x": x0, "total": whole},
         wrong_kinds=("nearby", "nearby", "partial"),
@@ -4445,15 +4572,20 @@ TRANSVERSALS = (
 )
 
 
-@variant("3.5", G10, example=3)
-def parallel_lines_two_transversals(rng: random.Random) -> Problem:
-    scene, first, second = rng.choice(TRANSVERSALS)
+def transversal_values(rng: random.Random) -> tuple[int, int, int, int]:
+    """(قطعتا القاطع الأول، قطعتا الثاني) بنسبة واحدة ومقياسين مختلفين."""
     u, v = reduced_pair(rng, 2, 8)
     s, t = rng.randint(1, 4), rng.randint(2, 6)
     if s == t:
         s += 1
-    p, q = u * s, v * s
-    one, two, total = u * t, v * t, (u + v) * t
+    return u * s, v * s, u * t, v * t
+
+
+@variant("3.5", G10, example=3)
+def parallel_lines_two_transversals(rng: random.Random) -> Problem:
+    scene, first, second = rng.choice(TRANSVERSALS)
+    p, q, one, two = transversal_values(rng)
+    total = one + two
     answer = f"${one}$ م و${two}$ م"
     wrong, kinds = tagged_wrongs(
         answer,
