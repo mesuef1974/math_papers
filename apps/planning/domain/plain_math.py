@@ -27,6 +27,8 @@ SYMBOLS = {
     "ne": "≠",
     "neq": "≠",
     "cdot": "·",
+    "ldots": "…",
+    "dots": "…",
     "times": "×",
     "div": "÷",
     "pm": "±",
