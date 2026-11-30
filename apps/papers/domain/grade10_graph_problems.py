@@ -34,7 +34,6 @@ LOW, HIGH = WINDOW.x_min, WINDOW.x_max
 GIVEN = "يبيّن الشكل التمثيل البياني للدالة $f$."
 WHICH = "أي التمثيلات البيانية الآتية يمثّل الدالة"
 DRAW = "مثّل بيانيًا الدالة"
-GRID = Graph(WINDOW, label="").as_dict()  # شبكة فارغة يرسم عليها الطالب
 DRAWN = "نعيّن النقاط ونصل بينها بمنحنى أملس، فنحصل على التمثيل البياني في الشكل."
 OPTIONS = ("graph:1", "graph:2", "graph:3")
 # المسافة بين المقطعين ومعاملات x² التي تُبقي الرأس داخل النافذة وعلى نصف مربع على الأكثر
@@ -59,6 +58,11 @@ COEFFICIENT_POINTS = (
     (2, 1),
     (3, 1),
 )
+
+
+def grid() -> dict[str, Any]:
+    """شبكة فارغة يرسم عليها الطالب: نسخة لكل مسألة، فتعديل رسم جزء لا يسري إلى غيره."""
+    return Graph(WINDOW, label="").as_dict()
 
 
 def plot(*functions: sp.Expr, dots: tuple[tuple[Any, Any], ...] = ()) -> dict[str, Any]:
@@ -431,7 +435,7 @@ def drawing(
         "A",
         check | {"graph": graph},
         mcq_ok=False,
-        graph=GRID,
+        graph=grid(),
         answer_graph=graph,
     )
 

@@ -1,7 +1,9 @@
 """رسم الإجابة لسؤال «مثّل بيانيًا»: السؤال بشبكة فارغة، ورسم الإجابة يرافق الجزء إلى المفتاح وحده (الشاشة وWord)، ولا يدخل ورقة الطالب ولا الشرائح."""
 
+import functools
 import io
 import random
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -66,14 +68,27 @@ def test_part_schema_keeps_the_answer_graph_for_saving_and_printing(loaded_cours
     assert PartOut.model_validate(old).dict()["answer_graph"] is None  # ورقة محفوظة قبل الحقل
 
 
-def test_slides_never_ask_an_open_question_that_needs_a_drawn_answer():
-    for lesson, generator in DRAWINGS:
-        example = next(
-            n for n in range(1, 7) if any(True for _ in open_problems(GRADE10_SLUG, lesson, n, seed="s"))
-        )
-        asked = [problem for problem, _ in open_problems(GRADE10_SLUG, lesson, example, seed="s")]
-        assert asked and all(problem.answer_graph is None for problem in asked)
-        assert generator.__name__ not in {problem.variant for problem in asked}
+@pytest.mark.parametrize(("lesson", "generator"), DRAWINGS)
+def test_slides_never_ask_an_open_question_that_needs_a_drawn_answer(monkeypatch, lesson, generator):
+    """مثال الصيغة نفسها لا أول مثال؛ ثم السؤال بلا شبكة، فالذي يستبعده رسم الإجابة وحده."""
+    example = skill_example(GRADE10_SLUG, lesson, generator.__name__)
+    asked = [problem for problem, _ in open_problems(GRADE10_SLUG, lesson, example, seed="s")]
+    assert generator.__name__ not in {problem.variant for problem in asked}
+    assert all(problem.answer_graph is None for problem in asked)
+
+    @functools.wraps(generator)
+    def bare(rng):
+        return replace(generator(rng), graph=None)
+
+    monkeypatch.setitem(REGISTRY, (GRADE10_SLUG, lesson), [bare])
+    assert not list(open_problems(GRADE10_SLUG, lesson, example, seed="s"))
+
+
+def test_each_drawing_question_gets_its_own_blank_grid():
+    first, second = (drawn.draw_vertex_form(random.Random(seed)) for seed in (1, 2))
+    assert first.graph == second.graph and first.graph is not second.graph
+    first.graph["curves"].append("x")
+    assert second.graph["curves"] == []
 
 
 @pytest.mark.parametrize(("lesson", "generator"), DRAWINGS)
