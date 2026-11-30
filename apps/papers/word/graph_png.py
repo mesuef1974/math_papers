@@ -1,7 +1,7 @@
 """رسم المنحنيات على صورة PNG رمادية بلا أي اعتماد خارجي، بالأسلوب نفسه لـ GraphPlot.vue.
 
 الوورد لا يعرض SVG بثبات، فنرسم الشبكة والمحورين والمنحنيات والنقاط المفتوحة والمغلقة بمضاعفة
-3 بكسلات لكل بكسل CSS (≈ 288 نقطة في البوصة)، والأرقام بخطوط متجهية صغيرة (حروف 0-9 و − و x و y).
+3 بكسلات لكل بكسل CSS (≈ 288 نقطة في البوصة)، والأرقام بخطوط متجهية صغيرة (0-9 و − و x و y)، وحروف تسميات الأشكال في letters.py.
 """
 
 from __future__ import annotations
@@ -11,7 +11,8 @@ import struct
 import zlib
 from typing import Any
 
-from ..domain.graphs import is_number_line
+from ..domain.graphs import is_number_line, is_triangle
+from .letters import LETTERS
 
 K = 3  # بكسل صورة لكل بكسل CSS
 PAD = 22
@@ -57,6 +58,9 @@ GLYPHS: dict[str, list[list[tuple[float, float]]]] = {
     "x": [[(0, 1.5), (4, 6)], [(4, 1.5), (0, 6)]],
     "y": [[(0, 1.5), (2, 6)], [(4, 1.5), (1, 8)]],
 }
+GLYPHS |= LETTERS  # x وy السابقتان خارج letters.py فلا يتغير رسم المحاور
+GLYPHS["−"] = GLYPHS["-"]
+DESCENDERS = frozenset("gjpqy")
 ADVANCE = 5.6
 
 
@@ -154,7 +158,11 @@ class Canvas:
         left = x - (width / 2 if anchor == "middle" else width if anchor == "end" else 0)
         top = baseline - size
         self.rect(
-            left - unit, top - unit, left + width + unit, baseline + unit * (3 if "y" in value else 1), None
+            left - unit,
+            top - unit,
+            left + width + unit,
+            baseline + unit * (3 if DESCENDERS & set(value) else 1),
+            None,
         )
         for index, char in enumerate(value):
             ox = left + index * ADVANCE * unit
@@ -186,6 +194,8 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
     unit = 17 if compact else 26
     if is_number_line(graph):
         return render_number_line(graph, unit)
+    if is_triangle(graph):
+        return render_triangle(graph, unit)
     width, height = (x_max - x_min) * unit + PAD * 2, (y_max - y_min) * unit + PAD * 2
     canvas = Canvas(round(width * K), round(height * K))
 
@@ -238,6 +248,90 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
             canvas.disc(sx(px), sy(py), 4.2 * K + 0.9 * K, INK)
         else:
             canvas.ring(sx(px), sy(py), 4.2 * K, 1.8 * K)
+    return canvas.png(), width, height
+
+
+Point = tuple[float, float]
+
+
+def triangle_layout(shape: dict[str, Any], place: dict[str, Point], char_width: float, height: float) -> dict:
+    """موضع كل عنصر في المثلث بإحداثيات الصورة (بكسل CSS)، كما في utils/triangleLayout.ts.
+
+    place موضع كل رأس. اسم الرأس خارج المثلث على امتداد الخط من مركزه، وتسمية الضلع عند منتصفه خارجه،
+    ومربع القائمة داخله، والشرطات عمودية على الضلع حول منتصفه.
+    """
+    cx, cy = (sum(axis) / 3 for axis in zip(*place.values(), strict=True))
+
+    def unit(dx: float, dy: float) -> Point:
+        length = math.hypot(dx, dy)
+        return dx / length, dy / length
+
+    def side_frame(side: list[str]) -> tuple[Point, Point, Point]:
+        """منتصف الضلع واتجاهه وعموده الخارج من المثلث."""
+        (ax, ay), (bx, by) = place[side[0]], place[side[1]]
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        ux, uy = unit(bx - ax, by - ay)
+        sign = 1 if -uy * (mx - cx) + ux * (my - cy) > 0 else -1
+        return (mx, my), (ux, uy), (-uy * sign, ux * sign)
+
+    names = []
+    for name, (px, py) in place.items():
+        ux, uy = unit(px - cx, py - cy)
+        names.append((name, (px + ux * 12, py + uy * 12)))
+
+    labels = []
+    for item in shape.get("labels", []):
+        (mx, my), _, (nx, ny) = side_frame(item["side"])
+        reach = 8 + abs(nx) * len(item["text"]) * char_width / 2 + abs(ny) * height / 2
+        labels.append((item["text"], (mx + nx * reach, my + ny * reach)))
+
+    squares = []
+    for name in shape.get("right_angles", []):
+        vx, vy = place[name]
+        legs = [(px - vx, py - vy) for other, (px, py) in place.items() if other != name]
+        size = min(10.0, *(math.hypot(*leg) / 4 for leg in legs))
+        (ax, ay), (bx, by) = (unit(*leg) for leg in legs)
+        squares.append(
+            [
+                (vx + ax * size, vy + ay * size),
+                (vx + (ax + bx) * size, vy + (ay + by) * size),
+                (vx + bx * size, vy + by * size),
+            ]
+        )
+
+    ticks = []
+    for item in shape.get("ticks", []):
+        (mx, my), (ux, uy), (nx, ny) = side_frame(item["side"])
+        for i in range(item["count"]):
+            shift = (i - (item["count"] - 1) / 2) * 4
+            px, py = mx + ux * shift, my + uy * shift
+            ticks.append(((px - nx * 5, py - ny * 5), (px + nx * 5, py + ny * 5)))
+    return {"names": names, "labels": labels, "squares": squares, "ticks": ticks}
+
+
+def render_triangle(graph: dict[str, Any], unit: int) -> tuple[bytes, float, float]:
+    """المثلث بلا شبكة ولا محاور. الصورة هي النافذة نفسها بمقياس واحد، والهامش داخل النافذة."""
+    x_min, x_max, y_min, y_max = graph["window"]
+    width, height = (x_max - x_min) * unit, (y_max - y_min) * unit
+    canvas = Canvas(width * K, height * K)
+    size = 10  # ارتفاع الحرف الكبير
+
+    def scaled(point: Point) -> Point:
+        return point[0] * K, point[1] * K
+
+    for shape in graph["figure"]["triangles"]:
+        place = {v["name"]: ((v["x"] - x_min) * unit, (y_max - v["y"]) * unit) for v in shape["vertices"]}
+        layout = triangle_layout(shape, place, size * ADVANCE / 6, size)
+        # النصوص أولًا فلا تمحو هالاتها البيضاء خطًّا
+        for text, point in layout["names"] + layout["labels"]:
+            px, py = scaled(point)
+            canvas.text(text, px, py + size * K / 2, size * K, INK, "middle")
+        corners = [scaled(point) for point in place.values()]
+        canvas.polyline([*corners, corners[0]], 1.8 * K)
+        for square in layout["squares"]:
+            canvas.polyline([scaled(point) for point in square], 1.3 * K)
+        for start, end in layout["ticks"]:
+            canvas.line(scaled(start), scaled(end), 1.3 * K)
     return canvas.png(), width, height
 
 

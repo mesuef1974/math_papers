@@ -27,8 +27,16 @@ export interface Blueprint {
   course: string; // معرّف مقرر الجدول
 }
 
+export interface Triangle {
+  vertices: { name: string; x: number; y: number }[];
+  labels: { side: [string, string]; text: string }[];
+  right_angles: string[];
+  ticks: { side: [string, string]; count: number }[];
+}
+
 export interface Graph {
-  kind?: "plane" | "number_line"; // الغائب رسم مستوى (الأوراق المحفوظة قبله)
+  kind?: "plane" | "number_line" | "triangle"; // الغائب رسم مستوى (الأوراق المحفوظة قبله)
+  figure?: { triangles: Triangle[] }; // محتوى المثلث؛ فارغ أو غائب في غيره
   intervals?: [number | null, number | null, boolean, boolean][]; // فترات خط الأعداد، null طرف غير محدود
   window: [number, number, number, number];
   label: string;
