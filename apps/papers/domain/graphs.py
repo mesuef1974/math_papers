@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+import string
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -155,6 +156,107 @@ class NumberLine:
 def is_number_line(graph: dict[str, Any] | None) -> bool:
     """رسم المستوى بلا kind (ومنه المحفوظ قبله) ليس خط أعداد."""
     return bool(graph) and graph.get("kind") == NUMBER_LINE
+
+
+TRIANGLE = "triangle"
+LABEL_LENGTH = 10
+# ما يرسمه عارض Word من الحروف (GLYPHS)، فلا تقبل التسمية حرفًا يسقط من الصورة
+LABEL_CHARS = frozenset(string.ascii_letters + string.digits + " +-−=./()°²√")
+
+
+class Triangle:
+    """مثلث برؤوس مسماة. الإحداثيات رياضية (y للأعلى) بوحدة رسم المستوى، وبمقياس واحد على المحورين في العارضين."""
+
+    def __init__(
+        self,
+        first: tuple[str, float, float],
+        second: tuple[str, float, float],
+        third: tuple[str, float, float],
+    ) -> None:
+        vertices = (first, second, third)
+        if any(len(name) != 1 or name not in string.ascii_uppercase for name, _, _ in vertices):
+            raise ValueError("اسم الرأس حرف لاتيني كبير واحد")
+        self.points = {name: (round(float(px), 4), round(float(py), 4)) for name, px, py in vertices}
+        if len(self.points) != 3:
+            raise ValueError("أسماء الرؤوس مكررة")
+        if not all(math.isfinite(v) for point in self.points.values() for v in point):
+            raise ValueError("إحداثيات الرؤوس أعداد منتهية")
+        a, b, c = self.points.values()
+        cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        if abs(cross) <= 1e-3 * max(math.dist(a, b), math.dist(b, c), math.dist(c, a)) ** 2:
+            raise ValueError("الرؤوس الثلاثة على استقامة واحدة")
+        self.labels: dict[frozenset[str], tuple[str, str, str]] = {}
+        self.right_angles: list[str] = []
+        self.ticks: dict[frozenset[str], tuple[str, str, int]] = {}
+
+    def _side(self, start: str, end: str) -> frozenset[str]:
+        if start == end or start not in self.points or end not in self.points:
+            raise ValueError(f"لا ضلع باسم {start}{end}")
+        return frozenset((start, end))
+
+    def label_side(self, start: str, end: str, text: str) -> Triangle:
+        side = self._side(start, end)
+        if not text.strip() or len(text) > LABEL_LENGTH or not set(text) <= LABEL_CHARS:
+            raise ValueError(f"تسمية ضلع غير صالحة: {text!r}")
+        self.labels[side] = (start, end, text)
+        return self
+
+    def mark_right_angle(self, name: str) -> Triangle:
+        if name not in self.points:
+            raise ValueError(f"لا رأس باسم {name}")
+        cx, cy = self.points[name]
+        (ux, uy), (vx, vy) = ((px - cx, py - cy) for other, (px, py) in self.points.items() if other != name)
+        if abs(ux * vx + uy * vy) > 1e-3 * math.hypot(ux, uy) * math.hypot(vx, vy):
+            raise ValueError(f"الزاوية عند {name} ليست قائمة")
+        if name not in self.right_angles:
+            self.right_angles.append(name)
+        return self
+
+    def mark_congruent(self, start: str, end: str, count: int = 1) -> Triangle:
+        side = self._side(start, end)
+        if count not in (1, 2, 3):
+            raise ValueError("علامة التطابق شرطة أو اثنتان أو ثلاث")
+        self.ticks[side] = (start, end, count)
+        return self
+
+    def as_dict(self) -> dict[str, Any]:
+        """مفاتيح Graph نفسها (الفارغ منها فارغ) ومعها kind وfigure.
+
+        figure.triangles قائمة فتتسع لأكثر من مثلث، وما يلحق (أقواس، متوازيات) مفاتيح جديدة بافتراض فارغ.
+        هامش النافذة يتسع لأطول تسمية في أصغر مقياس (17 بكسلًا للوحدة، ونحو 9 بكسلات للحرف).
+        """
+        longest = max((len(text) for _, _, text in self.labels.values()), default=1)
+        margin = max(2, math.ceil((8 + 9 * longest) / 17))
+        xs, ys = zip(*self.points.values(), strict=True)
+        return {
+            "kind": TRIANGLE,
+            "window": [
+                math.floor(min(xs)) - margin,
+                math.ceil(max(xs)) + margin,
+                math.floor(min(ys)) - margin,
+                math.ceil(max(ys)) + margin,
+            ],
+            "label": "",
+            "curves": [],
+            "dots": [],
+            "asymptotes": [],
+            "lines": [],
+            "intervals": [],
+            "figure": {
+                "triangles": [
+                    {
+                        "vertices": [{"name": n, "x": px, "y": py} for n, (px, py) in self.points.items()],
+                        "labels": [{"side": [a, b], "text": t} for a, b, t in self.labels.values()],
+                        "right_angles": list(self.right_angles),
+                        "ticks": [{"side": [a, b], "count": n} for a, b, n in self.ticks.values()],
+                    }
+                ]
+            },
+        }
+
+
+def is_triangle(graph: dict[str, Any] | None) -> bool:
+    return bool(graph) and graph.get("kind") == TRIANGLE
 
 
 def value_at(graph: dict[str, Any], px: float) -> list[float]:

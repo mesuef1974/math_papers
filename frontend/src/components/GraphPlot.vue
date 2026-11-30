@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import type { Graph } from "@/stores/papers";
+import { triangleLayout } from "@/utils/triangleLayout";
 
 // رسم متجه بأسلوب الكتاب: شبكة على الأعداد الصحيحة، محوران بسهمين، نقاط مفتوحة ومغلقة.
 // الإحداثيات رياضية (y للأعلى) وتُحوَّل هنا. الرسم دائمًا من اليسار لليمين مهما كان اتجاه الصفحة.
@@ -75,6 +76,21 @@ const line = computed(() => {
 const arrowHead = (tip: number, side: number, length: number, half: number) =>
   `M${tip},${LINE_AXIS} L${tip - side * length},${LINE_AXIS - half} L${tip - side * length},${LINE_AXIS + half} z`;
 
+// المثلث بلا شبكة ولا محاور: النافذة هي الرسم نفسه بمقياس واحد على المحورين، فلا تتشوّه الزوايا.
+const isTriangle = computed(() => props.graph.kind === "triangle");
+const figure = computed(() => {
+  const [xMin, xMax, yMin, yMax] = props.graph.window;
+  const UNIT = props.compact ? 17 : 26;
+  const FONT = 15;
+  return {
+    width: (xMax - xMin) * UNIT,
+    height: (yMax - yMin) * UNIT,
+    shapes: (props.graph.figure?.triangles ?? []).map((shape) =>
+      triangleLayout(shape, (x, y) => [(x - xMin) * UNIT, (yMax - y) * UNIT], FONT * 0.6, FONT * 0.7),
+    ),
+  };
+});
+
 // رسم بلا اسم دالة (مستقيم وقطع معًا): لا تسمية تحته
 const title = computed(() => (props.graph.label ? `تمثيل بياني للدالة ${props.graph.label}` : "تمثيل بياني"));
 </script>
@@ -103,6 +119,31 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
         <path v-for="ray in bar.rays" :key="ray.side" class="ray axis-head" :d="arrowHead(ray.tip, ray.side, 13, 8)" />
       </g>
       <circle v-for="(end, i) in line.ends" :key="`e${i}`" :cx="end.x" :cy="LINE_AXIS" r="5" :class="end.closed ? 'dot closed' : 'dot open'" />
+    </svg>
+    <svg
+      v-else-if="isTriangle"
+      :viewBox="`0 0 ${figure.width} ${figure.height}`"
+      :width="figure.width"
+      :height="figure.height"
+      role="img"
+      aria-label="رسم مثلث"
+    >
+      <g v-for="(shape, i) in figure.shapes" :key="i">
+        <path :d="shape.outline" class="shape" />
+        <path v-for="square in shape.squares" :key="square.vertex" :d="square.d" class="mark right-angle" :data-vertex="square.vertex" />
+        <line
+          v-for="(tick, j) in shape.ticks"
+          :key="`k${j}`"
+          class="mark tick"
+          :data-side="tick.side"
+          :x1="tick.x1"
+          :y1="tick.y1"
+          :x2="tick.x2"
+          :y2="tick.y2"
+        />
+        <text v-for="v in shape.names" :key="v.name" class="vertex-name" :x="v.x" :y="v.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ v.name }}</text>
+        <text v-for="(side, j) in shape.labels" :key="`s${j}`" class="side-label" :x="side.x" :y="side.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ side.text }}</text>
+      </g>
     </svg>
     <svg
       v-else
@@ -206,6 +247,21 @@ svg {
   stroke-width: 2.2;
   stroke-linejoin: round;
   stroke-linecap: round;
+}
+.shape,
+.mark {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.mark {
+  stroke-width: 1.3;
+}
+.vertex-name,
+.side-label {
+  fill: currentColor;
+  font-size: 15px;
 }
 .interval {
   stroke: currentColor;

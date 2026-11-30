@@ -64,8 +64,38 @@ class BlueprintOut(Schema):
         return obj.course.slug if obj.course_id else ""
 
 
+class VertexOut(Schema):
+    name: str
+    x: float
+    y: float
+
+
+class SideLabelOut(Schema):
+    side: tuple[str, str]
+    text: str
+
+
+class SideTicksOut(Schema):
+    side: tuple[str, str]
+    count: int = Field(ge=1, le=3)
+
+
+class TriangleOut(Schema):
+    vertices: list[VertexOut] = Field(min_length=3, max_length=3)
+    labels: list[SideLabelOut] = []
+    right_angles: list[str] = []
+    ticks: list[SideTicksOut] = []
+
+
+class FigureOut(Schema):
+    """محتوى الأشكال الهندسية؛ فارغ لرسم المستوى وخط الأعداد."""
+
+    triangles: list[TriangleOut] = []
+
+
 class GraphOut(Schema):
-    kind: str = "plane"  # أو number_line؛ الرسوم المحفوظة قبل الحقل رسوم مستوى
+    kind: str = "plane"  # أو number_line أو triangle؛ الرسوم المحفوظة قبل الحقل رسوم مستوى
+    figure: FigureOut = FigureOut()
     intervals: list[tuple[float | None, float | None, bool, bool]] = []  # فترات خط الأعداد
     window: list[int]
     label: str

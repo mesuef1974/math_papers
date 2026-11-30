@@ -1,12 +1,25 @@
 import math
+import random
 import struct
 import zlib
 
 import pytest
 import sympy as sp
 
-from apps.papers.domain.graphs import Graph, NumberLine, Window, value_at
-from apps.papers.word.graph_png import K, render_graph
+from apps.curriculum.models import BlueprintItem
+from apps.papers import services
+from apps.papers.api import PartOut
+from apps.papers.domain.generators import Problem
+from apps.papers.domain.graphs import (
+    LABEL_CHARS,
+    Graph,
+    NumberLine,
+    Triangle,
+    Window,
+    is_triangle,
+    value_at,
+)
+from apps.papers.word.graph_png import GLYPHS, K, render_graph
 
 x = sp.Symbol("x", real=True)
 
@@ -114,3 +127,107 @@ def test_number_line_keeps_graph_keys_and_opens_infinite_ends():
 def test_number_line_rejects_an_interval_outside_or_empty(start, end):
     with pytest.raises(ValueError):
         NumberLine(-7, 7).add_interval(start, end)
+
+
+def right_triangle() -> Triangle:
+    return (
+        Triangle(("A", 0, 0), ("B", 4, 0), ("C", 0, 3))
+        .label_side("B", "C", "x + 1")
+        .mark_right_angle("A")
+        .mark_congruent("A", "B", 2)
+    )
+
+
+def test_triangle_keeps_graph_keys_and_its_window_holds_the_vertices():
+    data = right_triangle().as_dict()
+    assert data["kind"] == "triangle"
+    assert set(data) == set(NumberLine(-7, 7).as_dict()) | {"figure"}
+    assert data["label"] == "" and not any(data[k] for k in ("curves", "dots", "asymptotes", "lines"))
+    x_min, x_max, y_min, y_max = data["window"]
+    (shape,) = data["figure"]["triangles"]
+    assert [v["name"] for v in shape["vertices"]] == ["A", "B", "C"]
+    assert all(x_min < v["x"] < x_max and y_min < v["y"] < y_max for v in shape["vertices"])
+    assert shape["labels"] == [{"side": ["B", "C"], "text": "x + 1"}]
+    assert shape["right_angles"] == ["A"]
+    assert shape["ticks"] == [{"side": ["A", "B"], "count": 2}]
+
+
+@pytest.mark.parametrize(
+    "vertices",
+    [
+        (("A", 0, 0), ("B", 1, 1), ("C", 3, 3)),
+        (("A", 0, 0), ("A", 4, 0), ("C", 0, 3)),
+        (("AB", 0, 0), ("B", 4, 0), ("C", 0, 3)),
+    ],
+)
+def test_triangle_rejects_collinear_or_badly_named_vertices(vertices):
+    with pytest.raises(ValueError):
+        Triangle(*vertices)
+
+
+@pytest.mark.parametrize(
+    ("method", "args"),
+    [
+        ("mark_right_angle", ("B",)),
+        ("mark_right_angle", ("D",)),
+        ("mark_congruent", ("A", "B", 0)),
+        ("mark_congruent", ("A", "B", 4)),
+        ("mark_congruent", ("A", "D", 1)),
+        ("label_side", ("A", "D", "3")),
+        ("label_side", ("A", "A", "3")),
+        ("label_side", ("A", "B", "طول")),
+        ("label_side", ("A", "B", "x" * 11)),
+    ],
+)
+def test_triangle_rejects_a_wrong_mark(method, args):
+    with pytest.raises(ValueError):
+        getattr(right_triangle(), method)(*args)
+
+
+def test_is_triangle_only_for_triangles():
+    saved = Graph(Window(-5, 5, -5, 5)).as_dict()
+    assert is_triangle(right_triangle().as_dict())
+    others = (saved, {**saved, "kind": "plane"}, NumberLine(-7, 7).as_dict(), None)
+    assert not any(is_triangle(graph) for graph in others)
+
+
+def rendered_part(graph: dict) -> dict:
+    problem = Problem(
+        lesson="3.3",
+        stem="س",
+        answer="1",
+        steps=("خطوة",),
+        wrong=(),
+        level="K",
+        variant="t",
+        check={},
+        graph=graph,
+    )
+    slot = services.PartSlot("", "3.3", "درس", BlueprintItem.Kind.ESSAY, 2, "K")
+    return services.render_part(problem, slot, random.Random(1))
+
+
+@pytest.mark.django_db
+def test_triangle_passes_through_the_part_schema_whole(loaded_courses):
+    data = right_triangle().as_dict()
+    assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == data
+    saved = Graph(Window(-5, 5, -5, 5)).as_dict()
+    out = PartOut.model_validate(rendered_part(saved)).model_dump(mode="json")["graph"]
+    assert out["kind"] == "plane" and out["figure"] == {"triangles": []}
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_draws_the_triangle_with_equal_scale(compact):
+    data = right_triangle().as_dict()
+    png, width, height = render_graph(data, compact=compact)
+    x_min, x_max, y_min, y_max = data["window"]
+    assert png.startswith(b"\x89PNG")
+    assert struct.unpack(">II", png[16:24]) == (width * K, height * K)
+    assert width * (y_max - y_min) == height * (x_max - x_min)
+    other = Triangle(("A", 0, 0), ("B", 4, 0), ("C", 1, 3)).as_dict()
+    bare = Triangle(("A", 0, 0), ("B", 4, 0), ("C", 0, 3)).as_dict()
+    assert len({png, render_graph(other, compact)[0], render_graph(bare, compact)[0]}) == 3
+
+
+def test_every_allowed_label_character_has_a_word_glyph():
+    assert LABEL_CHARS - {" "} <= set(GLYPHS)

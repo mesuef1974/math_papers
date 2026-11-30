@@ -125,5 +125,65 @@ describe("GraphPlot خط الأعداد", () => {
     expect(wrapper.find("line.interval").exists()).toBe(false);
     expect(wrapper.find("circle").exists()).toBe(false);
     expect(wrapper.findAll(".ticks text")).toHaveLength(15);
+    expect(wrapper.find(".shape").exists()).toBe(false);
+  });
+});
+
+describe("GraphPlot المثلث", () => {
+  const triangle = {
+    kind: "triangle" as const,
+    window: [-2, 6, -2, 5] as [number, number, number, number],
+    label: "",
+    curves: [],
+    dots: [],
+    asymptotes: [],
+    lines: [],
+    figure: {
+      triangles: [
+        {
+          vertices: [
+            { name: "A", x: 0, y: 0 },
+            { name: "B", x: 4, y: 0 },
+            { name: "C", x: 0, y: 3 },
+          ],
+          labels: [{ side: ["B", "C"] as [string, string], text: "x + 1" }],
+          right_angles: ["A"],
+          ticks: [{ side: ["A", "B"] as [string, string], count: 2 }],
+        },
+      ],
+    },
+  };
+
+  it("ثلاثة أضلاع بأسمائها وتسميتها وعلاماتها بلا شبكة ولا خط أعداد", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: triangle } });
+    const outline = wrapper.find("path.shape").attributes("d")!;
+    expect(outline.match(/[ML]/g)).toHaveLength(3);
+    expect(outline.endsWith("Z")).toBe(true);
+    expect(wrapper.findAll("text.vertex-name").map((t) => t.text())).toEqual(["A", "B", "C"]);
+    expect(wrapper.findAll("text.side-label").map((t) => t.text())).toEqual(["x + 1"]);
+    expect(wrapper.findAll("path.right-angle").map((p) => p.attributes("data-vertex"))).toEqual(["A"]);
+    expect(wrapper.findAll("line.tick").map((t) => t.attributes("data-side"))).toEqual(["AB", "AB"]);
+    for (const absent of [".grid", ".axes", ".ticks", "line.interval", "figcaption"]) {
+      expect(wrapper.find(absent).exists()).toBe(false);
+    }
+    expect(wrapper.find("figure").attributes("dir")).toBe("ltr");
+  });
+
+  it("مقياس واحد على المحورين، والأسماء خارج المثلث بلا انعكاس", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: triangle } });
+    const svg = wrapper.find("svg");
+    expect([svg.attributes("width"), svg.attributes("height")]).toEqual(["208", "182"]);
+    expect(wrapper.find("path.shape").attributes("d")).toBe("M52.0,130.0L156.0,130.0L52.0,52.0Z");
+    const [a, b, c] = wrapper.findAll("text.vertex-name").map((t) => [Number(t.attributes("x")), Number(t.attributes("y"))]);
+    expect(a[0]).toBeLessThan(52);
+    expect(a[1]).toBeGreaterThan(130);
+    expect(b[0]).toBeGreaterThan(156);
+    expect(c[1]).toBeLessThan(52);
+  });
+
+  it("رسم المستوى بلا عناصر المثلث", () => {
+    const plane = mount(GraphPlot, { props: { graph } });
+    expect(plane.find(".grid").exists()).toBe(true);
+    expect(plane.find(".shape").exists()).toBe(false);
   });
 });
