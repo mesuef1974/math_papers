@@ -1197,13 +1197,13 @@ def assert_g10_graph_circle_equation(c):
 def assert_g10_graph_circle_choice(c):
     shown = [circle_read_from(option) for option in c["options"]]
     assert len(set(shown)) == 4
-    matching = [(h, k, r * r) == (c["h"], c["k"], c["radius2"]) for h, k, r in shown]
+    matching = [(h, k, r * r) == written_equation(c["equation"]) for h, k, r in shown]
     assert matching == [True, False, False, False]
 
 
 def assert_g10_draw_circle(c):
     h, k, r = circle_read_from(c["graph"])
-    assert (h, k, r * r) == (c["h"], c["k"], c["radius2"])
+    assert (h, k, r * r) == written_equation(c["equation"])
     marked = {(px, py) for px, py, _ in c["graph"]["dots"]}
     assert marked == {(h, k), (h - r, k), (h + r, k), (h, k - r), (h, k + r)}
 

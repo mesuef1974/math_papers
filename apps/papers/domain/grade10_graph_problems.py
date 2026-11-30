@@ -574,6 +574,8 @@ def solve_system_by_graphing(rng: random.Random) -> Problem:
 # ---- 2.10: الدائرة في المستوى الإحداثي (مركز ونصف قطر صحيحان، والدائرة كاملة داخل النافذة) ----
 
 SHOWN_CIRCLE = "يبيّن الشكل دائرة في المستوى الإحداثي ومركزها."
+# بلا 2: عنده يساوي خطأ «2r» خطأ «r²» فيغيب أحدهما عن الخيارات
+READ_RADII = (3, 4, 5)
 
 
 def circle_plot(h: int, k: int, r: int, marked: tuple[tuple[int, int], ...] = ()) -> dict[str, Any]:
@@ -601,7 +603,7 @@ def circle_reading(h: int, k: int, r: int) -> str:
 
 @variant("2.10", G10, example=2)
 def center_and_radius_from_graph(rng: random.Random) -> Problem:
-    h, k, r = drawn_circle(rng, (2, 3, 4, 5))
+    h, k, r = drawn_circle(rng, READ_RADII)
     graph = circle_plot(h, k, r)
     answer = center_and_radius(h, k, str(r))
     wrong, kinds = tagged_wrongs(
@@ -626,7 +628,7 @@ def center_and_radius_from_graph(rng: random.Random) -> Problem:
 
 @variant("2.10", G10, example=2)
 def circle_equation_from_graph(rng: random.Random) -> Problem:
-    h, k, r = drawn_circle(rng, (2, 3, 4, 5))
+    h, k, r = drawn_circle(rng, READ_RADII)
     graph = circle_plot(h, k, r)
     answer = circle(h, k, r * r)
     wrong, kinds = tagged_wrongs(
@@ -656,11 +658,12 @@ def circle_equation_from_graph(rng: random.Random) -> Problem:
 def graph_of_circle_equation(rng: random.Random) -> Problem:
     # نصف القطر 2: الدائرة التي نصف قطرها r² (خطأ الطالب) لا تتسع لها النافذة مع r أكبر
     h, k, r = drawn_circle(rng, (2,), widest=4)
+    shown = circle(h, k, r * r)
     return graph_choice(
         "2.10",
-        f"أي التمثيلات البيانية الآتية يمثّل الدائرة {circle(h, k, r * r)}؟",
+        f"أي التمثيلات البيانية الآتية يمثّل الدائرة {shown}؟",
         (circle_plot(h, k, r), circle_plot(-h, -k, r), circle_plot(k, h, r), circle_plot(h, k, r * r)),
-        {"type": "g10_graph_circle_choice", "h": h, "k": k, "radius2": r * r},
+        {"type": "g10_graph_circle_choice", "equation": shown},
         ("sign", "swap", "square"),
         (f"المركز {point(h, k)}، ونصف القطر $r=\\sqrt{{{r * r}}}={r}$.",),
         "K",
@@ -671,15 +674,16 @@ def graph_of_circle_equation(rng: random.Random) -> Problem:
 def draw_circle_from_equation(rng: random.Random) -> Problem:
     h, k, r = drawn_circle(rng, (2, 3, 4, 5))
     ends = ((h - r, k), (h + r, k), (h, k - r), (h, k + r))
+    shown = circle(h, k, r * r)
     return drawing(
         "2.10",
-        f"مثّل بيانيًا الدائرة {circle(h, k, r * r)}.",
+        f"مثّل بيانيًا الدائرة {shown}.",
         f"دائرة مركزها {point(h, k)} وطول نصف قطرها ${r}$",
         (
             f"من الصيغة القياسية: المركز {point(h, k)} و$r=\\sqrt{{{r * r}}}={r}$.",
             f"نعيّن المركز، ثم أربع نقاط تبعد عنه ${r}$ أفقيًا ورأسيًا: {'، '.join(point(*p) for p in ends)}.",
             "نرسم دائرة تمر بالنقاط الأربع، فنحصل على التمثيل البياني في الشكل.",
         ),
-        {"type": "g10_draw_circle", "h": h, "k": k, "radius2": r * r},
+        {"type": "g10_draw_circle", "equation": shown},
         circle_plot(h, k, r, ends),
     )
