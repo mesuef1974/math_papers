@@ -162,15 +162,18 @@ TRIANGLE = "triangle"
 LABEL_LENGTH = 10
 # ما يرسمه عارض Word من الحروف (GLYPHS)، فلا تقبل التسمية حرفًا يسقط من الصورة
 LABEL_CHARS = frozenset(string.ascii_letters + string.digits + " +-−=./()°²√")
-# مقاس حروف الأشكال في صورة Word (بكسل CSS): مصدر واحد للعارض ولهامش النافذة
+# مقاس حروف الأشكال في صورة Word (بكسل CSS)
 LABEL_SIZE = 10  # ارتفاع الحرف الكبير
 GLYPH_ADVANCE = 5.6  # المسافة بين حرفين على صندوق ارتفاعه 6
 LABEL_CHAR_WIDTH = LABEL_SIZE * GLYPH_ADVANCE / 6
 COMPACT_UNIT = 17  # بكسلات الوحدة في أصغر مقياس
+# طول أطول ضلع في رسم المثلث (بكسل CSS) مهما كانت وحدة إحداثياته؛ نظيراهما في utils/triangleLayout.ts
+TRIANGLE_SIDE = 180
+TRIANGLE_SIDE_COMPACT = 120
 
 
 class Triangle:
-    """مثلث برؤوس مسماة. الإحداثيات رياضية (y للأعلى) بوحدة رسم المستوى، وبمقياس واحد على المحورين في العارضين."""
+    """مثلث برؤوس مسماة. الإحداثيات رياضية (y للأعلى) تحدد الشكل وحده، والعارض يحدد الحجم بمقياس واحد للمحورين."""
 
     def __init__(
         self,
@@ -259,18 +262,16 @@ class Triangle:
         """مفاتيح Graph نفسها (الفارغ منها فارغ) ومعها kind وfigure.
 
         figure.triangles قائمة فتتسع لأكثر من مثلث، وكل علامة مفتاح فيه بافتراض فارغ.
-        هامش النافذة يتسع لأطول تسمية ضلع في أصغر مقياس (تسميات الزوايا داخل المثلث).
+        النافذة تحيط بالرؤوس فقط ولا يقرؤها العارضان للمثلث؛ حجم الرسم وهامشه بالبكسل.
         """
-        longest = max((len(text) for _, _, text in self.labels.values()), default=1)
-        margin = max(2, math.ceil((8 + LABEL_CHAR_WIDTH * longest) / COMPACT_UNIT))
         xs, ys = zip(*self.points.values(), strict=True)
         return {
             "kind": TRIANGLE,
             "window": [
-                math.floor(min(xs)) - margin,
-                math.ceil(max(xs)) + margin,
-                math.floor(min(ys)) - margin,
-                math.ceil(max(ys)) + margin,
+                math.floor(min(xs)) - 1,
+                math.ceil(max(xs)) + 1,
+                math.floor(min(ys)) - 1,
+                math.ceil(max(ys)) + 1,
             ],
             "label": "",
             "curves": [],

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import type { Graph } from "@/stores/papers";
-import { triangleLayout } from "@/utils/triangleLayout";
+import { TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "@/utils/triangleLayout";
 
 // رسم متجه بأسلوب الكتاب: شبكة على الأعداد الصحيحة، محوران بسهمين، نقاط مفتوحة ومغلقة.
 // الإحداثيات رياضية (y للأعلى) وتُحوَّل هنا. الرسم دائمًا من اليسار لليمين مهما كان اتجاه الصفحة.
@@ -76,19 +76,12 @@ const line = computed(() => {
 const arrowHead = (tip: number, side: number, length: number, half: number) =>
   `M${tip},${LINE_AXIS} L${tip - side * length},${LINE_AXIS - half} L${tip - side * length},${LINE_AXIS + half} z`;
 
-// المثلث بلا شبكة ولا محاور: النافذة هي الرسم نفسه بمقياس واحد على المحورين، فلا تتشوّه الزوايا.
+// المثلث بلا شبكة ولا محاور، بحجم ثابت ومقياس واحد على المحورين، فلا تتشوّه الزوايا ولا أثر لوحدة إحداثياته.
 const isTriangle = computed(() => props.graph.kind === "triangle");
 const figure = computed(() => {
-  const [xMin, xMax, yMin, yMax] = props.graph.window;
-  const UNIT = props.compact ? 17 : 26;
   const FONT = 15;
-  return {
-    width: (xMax - xMin) * UNIT,
-    height: (yMax - yMin) * UNIT,
-    shapes: (props.graph.figure?.triangles ?? []).map((shape) =>
-      triangleLayout(shape, (x, y) => [(x - xMin) * UNIT, (yMax - y) * UNIT], FONT * 0.6, FONT * 0.7),
-    ),
-  };
+  const side = props.compact ? TRIANGLE_SIDE_COMPACT : TRIANGLE_SIDE;
+  return triangleLayout(props.graph.figure?.triangles ?? [], side, FONT * 0.6);
 });
 
 // رسم بلا اسم دالة (مستقيم وقطع معًا): لا تسمية تحته
@@ -274,15 +267,12 @@ svg {
 .mark {
   stroke-width: 1.3;
 }
+/* بلا هالة: الهندسة تضمن ألا يقطع نص خطًّا */
 .vertex-name,
 .side-label,
 .angle-label {
   fill: currentColor;
   font-size: 15px;
-  stroke: var(--color-sheet);
-  stroke-width: 3.5px;
-  stroke-linejoin: round;
-  paint-order: stroke;
 }
 .interval {
   stroke: currentColor;
