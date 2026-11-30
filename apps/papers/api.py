@@ -80,11 +80,24 @@ class SideTicksOut(Schema):
     count: int = Field(ge=1, le=3)
 
 
+class AngleArcsOut(Schema):
+    vertex: str
+    count: int = Field(ge=1, le=3)
+    text: str = ""
+
+
+class SideArrowsOut(Schema):
+    side: tuple[str, str]
+    count: int = Field(ge=1, le=2)
+
+
 class TriangleOut(Schema):
     vertices: list[VertexOut] = Field(min_length=3, max_length=3)
     labels: list[SideLabelOut] = []
     right_angles: list[str] = []
     ticks: list[SideTicksOut] = []
+    arcs: list[AngleArcsOut] = []
+    parallels: list[SideArrowsOut] = []
 
 
 class FigureOut(Schema):

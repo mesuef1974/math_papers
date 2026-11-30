@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import type { Graph } from "@/stores/papers";
-import { triangleLayout } from "@/utils/triangleLayout";
+import { TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "@/utils/triangleLayout";
 
 // رسم متجه بأسلوب الكتاب: شبكة على الأعداد الصحيحة، محوران بسهمين، نقاط مفتوحة ومغلقة.
 // الإحداثيات رياضية (y للأعلى) وتُحوَّل هنا. الرسم دائمًا من اليسار لليمين مهما كان اتجاه الصفحة.
@@ -76,19 +76,12 @@ const line = computed(() => {
 const arrowHead = (tip: number, side: number, length: number, half: number) =>
   `M${tip},${LINE_AXIS} L${tip - side * length},${LINE_AXIS - half} L${tip - side * length},${LINE_AXIS + half} z`;
 
-// المثلث بلا شبكة ولا محاور: النافذة هي الرسم نفسه بمقياس واحد على المحورين، فلا تتشوّه الزوايا.
+// المثلث بلا شبكة ولا محاور، بحجم ثابت ومقياس واحد على المحورين، فلا تتشوّه الزوايا ولا أثر لوحدة إحداثياته.
 const isTriangle = computed(() => props.graph.kind === "triangle");
 const figure = computed(() => {
-  const [xMin, xMax, yMin, yMax] = props.graph.window;
-  const UNIT = props.compact ? 17 : 26;
   const FONT = 15;
-  return {
-    width: (xMax - xMin) * UNIT,
-    height: (yMax - yMin) * UNIT,
-    shapes: (props.graph.figure?.triangles ?? []).map((shape) =>
-      triangleLayout(shape, (x, y) => [(x - xMin) * UNIT, (yMax - y) * UNIT], FONT * 0.6, FONT * 0.7),
-    ),
-  };
+  const side = props.compact ? TRIANGLE_SIDE_COMPACT : TRIANGLE_SIDE;
+  return triangleLayout(props.graph.figure?.triangles ?? [], side, FONT * 0.6);
 });
 
 // رسم بلا اسم دالة (مستقيم وقطع معًا): لا تسمية تحته
@@ -128,6 +121,7 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       role="img"
       aria-label="رسم مثلث"
     >
+      <!-- الأضلاع والعلامات كلها أولًا ثم النصوص فوقها، بالترتيب نفسه في graph_png.py -->
       <g v-for="(shape, i) in figure.shapes" :key="i">
         <path :d="shape.outline" class="shape" />
         <path v-for="square in shape.squares" :key="square.vertex" :d="square.d" class="mark right-angle" :data-vertex="square.vertex" />
@@ -141,8 +135,23 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
           :x2="tick.x2"
           :y2="tick.y2"
         />
+        <path v-for="(arc, j) in shape.arcs" :key="`a${j}`" :d="arc.d" class="mark arc" :data-vertex="arc.vertex" />
+        <path v-for="(arrow, j) in shape.parallels" :key="`p${j}`" :d="arrow.d" class="mark parallel" :data-side="arrow.side" />
+      </g>
+      <g v-for="(shape, i) in figure.shapes" :key="`text${i}`">
         <text v-for="v in shape.names" :key="v.name" class="vertex-name" :x="v.x" :y="v.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ v.name }}</text>
         <text v-for="(side, j) in shape.labels" :key="`s${j}`" class="side-label" :x="side.x" :y="side.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ side.text }}</text>
+        <text
+          v-for="angle in shape.angleLabels"
+          :key="`g${angle.vertex}`"
+          class="angle-label"
+          :data-vertex="angle.vertex"
+          :x="angle.x"
+          :y="angle.y"
+          dy="0.35em"
+          text-anchor="middle"
+          direction="ltr"
+        >{{ angle.text }}</text>
       </g>
     </svg>
     <svg
@@ -258,8 +267,10 @@ svg {
 .mark {
   stroke-width: 1.3;
 }
+/* بلا هالة: الهندسة تضمن ألا يقطع نص خطًّا */
 .vertex-name,
-.side-label {
+.side-label,
+.angle-label {
   fill: currentColor;
   font-size: 15px;
 }

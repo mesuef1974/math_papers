@@ -1,61 +1,255 @@
 import type { Triangle } from "@/stores/papers";
 
 type Point = [number, number];
+export type Box = [number, number, number, number]; // يسار، أعلى، يمين، أسفل
 
-const path = (points: Point[]) => points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
+// طول أطول ضلع (بكسل) مهما كانت وحدة الإحداثيات؛ نظيراهما في apps/papers/domain/graphs.py
+export const TRIANGLE_SIDE = 180;
+export const TRIANGLE_SIDE_COMPACT = 120;
+
+const BOX_HEIGHT = 18; // يتسع للحرف ذي الذيل حول مركزه
+const BOX_PAD = 2; // هامش أفقي من كل جهة داخل الصندوق
+const GAP = 2; // أقل فراغ بين صندوق النص وما حوله
+const EDGE = 4; // هامش الرسم حول أبعد عنصر
+
+const unit = (dx: number, dy: number): Point => [dx / Math.hypot(dx, dy), dy / Math.hypot(dx, dy)];
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+const boxAt = ([x, y]: Point, text: string, charWidth: number): Box => {
+  const halfW = (text.length * charWidth) / 2 + BOX_PAD;
+  return [x - halfW, y - BOX_HEIGHT / 2, x + halfW, y + BOX_HEIGHT / 2];
+};
+const grow = ([x0, y0, x1, y1]: Box, by: number): Box => [x0 - by, y0 - by, x1 + by, y1 + by];
+export const boxesOverlap = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** هل تمر القطعة داخل المستطيل (قص Liang-Barsky). */
+export function segmentHitsBox(start: Point, end: Point, box: Box): boolean {
+  const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+  let [low, high] = [0, 1];
+  const edges = [
+    [-dx, start[0] - box[0]],
+    [dx, box[2] - start[0]],
+    [-dy, start[1] - box[1]],
+    [dy, box[3] - start[1]],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else if (p < 0) low = Math.max(low, q / p);
+    else high = Math.min(high, q / p);
+  }
+  return low <= high;
+}
+
+const inside = ([x, y]: Point, corners: Point[]) => {
+  const turns = corners.map(([ax, ay], i) => {
+    const [bx, by] = corners[(i + 1) % corners.length];
+    return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  });
+  return turns.every((t) => t >= 0) || turns.every((t) => t <= 0);
+};
+
+/** أقرب موضع على الشعاع من start يكون صندوق النص فيه خاليًا. */
+function slide(origin: Point, way: Point, start: number, text: string, charWidth: number, free: (box: Box) => boolean) {
+  for (let reach = start; ; reach += 0.5) {
+    const center: Point = [origin[0] + way[0] * reach, origin[1] + way[1] * reach];
+    const box = boxAt(center, text, charWidth);
+    if (free(box)) return { center, box, reach };
+  }
+}
 
 /**
- * موضع كل عنصر في المثلث بإحداثيات الرسم (بكسل)، كما في triangle_layout بـ graph_png.py.
- * اسم الرأس خارج المثلث على امتداد الخط من مركزه، وتسمية الضلع عند منتصفه خارجه،
- * ومربع القائمة داخله، والشرطات عمودية على الضلع حول منتصفه.
+ * موضع كل عنصر بإحداثيات الرسم (بكسل) وأبعاده، كما في triangle_layout بـ graph_png.py.
+ * مقياس واحد للمحورين يجعل أطول ضلع longest بكسلًا، فلا أثر لوحدة الإحداثيات. اسم الرأس خارج المثلث على امتداد
+ * منصف زاويته، وتسمية الضلع عند منتصفه خارجه، ومربع القائمة وأقواس الزوايا داخله، والشرطات عمودية على الضلع
+ * حول منتصفه، وأسهم التوازي باتجاهه؛ وإن اجتمعا على ضلع أزيحت الأسهم باتجاهه والشرطات بعكسه.
+ * تسمية الزاوية على منصفها داخل المثلث في أقرب موضع يتسع لصندوقها بعد القوس، وإلا فخارجه بعد اسم الرأس.
+ * صناديق النصوص لا تتقاطع ولا يقطعها خط مرسوم، والرسم يحيط بكل العناصر.
  */
-export function triangleLayout(shape: Triangle, toScreen: (x: number, y: number) => Point, charWidth: number, height: number) {
-  const place = new Map<string, Point>(shape.vertices.map((v) => [v.name, toScreen(v.x, v.y)]));
-  const points = [...place.values()];
-  const cx = points.reduce((sum, p) => sum + p[0], 0) / 3;
-  const cy = points.reduce((sum, p) => sum + p[1], 0) / 3;
-  const unit = (dx: number, dy: number): Point => [dx / Math.hypot(dx, dy), dy / Math.hypot(dx, dy)];
+export function triangleLayout(triangles: Triangle[], longest: number, charWidth: number) {
+  const vertices = triangles.flatMap((shape) => shape.vertices);
+  const left = Math.min(...vertices.map((v) => v.x));
+  const top = Math.max(...vertices.map((v) => v.y));
+  const lengths = triangles.flatMap((shape) =>
+    shape.vertices.flatMap((a) => shape.vertices.map((b) => Math.hypot(a.x - b.x, a.y - b.y))),
+  );
+  const scale = longest / Math.max(...lengths);
+  const segments: [Point, Point][] = []; // كل خط مرسوم
+  const strokes = (points: Point[]) => points.slice(1).forEach((point, i) => segments.push([points[i], point]));
 
-  // منتصف الضلع واتجاهه وعموده الخارج من المثلث
-  const sideFrame = ([a, b]: [string, string]) => {
-    const [ax, ay] = place.get(a)!;
-    const [bx, by] = place.get(b)!;
-    const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
-    const [ux, uy] = unit(bx - ax, by - ay);
-    const sign = -uy * (mx - cx) + ux * (my - cy) > 0 ? 1 : -1;
-    return { mx, my, ux, uy, nx: -uy * sign, ny: ux * sign };
-  };
+  const drawn = triangles.map((shape) => {
+    const place = new Map<string, Point>(
+      shape.vertices.map((v) => [v.name, [round3((v.x - left) * scale), round3((top - v.y) * scale)]]),
+    );
+    const corners = [...place.values()];
+    const cx = corners.reduce((sum, p) => sum + p[0], 0) / 3;
+    const cy = corners.reduce((sum, p) => sum + p[1], 0) / 3;
 
-  return {
-    outline: `${path(points)}Z`,
-    names: [...place].map(([name, [x, y]]) => {
-      const [ux, uy] = unit(x - cx, y - cy);
-      return { name, x: x + ux * 12, y: y + uy * 12 };
-    }),
-    labels: shape.labels.map(({ side, text }) => {
-      const { mx, my, nx, ny } = sideFrame(side);
-      const reach = 8 + (Math.abs(nx) * text.length * charWidth) / 2 + (Math.abs(ny) * height) / 2;
-      return { text, x: mx + nx * reach, y: my + ny * reach };
-    }),
-    squares: shape.right_angles.map((vertex) => {
-      const [vx, vy] = place.get(vertex)!;
-      const legs = [...place].filter(([other]) => other !== vertex).map(([, [x, y]]): Point => [x - vx, y - vy]);
-      const size = Math.min(10, ...legs.map(([dx, dy]) => Math.hypot(dx, dy) / 4));
+    // منتصف الضلع واتجاهه وعموده الخارج من المثلث
+    const sideFrame = ([a, b]: [string, string]) => {
+      const [ax, ay] = place.get(a)!;
+      const [bx, by] = place.get(b)!;
+      const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
+      const [ux, uy] = unit(bx - ax, by - ay);
+      const sign = -uy * (mx - cx) + ux * (my - cy) > 0 ? 1 : -1;
+      return { mx, my, ux, uy, nx: -uy * sign, ny: ux * sign };
+    };
+
+    // الرأس وطولا ضلعيه واتجاهاهما ومنصف زاويته الداخلة
+    const corner = (name: string) => {
+      const [vx, vy] = place.get(name)!;
+      const legs = [...place].filter(([other]) => other !== name).map(([, [x, y]]): Point => [x - vx, y - vy]);
+      const [p, q] = legs.map(([dx, dy]) => Math.hypot(dx, dy));
       const [[ax, ay], [bx, by]] = legs.map(([dx, dy]) => unit(dx, dy));
-      const d = path([
+      return { vx, vy, p, q, ax, ay, bx, by, bisector: unit(ax + bx, ay + by) };
+    };
+
+    const squares = shape.right_angles.map((vertex) => {
+      const { vx, vy, p, q, ax, ay, bx, by } = corner(vertex);
+      const size = Math.min(10, p / 4, q / 4);
+      const points: Point[] = [
         [vx + ax * size, vy + ay * size],
         [vx + (ax + bx) * size, vy + (ay + by) * size],
         [vx + bx * size, vy + by * size],
-      ]);
-      return { vertex, d };
-    }),
-    ticks: shape.ticks.flatMap(({ side, count }) => {
+      ];
+      return { vertex, points };
+    });
+
+    // قوس أو أكثر لكل زاوية معلَّمة، وتسميتها المطلوب موضعها
+    const angles = (shape.arcs ?? []).map(({ vertex, count, text }) => {
+      const { vx, vy, p, q, ax, ay, bx, by, bisector } = corner(vertex);
+      const start = Math.atan2(ay, ax);
+      const sweep = Math.atan2(ax * by - ay * bx, ax * bx + ay * by); // الزاوية الداخلة بإشارتها
+      const radius = Math.min(14, p / 4, q / 4);
+      const arcs = Array.from({ length: count }, (_, i) => {
+        const r = radius + i * 3.5;
+        const points = Array.from({ length: 17 }, (_, step): Point => {
+          const t = start + (sweep * step) / 16;
+          return [vx + r * Math.cos(t), vy + r * Math.sin(t)];
+        });
+        return { vertex, points };
+      });
+      const toOpposite = (p * q * Math.hypot(ax + bx, ay + by)) / (p + q);
+      const outer = radius + (count - 1) * 3.5;
+      const origin: Point = [vx, vy];
+      return { arcs, label: text ? { vertex, text, origin, bisector, outer, toOpposite } : null };
+    });
+    const arcs = angles.flatMap((angle) => angle.arcs);
+
+    // إزاحة كل ضلع يجمع العلامتين، باتجاه سهمه
+    const sideKey = (side: [string, string]) => [...side].sort().join("");
+    const marked = new Set(shape.ticks.map(({ side }) => sideKey(side)));
+    const shifts = new Map<string, Point>(
+      (shape.parallels ?? [])
+        .filter(({ side }) => marked.has(sideKey(side)))
+        .map(({ side }): [string, Point] => {
+          const { ux, uy } = sideFrame(side);
+          return [sideKey(side), [ux * 9, uy * 9]];
+        }),
+    );
+    const parallels = (shape.parallels ?? []).flatMap(({ side, count }) => {
       const { mx, my, ux, uy, nx, ny } = sideFrame(side);
+      const [sx, sy] = shifts.get(sideKey(side)) ?? [0, 0];
+      return Array.from({ length: count }, (_, i) => {
+        const shift = (i - (count - 1) / 2) * 7;
+        const [x, y] = [mx + sx + ux * shift, my + sy + uy * shift];
+        const wing = (w: number): Point => [x - ux * 3 + nx * w, y - uy * 3 + ny * w];
+        const points: Point[] = [wing(4.5), [x + ux * 3, y + uy * 3], wing(-4.5)];
+        return { side: side.join(""), points };
+      });
+    });
+    const ticks = shape.ticks.flatMap(({ side, count }) => {
+      const { mx, my, ux, uy, nx, ny } = sideFrame(side);
+      const [sx, sy] = shifts.get(sideKey(side)) ?? [0, 0];
       return Array.from({ length: count }, (_, i) => {
         const shift = (i - (count - 1) / 2) * 4;
-        const [x, y] = [mx + ux * shift, my + uy * shift];
-        return { side: side.join(""), x1: x - nx * 5, y1: y - ny * 5, x2: x + nx * 5, y2: y + ny * 5 };
+        const [x, y] = [mx - sx + ux * shift, my - sy + uy * shift];
+        const points: [Point, Point] = [
+          [x - nx * 5, y - ny * 5],
+          [x + nx * 5, y + ny * 5],
+        ];
+        return { side: side.join(""), points };
       });
+    });
+
+    strokes([...corners, corners[0]]);
+    [...squares, ...arcs, ...parallels, ...ticks].forEach(({ points }) => strokes(points));
+    const wanted = angles.flatMap((angle) => (angle.label ? [angle.label] : []));
+    return { shape, place, corners, sideFrame, corner, squares, arcs, parallels, ticks, wanted };
+  });
+
+  const boxes: Box[] = [];
+  const free = (box: Box) => {
+    const grown = grow(box, GAP);
+    return !boxes.some((other) => boxesOverlap(grown, other)) && !segments.some(([a, b]) => segmentHitsBox(a, b, grown));
+  };
+  const keep = <T extends { box: Box }>(item: T) => {
+    boxes.push(item.box);
+    return item;
+  };
+
+  // تسميات الأضلاع ثم أسماء الرؤوس ثم تسميات الزوايا: كلٌّ يتجنب ما سبقه
+  const sideLabels = drawn.map(({ shape, sideFrame }) =>
+    shape.labels.map(({ side, text }) => {
+      const { mx, my, nx, ny } = sideFrame(side);
+      const start = 8 + (Math.abs(nx) * text.length * charWidth) / 2 + (Math.abs(ny) * BOX_HEIGHT) / 2;
+      const { center, box } = slide([mx, my], [nx, ny], start, text, charWidth, free);
+      return keep({ text, center, box });
     }),
+  );
+  const names = drawn.map(({ place, corner }) =>
+    [...place.keys()].map((name) => {
+      const { vx, vy, bisector } = corner(name);
+      return keep({ name, ...slide([vx, vy], [-bisector[0], -bisector[1]], 12, name, charWidth, free) });
+    }),
+  );
+  const angleLabels = drawn.map(({ corners, wanted }, i) =>
+    wanted.map(({ vertex, text, origin, bisector: [dx, dy], outer, toOpposite }) => {
+      for (let step = 0; step < Math.floor((toOpposite - outer) * 2); step++) {
+        const reach = outer + step / 2;
+        const center: Point = [origin[0] + dx * reach, origin[1] + dy * reach];
+        const box = boxAt(center, text, charWidth);
+        const [x0, y0, x1, y1] = grow(box, GAP);
+        const around: Point[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        if (around.every((p) => inside(p, corners)) && free(box)) return keep({ vertex, text, center, box });
+      }
+      const after = names[i].find((n) => n.name === vertex)!.reach;
+      const { center, box } = slide(origin, [-dx, -dy], after, text, charWidth, free);
+      return keep({ vertex, text, center, box });
+    }),
+  );
+
+  // الإزاحة بعدد صحيح من البكسلات، كما في صورة Word
+  const xs = [...segments.flatMap(([a, b]) => [a[0], b[0]]), ...boxes.flatMap((b) => [b[0], b[2]])];
+  const ys = [...segments.flatMap(([a, b]) => [a[1], b[1]]), ...boxes.flatMap((b) => [b[1], b[3]])];
+  const [ox, oy] = [Math.ceil(EDGE - Math.min(...xs)), Math.ceil(EDGE - Math.min(...ys))];
+  const at = ([x, y]: Point): Point => [x + ox, y + oy];
+  const placed = (center: Point, box: Box) => {
+    const [x, y] = at(center);
+    return { x, y, box: [box[0] + ox, box[1] + oy, box[2] + ox, box[3] + oy] as Box };
+  };
+  const path = (points: Point[]) =>
+    points
+      .map(at)
+      .map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`)
+      .join("");
+
+  return {
+    width: Math.ceil(Math.max(...xs) + ox + EDGE),
+    height: Math.ceil(Math.max(...ys) + oy + EDGE),
+    shapes: drawn.map(({ corners, squares, arcs, parallels, ticks }, i) => ({
+      corners: corners.map(at),
+      outline: `${path(corners)}Z`,
+      squares: squares.map(({ vertex, points }) => ({ vertex, d: path(points) })),
+      arcs: arcs.map(({ vertex, points }) => ({ vertex, d: path(points) })),
+      parallels: parallels.map(({ side, points }) => ({ side, d: path(points) })),
+      ticks: ticks.map(({ side, points }) => {
+        const [[x1, y1], [x2, y2]] = [at(points[0]), at(points[1])];
+        return { side, x1, y1, x2, y2 };
+      }),
+      names: names[i].map(({ name, center, box }) => ({ name, ...placed(center, box) })),
+      labels: sideLabels[i].map(({ text, center, box }) => ({ text, ...placed(center, box) })),
+      angleLabels: angleLabels[i].map(({ vertex, text, center, box }) => ({ vertex, text, ...placed(center, box) })),
+    })),
   };
 }

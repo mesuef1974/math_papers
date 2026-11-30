@@ -9,9 +9,19 @@ from __future__ import annotations
 import math
 import struct
 import zlib
+from collections.abc import Callable
 from typing import Any
 
-from ..domain.graphs import is_number_line, is_triangle
+from ..domain.graphs import (
+    COMPACT_UNIT,
+    GLYPH_ADVANCE,
+    LABEL_CHAR_WIDTH,
+    LABEL_SIZE,
+    TRIANGLE_SIDE,
+    TRIANGLE_SIDE_COMPACT,
+    is_number_line,
+    is_triangle,
+)
 from .letters import LETTERS
 
 K = 3  # بكسل صورة لكل بكسل CSS
@@ -61,7 +71,6 @@ GLYPHS: dict[str, list[list[tuple[float, float]]]] = {
 GLYPHS |= LETTERS  # x وy السابقتان خارج letters.py فلا يتغير رسم المحاور
 GLYPHS["−"] = GLYPHS["-"]
 DESCENDERS = frozenset("gjpqy")
-ADVANCE = 5.6
 
 
 class Canvas:
@@ -150,22 +159,30 @@ class Canvas:
                 self.darken(x, y, hits / 9, INK)
 
     def text(
-        self, value: str, x: float, baseline: float, size: float, level: int, anchor: str = "start"
+        self,
+        value: str,
+        x: float,
+        baseline: float,
+        size: float,
+        level: int,
+        anchor: str = "start",
+        halo: bool = True,
     ) -> None:
         """size = ارتفاع الرقم بالبكسل؛ anchor: start | middle | end (من اليسار)."""
         unit = size / 6
-        width = len(value) * ADVANCE * unit - (ADVANCE - 4) * unit
+        width = len(value) * GLYPH_ADVANCE * unit - (GLYPH_ADVANCE - 4) * unit
         left = x - (width / 2 if anchor == "middle" else width if anchor == "end" else 0)
         top = baseline - size
-        self.rect(
-            left - unit,
-            top - unit,
-            left + width + unit,
-            baseline + unit * (3 if DESCENDERS & set(value) else 1),
-            None,
-        )
+        if halo:
+            self.rect(
+                left - unit,
+                top - unit,
+                left + width + unit,
+                baseline + unit * (3 if DESCENDERS & set(value) else 1),
+                None,
+            )
         for index, char in enumerate(value):
-            ox = left + index * ADVANCE * unit
+            ox = left + index * GLYPH_ADVANCE * unit
             for stroke in GLYPHS.get(char, []):
                 self.polyline(
                     [(ox + gx * unit, top + gy * unit) for gx, gy in stroke], max(unit * 0.62, 1.8), level
@@ -191,11 +208,11 @@ class Canvas:
 def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, float, float]:
     """يعيد (PNG، العرض، الارتفاع) بوحدة بكسل CSS، أي 96 بكسلًا للبوصة عند الحجم الطبيعي."""
     x_min, x_max, y_min, y_max = graph["window"]
-    unit = 17 if compact else 26
+    unit = COMPACT_UNIT if compact else 26
     if is_number_line(graph):
         return render_number_line(graph, unit)
     if is_triangle(graph):
-        return render_triangle(graph, unit)
+        return render_triangle(graph, compact)
     width, height = (x_max - x_min) * unit + PAD * 2, (y_max - y_min) * unit + PAD * 2
     canvas = Canvas(round(width * K), round(height * K))
 
@@ -254,84 +271,294 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
 Point = tuple[float, float]
 
 
-def triangle_layout(shape: dict[str, Any], place: dict[str, Point], char_width: float, height: float) -> dict:
-    """موضع كل عنصر في المثلث بإحداثيات الصورة (بكسل CSS)، كما في utils/triangleLayout.ts.
+Box = tuple[float, float, float, float]  # يسار، أعلى، يمين، أسفل
 
-    place موضع كل رأس. اسم الرأس خارج المثلث على امتداد الخط من مركزه، وتسمية الضلع عند منتصفه خارجه،
-    ومربع القائمة داخله، والشرطات عمودية على الضلع حول منتصفه.
+BOX_HEIGHT = 18  # يتسع للحرف ذي الذيل حول مركزه
+BOX_PAD = 2  # هامش أفقي من كل جهة داخل الصندوق
+GAP = 2  # أقل فراغ بين صندوق النص وما حوله
+EDGE = 4  # هامش الصورة حول أبعد عنصر
+
+
+def _unit(dx: float, dy: float) -> Point:
+    length = math.hypot(dx, dy)
+    return dx / length, dy / length
+
+
+def _box(center: Point, text: str, char_width: float) -> Box:
+    half_w, half_h = len(text) * char_width / 2 + BOX_PAD, BOX_HEIGHT / 2
+    return center[0] - half_w, center[1] - half_h, center[0] + half_w, center[1] + half_h
+
+
+def _grow(box: Box, by: float) -> Box:
+    return box[0] - by, box[1] - by, box[2] + by, box[3] + by
+
+
+def boxes_overlap(a: Box, b: Box) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def segment_hits_box(start: Point, end: Point, box: Box) -> bool:
+    """هل تمر القطعة داخل المستطيل (قص Liang-Barsky)."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    low, high = 0.0, 1.0
+    edges = (
+        (-dx, start[0] - box[0]),
+        (dx, box[2] - start[0]),
+        (-dy, start[1] - box[1]),
+        (dy, box[3] - start[1]),
+    )
+    for p, q in edges:
+        if p == 0:
+            if q < 0:
+                return False
+        elif p < 0:
+            low = max(low, q / p)
+        else:
+            high = min(high, q / p)
+    return low <= high
+
+
+def _inside(point: Point, corners: list[Point]) -> bool:
+    turns = [
+        (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0])
+        for a, b in zip(corners, corners[1:] + corners[:1], strict=True)
+    ]
+    return all(t >= 0 for t in turns) or all(t <= 0 for t in turns)
+
+
+def _slide(
+    origin: Point, way: Point, start: float, text: str, char_width: float, free: Callable[[Box], bool]
+) -> tuple[Point, Box, float]:
+    """أقرب موضع على الشعاع من start يكون صندوق النص فيه خاليًا."""
+    reach = start
+    while True:
+        center = (origin[0] + way[0] * reach, origin[1] + way[1] * reach)
+        box = _box(center, text, char_width)
+        if free(box):
+            return center, box, reach
+        reach += 0.5
+
+
+def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width: float) -> dict:
+    """موضع كل عنصر بإحداثيات الصورة (بكسل CSS) وأبعادها، كما في utils/triangleLayout.ts.
+
+    مقياس واحد للمحورين يجعل أطول ضلع longest بكسلًا، فلا أثر لوحدة الإحداثيات. اسم الرأس خارج المثلث على
+    امتداد منصف زاويته، وتسمية الضلع عند منتصفه خارجه، ومربع القائمة وأقواس الزوايا داخله، والشرطات عمودية
+    على الضلع حول منتصفه، وأسهم التوازي باتجاهه؛ وإن اجتمعا على ضلع أزيحت الأسهم باتجاهه والشرطات بعكسه.
+    تسمية الزاوية على منصفها داخل المثلث في أقرب موضع يتسع لصندوقها بعد القوس، وإلا فخارجه بعد اسم الرأس.
+    صناديق النصوص لا تتقاطع ولا يقطعها خط مرسوم، والصورة تحيط بكل العناصر.
     """
-    cx, cy = (sum(axis) / 3 for axis in zip(*place.values(), strict=True))
+    left = min(v["x"] for shape in triangles for v in shape["vertices"])
+    top = max(v["y"] for shape in triangles for v in shape["vertices"])
+    scale = longest / max(
+        math.dist((a["x"], a["y"]), (b["x"], b["y"]))
+        for shape in triangles
+        for a in shape["vertices"]
+        for b in shape["vertices"]
+    )
+    segments: list[tuple[Point, Point]] = []  # كل خط مرسوم
+    drawn: list[dict[str, Any]] = []
 
-    def unit(dx: float, dy: float) -> Point:
-        length = math.hypot(dx, dy)
-        return dx / length, dy / length
+    for shape in triangles:
+        place = {
+            v["name"]: (round((v["x"] - left) * scale, 3), round((top - v["y"]) * scale, 3))
+            for v in shape["vertices"]
+        }
+        corners = list(place.values())
+        cx, cy = (sum(axis) / 3 for axis in zip(*corners, strict=True))
 
-    def side_frame(side: list[str]) -> tuple[Point, Point, Point]:
-        """منتصف الضلع واتجاهه وعموده الخارج من المثلث."""
-        (ax, ay), (bx, by) = place[side[0]], place[side[1]]
-        mx, my = (ax + bx) / 2, (ay + by) / 2
-        ux, uy = unit(bx - ax, by - ay)
-        sign = 1 if -uy * (mx - cx) + ux * (my - cy) > 0 else -1
-        return (mx, my), (ux, uy), (-uy * sign, ux * sign)
+        def side_frame(side: list[str], place=place, cx=cx, cy=cy) -> tuple[Point, Point, Point]:
+            """منتصف الضلع واتجاهه وعموده الخارج من المثلث."""
+            (ax, ay), (bx, by) = place[side[0]], place[side[1]]
+            mx, my = (ax + bx) / 2, (ay + by) / 2
+            ux, uy = _unit(bx - ax, by - ay)
+            sign = 1 if -uy * (mx - cx) + ux * (my - cy) > 0 else -1
+            return (mx, my), (ux, uy), (-uy * sign, ux * sign)
 
-    names = []
-    for name, (px, py) in place.items():
-        ux, uy = unit(px - cx, py - cy)
-        names.append((name, (px + ux * 12, py + uy * 12)))
+        def corner(name: str, place=place) -> tuple:
+            """الرأس وطولا ضلعيه واتجاهاهما ومنصف زاويته الداخلة."""
+            vx, vy = place[name]
+            legs = [(px - vx, py - vy) for other, (px, py) in place.items() if other != name]
+            p, q = (math.hypot(*leg) for leg in legs)
+            a, b = (_unit(*leg) for leg in legs)
+            return (vx, vy), (p, q), a, b, _unit(a[0] + b[0], a[1] + b[1])
 
-    labels = []
-    for item in shape.get("labels", []):
-        (mx, my), _, (nx, ny) = side_frame(item["side"])
-        reach = 8 + abs(nx) * len(item["text"]) * char_width / 2 + abs(ny) * height / 2
-        labels.append((item["text"], (mx + nx * reach, my + ny * reach)))
+        squares = []
+        for name in shape.get("right_angles", []):
+            (vx, vy), (p, q), (ax, ay), (bx, by), _ = corner(name)
+            size = min(10.0, p / 4, q / 4)
+            squares.append(
+                [
+                    (vx + ax * size, vy + ay * size),
+                    (vx + (ax + bx) * size, vy + (ay + by) * size),
+                    (vx + bx * size, vy + by * size),
+                ]
+            )
 
-    squares = []
-    for name in shape.get("right_angles", []):
-        vx, vy = place[name]
-        legs = [(px - vx, py - vy) for other, (px, py) in place.items() if other != name]
-        size = min(10.0, *(math.hypot(*leg) / 4 for leg in legs))
-        (ax, ay), (bx, by) = (unit(*leg) for leg in legs)
-        squares.append(
-            [
-                (vx + ax * size, vy + ay * size),
-                (vx + (ax + bx) * size, vy + (ay + by) * size),
-                (vx + bx * size, vy + by * size),
-            ]
+        arcs, wanted = [], []
+        for item in shape.get("arcs", []):
+            (vx, vy), (p, q), (ax, ay), (bx, by), bisector = corner(item["vertex"])
+            start = math.atan2(ay, ax)
+            sweep = math.atan2(ax * by - ay * bx, ax * bx + ay * by)  # الزاوية الداخلة بإشارتها
+            radius = min(14.0, p / 4, q / 4)
+            for i in range(item["count"]):
+                r = radius + i * 3.5
+                angles = [start + sweep * step / 16 for step in range(17)]
+                arcs.append((item["vertex"], [(vx + r * math.cos(t), vy + r * math.sin(t)) for t in angles]))
+            if item.get("text"):
+                to_opposite = p * q * math.hypot(ax + bx, ay + by) / (p + q)
+                outer = radius + (item["count"] - 1) * 3.5
+                wanted.append((item["vertex"], item["text"], (vx, vy), bisector, outer, to_opposite))
+
+        # إزاحة كل ضلع يجمع العلامتين، باتجاه سهمه
+        marked = {frozenset(item["side"]) for item in shape.get("ticks", [])}
+        shifts = {}
+        for item in shape.get("parallels", []):
+            if frozenset(item["side"]) in marked:
+                _, (ux, uy), _ = side_frame(item["side"])
+                shifts[frozenset(item["side"])] = (ux * 9, uy * 9)
+
+        ticks = []
+        for item in shape.get("ticks", []):
+            (mx, my), (ux, uy), (nx, ny) = side_frame(item["side"])
+            sx, sy = shifts.get(frozenset(item["side"]), (0, 0))
+            for i in range(item["count"]):
+                shift = (i - (item["count"] - 1) / 2) * 4
+                px, py = mx - sx + ux * shift, my - sy + uy * shift
+                ticks.append(((px - nx * 5, py - ny * 5), (px + nx * 5, py + ny * 5)))
+
+        parallels = []
+        for item in shape.get("parallels", []):
+            (mx, my), (ux, uy), (nx, ny) = side_frame(item["side"])
+            sx, sy = shifts.get(frozenset(item["side"]), (0, 0))
+            for i in range(item["count"]):
+                shift = (i - (item["count"] - 1) / 2) * 7
+                px, py = mx + sx + ux * shift, my + sy + uy * shift
+                first, second = ((px - ux * 3 + nx * w, py - uy * 3 + ny * w) for w in (4.5, -4.5))
+                parallels.append([first, (px + ux * 3, py + uy * 3), second])
+
+        lines = [[*corners, corners[0]], *squares, *(points for _, points in arcs), *parallels, *ticks]
+        for path in lines:
+            segments.extend(zip(path, path[1:], strict=False))
+        drawn.append(
+            {
+                "shape": shape,
+                "place": place,
+                "side_frame": side_frame,
+                "corner": corner,
+                "wanted": wanted,
+                "corners": corners,
+                "squares": squares,
+                "arcs": arcs,
+                "ticks": ticks,
+                "parallels": parallels,
+                "names": [],
+                "labels": [],
+                "angle_labels": [],
+                "name_reach": {},
+            }
         )
 
-    ticks = []
-    for item in shape.get("ticks", []):
-        (mx, my), (ux, uy), (nx, ny) = side_frame(item["side"])
-        for i in range(item["count"]):
-            shift = (i - (item["count"] - 1) / 2) * 4
-            px, py = mx + ux * shift, my + uy * shift
-            ticks.append(((px - nx * 5, py - ny * 5), (px + nx * 5, py + ny * 5)))
-    return {"names": names, "labels": labels, "squares": squares, "ticks": ticks}
+    boxes: list[Box] = []
+
+    def free(box: Box) -> bool:
+        grown = _grow(box, GAP)
+        return not any(boxes_overlap(grown, other) for other in boxes) and not any(
+            segment_hits_box(a, b, grown) for a, b in segments
+        )
+
+    # تسميات الأضلاع ثم أسماء الرؤوس ثم تسميات الزوايا: كلٌّ يتجنب ما سبقه
+    for out in drawn:
+        for item in out["shape"].get("labels", []):
+            middle, _, (nx, ny) = out["side_frame"](item["side"])
+            start = 8 + abs(nx) * len(item["text"]) * char_width / 2 + abs(ny) * BOX_HEIGHT / 2
+            center, box, _ = _slide(middle, (nx, ny), start, item["text"], char_width, free)
+            boxes.append(box)
+            out["labels"].append((item["text"], center, box))
+    for out in drawn:
+        for name in out["place"]:
+            vertex, _, _, _, (dx, dy) = out["corner"](name)
+            center, box, out["name_reach"][name] = _slide(vertex, (-dx, -dy), 12, name, char_width, free)
+            boxes.append(box)
+            out["names"].append((name, center, box))
+    for out in drawn:
+        for name, text, (vx, vy), (dx, dy), outer, to_opposite in out["wanted"]:
+            found = None
+            for step in range(math.floor((to_opposite - outer) * 2)):
+                reach = outer + step / 2
+                center = (vx + dx * reach, vy + dy * reach)
+                box = _box(center, text, char_width)
+                x0, y0, x1, y1 = _grow(box, GAP)
+                around = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+                if all(_inside(point, out["corners"]) for point in around) and free(box):
+                    found = center, box
+                    break
+            if found is None:
+                after = out["name_reach"][name]
+                found = _slide((vx, vy), (-dx, -dy), after, text, char_width, free)[:2]
+            boxes.append(found[1])
+            out["angle_labels"].append((name, text, *found))
+
+    # الإزاحة بعدد صحيح من البكسلات، فلا يتغير تنقيط الأضلاع باتساع الصورة
+    xs = [p[0] for segment in segments for p in segment] + [v for box in boxes for v in (box[0], box[2])]
+    ys = [p[1] for segment in segments for p in segment] + [v for box in boxes for v in (box[1], box[3])]
+    ox, oy = math.ceil(EDGE - min(xs)), math.ceil(EDGE - min(ys))
+
+    def at(point: Point) -> Point:
+        return point[0] + ox, point[1] + oy
+
+    def path(points) -> list[Point]:
+        return [at(point) for point in points]
+
+    def moved(box: Box) -> Box:
+        return box[0] + ox, box[1] + oy, box[2] + ox, box[3] + oy
+
+    return {
+        "width": math.ceil(max(xs) + ox + EDGE),
+        "height": math.ceil(max(ys) + oy + EDGE),
+        "shapes": [
+            {
+                "corners": path(out["corners"]),
+                "squares": [path(square) for square in out["squares"]],
+                "arcs": [(vertex, path(points)) for vertex, points in out["arcs"]],
+                "ticks": [path(tick) for tick in out["ticks"]],
+                "parallels": [path(arrow) for arrow in out["parallels"]],
+                "names": [(text, at(center), moved(box)) for text, center, box in out["names"]],
+                "labels": [(text, at(center), moved(box)) for text, center, box in out["labels"]],
+                "angle_labels": [
+                    (vertex, text, at(center), moved(box))
+                    for vertex, text, center, box in out["angle_labels"]
+                ],
+            }
+            for out in drawn
+        ],
+    }
 
 
-def render_triangle(graph: dict[str, Any], unit: int) -> tuple[bytes, float, float]:
-    """المثلث بلا شبكة ولا محاور. الصورة هي النافذة نفسها بمقياس واحد، والهامش داخل النافذة."""
-    x_min, x_max, y_min, y_max = graph["window"]
-    width, height = (x_max - x_min) * unit, (y_max - y_min) * unit
+def render_triangle(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, float, float]:
+    """المثلث بلا شبكة ولا محاور، بحجم ثابت لا تحدده النافذة."""
+    side = TRIANGLE_SIDE_COMPACT if compact else TRIANGLE_SIDE
+    layout = triangle_layout(graph["figure"]["triangles"], side, LABEL_CHAR_WIDTH)
+    width, height = layout["width"], layout["height"]
     canvas = Canvas(width * K, height * K)
-    size = 10  # ارتفاع الحرف الكبير
 
     def scaled(point: Point) -> Point:
         return point[0] * K, point[1] * K
 
-    for shape in graph["figure"]["triangles"]:
-        place = {v["name"]: ((v["x"] - x_min) * unit, (y_max - v["y"]) * unit) for v in shape["vertices"]}
-        layout = triangle_layout(shape, place, size * ADVANCE / 6, size)
-        # النصوص أولًا فلا تمحو هالاتها البيضاء خطًّا
-        for text, point in layout["names"] + layout["labels"]:
-            px, py = scaled(point)
-            canvas.text(text, px, py + size * K / 2, size * K, INK, "middle")
-        corners = [scaled(point) for point in place.values()]
+    texts: list[tuple[str, Point]] = []
+    for shape in layout["shapes"]:
+        corners = [scaled(point) for point in shape["corners"]]
         canvas.polyline([*corners, corners[0]], 1.8 * K)
-        for square in layout["squares"]:
-            canvas.polyline([scaled(point) for point in square], 1.3 * K)
-        for start, end in layout["ticks"]:
+        for path in shape["squares"] + [points for _, points in shape["arcs"]] + shape["parallels"]:
+            canvas.polyline([scaled(point) for point in path], 1.3 * K)
+        for start, end in shape["ticks"]:
             canvas.line(scaled(start), scaled(end), 1.3 * K)
+        texts += [(text, center) for text, center, _ in shape["names"] + shape["labels"]]
+        texts += [(text, center) for _, text, center, _ in shape["angle_labels"]]
+    # بلا هالة بيضاء: الهندسة تضمن ألا يقطع نص خطًّا، فلا يُمحى شيء
+    for text, point in texts:
+        px, py = scaled(point)
+        canvas.text(text, px, py + LABEL_SIZE * K / 2, LABEL_SIZE * K, INK, "middle", halo=False)
     return canvas.png(), width, height
 
 

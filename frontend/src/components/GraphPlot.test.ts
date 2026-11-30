@@ -154,6 +154,8 @@ describe("GraphPlot المثلث", () => {
     },
   };
 
+  const numbers = (d: string) => d.match(/-?\d+(\.\d+)?/g)!.map(Number);
+
   it("ثلاثة أضلاع بأسمائها وتسميتها وعلاماتها بلا شبكة ولا خط أعداد", () => {
     const wrapper = mount(GraphPlot, { props: { graph: triangle } });
     const outline = wrapper.find("path.shape").attributes("d")!;
@@ -171,14 +173,65 @@ describe("GraphPlot المثلث", () => {
 
   it("مقياس واحد على المحورين، والأسماء خارج المثلث بلا انعكاس", () => {
     const wrapper = mount(GraphPlot, { props: { graph: triangle } });
-    const svg = wrapper.find("svg");
-    expect([svg.attributes("width"), svg.attributes("height")]).toEqual(["208", "182"]);
-    expect(wrapper.find("path.shape").attributes("d")).toBe("M52.0,130.0L156.0,130.0L52.0,52.0Z");
+    const [ax, ay, bx, by, cx, cy] = numbers(wrapper.find("path.shape").attributes("d")!);
+    expect([by, cx]).toEqual([ay, ax]);
+    expect(bx - ax).toBeCloseTo(144); // أطول ضلع (5 وحدات) 180 بكسلًا
+    expect(ay - cy).toBeCloseTo(108);
     const [a, b, c] = wrapper.findAll("text.vertex-name").map((t) => [Number(t.attributes("x")), Number(t.attributes("y"))]);
-    expect(a[0]).toBeLessThan(52);
-    expect(a[1]).toBeGreaterThan(130);
-    expect(b[0]).toBeGreaterThan(156);
-    expect(c[1]).toBeLessThan(52);
+    expect(a[0]).toBeLessThan(ax);
+    expect(a[1]).toBeGreaterThan(ay);
+    expect(b[0]).toBeGreaterThan(bx);
+    expect(c[1]).toBeLessThan(cy);
+  });
+
+  const marked = (extra: object) => {
+    const [shape] = triangle.figure.triangles;
+    return { ...triangle, figure: { triangles: [{ ...shape, right_angles: [] as string[], ...extra }] } };
+  };
+
+  it("القوس عند رأسه وحده بالعدد المطلوب وتسميته تظهر", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: marked({ arcs: [{ vertex: "B", count: 2, text: "40°" }] }) } });
+    const arcs = wrapper.findAll("path.arc");
+    expect(arcs.map((a) => a.attributes("data-vertex"))).toEqual(["B", "B"]);
+    const [, , bx, by] = numbers(wrapper.find("path.shape").attributes("d")!);
+    for (const arc of arcs) {
+      const [x, y] = numbers(arc.attributes("d")!);
+      expect(Math.hypot(x - bx, y - by)).toBeLessThan(20);
+    }
+    const label = wrapper.find("text.angle-label");
+    expect([label.text(), label.attributes("direction")]).toEqual(["40°", "ltr"]);
+    expect(Number(label.attributes("x"))).toBeLessThan(bx);
+    expect(Number(label.attributes("y"))).toBeLessThan(by);
+  });
+
+  it("أسهم التوازي بالعدد المطلوب على ضلعها ولا تتراكب مع شرطات التطابق", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: marked({ parallels: [{ side: ["A", "B"], count: 2 }] }) } });
+    const arrows = wrapper.findAll("path.parallel");
+    expect(arrows.map((a) => a.attributes("data-side"))).toEqual(["AB", "AB"]);
+    const arrowXs = arrows.flatMap((a) => numbers(a.attributes("d")!).filter((_, i) => i % 2 === 0));
+    const tickXs = wrapper.findAll("line.tick").map((t) => Number(t.attributes("x1")));
+    const [ax, , bx] = numbers(wrapper.find("path.shape").attributes("d")!);
+    expect(Math.max(...tickXs)).toBeLessThan((ax + bx) / 2);
+    expect(Math.min(...arrowXs)).toBeGreaterThan((ax + bx) / 2);
+  });
+
+  it("النصوص بعد الأضلاع والعلامات في ترتيب DOM", () => {
+    const graph = marked({ arcs: [{ vertex: "C", count: 1, text: "x" }], parallels: [{ side: ["A", "C"], count: 1 }] });
+    const tags = mount(GraphPlot, { props: { graph } })
+      .findAll("path, line, text")
+      .map((e) => e.element.tagName.toLowerCase());
+    expect(tags.indexOf("text")).toBeGreaterThan(Math.max(tags.lastIndexOf("path"), tags.lastIndexOf("line")));
+  });
+
+  it("المثلث المحفوظ بلا أقواس ولا متوازيات يبقى كما كان", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: triangle } });
+    for (const absent of ["path.arc", "path.parallel", "text.angle-label"]) {
+      expect(wrapper.find(absent).exists()).toBe(false);
+    }
+    const [ax, , bx] = numbers(wrapper.find("path.shape").attributes("d")!);
+    const xs = wrapper.findAll("line.tick").map((t) => Number(t.attributes("x1")) - (ax + bx) / 2);
+    expect(xs[0]).toBeCloseTo(-2);
+    expect(xs[1]).toBeCloseTo(2);
   });
 
   it("رسم المستوى بلا عناصر المثلث", () => {
