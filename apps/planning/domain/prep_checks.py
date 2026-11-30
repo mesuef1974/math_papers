@@ -16,6 +16,7 @@ from apps.knowledge.domain.course_index import REPRESENTATIONS
 from apps.knowledge.domain.schemas import PRACTICE_CODE
 
 from .prep import (
+    LAST_PERIOD_OBJECTIVES,
     MAX_OBJECTIVES,
     PERIOD_MINUTES,
     RECALL_KINDS,
@@ -28,6 +29,7 @@ from .prep import (
     PeriodPrep,
     PrepExample,
     recall_for,
+    split_loads,
 )
 from .strategies import Strategy
 
@@ -262,11 +264,12 @@ def t10_recall(prep: PeriodPrep, previous_lesson: str | None, after_break: bool)
 
 
 def t12_last_period(prep: PeriodPrep, quiz_depths: Sequence[int]) -> CheckResult:
-    """الحصة الأخيرة للتمايز والتقويم بلا مثال جديد، وتحمل اختبار الدرس بأعماقه؛ وما قبلها بلا اختبار الدرس."""
+    """الحصة الأخيرة للتمايز والتقويم: مثال جديد واحد على الأكثر (حين تمتلئ ما قبلها، T11) مع تدريبات الدرس كله، وتحمل
+    اختبار الدرس بأعماقه؛ وما قبلها بلا اختبار الدرس."""
     problems = []
     if prep.is_last:
-        if prep.examples or prep.objectives:
-            problems.append(f"مثال جديد في الحصة الأخيرة: {[e.n for e in prep.examples]}")
+        if max(len(prep.examples), len(prep.objectives)) > LAST_PERIOD_OBJECTIVES:
+            problems.append(f"أمثلة جديدة في الحصة الأخيرة: {[e.n for e in prep.examples]}")
         if not prep.review:
             problems.append("الحصة الأخيرة بلا أمثلة الدرس للمراجعة")
         if not quiz_depths or tuple(prep.quiz) != tuple(quiz_depths):
@@ -334,14 +337,26 @@ def t3_standards(preps: Sequence[PeriodPrep], standards: Sequence[str]) -> Check
 
 
 def t11_load(preps: Sequence[PeriodPrep]) -> CheckResult:
-    """ثلاثة أهداف للحصة على الأكثر، والفرق بين أثقل حصة أمثلة وأخفها لا يتجاوز وزن أثقل مثال في الدرس."""
+    """هدفان للحصة على الأكثر، والأخيرة بلا مثال جديد إلا واحدًا حين تمتلئ كل حصة قبلها، والفرق بين أثقل حصة شرح وأخفها
+    لا يتجاوز وزن أثقل مثال في الدرس، أو أصغر فرق يتيحه السقف لهذه الأمثلة بترتيبها حين لا يتيح أقل (درس توزيعه وحيد
+    كأربعة أمثلة في حصتين لا يُحاسب على موازنة لا بديل لها)."""
     problems = [
         f"الحصة {p.k}: {len(p.objectives)} أهداف" for p in preps if len(p.objectives) > MAX_OBJECTIVES
     ]
-    loads = [sum(e.weight for e in p.examples) for p in preps if p.examples]
-    heaviest = max((e.weight for p in preps for e in p.examples), default=0)
-    if loads and max(loads) - min(loads) > heaviest:
-        problems.append(f"فرق الحمل {max(loads) - min(loads)} يتجاوز {heaviest}: {loads}")
+    full = any(p.is_last and p.examples for p in preps)
+    if full:
+        problems += [
+            f"مثال جديد في الحصة الأخيرة والحصة {p.k} لم تمتلئ"
+            for p in preps
+            if not p.is_last and len(p.examples) < MAX_OBJECTIVES
+        ]
+    teaching = [p for p in preps if p.examples and not p.is_last]
+    loads = [sum(e.weight for e in p.examples) for p in teaching]
+    weights = [e.weight for p in teaching for e in p.examples]
+    best = min((max(x) - min(x) for _, x in split_loads(weights, len(teaching))), default=0)
+    limit = max(max(weights, default=0), best)
+    if loads and max(loads) - min(loads) > limit:
+        problems.append(f"فرق الحمل {max(loads) - min(loads)} يتجاوز {limit}: {loads}")
     return _result("T11", problems)
 
 

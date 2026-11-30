@@ -160,5 +160,14 @@ def test_last_period_is_review_and_lesson_quiz(teacher_client):
     periods = teacher_client.get(f"{API}/{GRADE10_SLUG}").json()
     last = next(p for p in periods if p["kind"] == "lesson" and p["k"] == p["n"])
     sheet = teacher_client.get(f"{API}/{GRADE10_SLUG}/{last['lesson']}/{last['k']}").json()
-    assert [o["example"] for o in sheet["objectives"]] == [None]
-    assert "اختبار الدرس" in sheet["objectives"][0]["check_assessment"]
+    # 1.1 ممتلئ (2 و2 و1): الأخيرة بهدف المثال 5 ثم صف المراجعة واختبار الدرس
+    assert last["lesson"] == "1.1" and [o["example"] for o in sheet["objectives"]] == [5, None]
+    assert "اختبار الدرس" in sheet["objectives"][-1]["check_assessment"]
+    assert (
+        sum(o["teach_minutes"] + o["check_minutes"] for o in sheet["objectives"])
+        + sheet["warmup_minutes"]
+        + sheet["closing_minutes"]
+        == 45
+    )
+    plain = teacher_client.get(f"{API}/{GRADE10_SLUG}/2.1/3").json()
+    assert [o["example"] for o in plain["objectives"]] == [None]

@@ -17,9 +17,10 @@ from apps.planning.models import DeckBuild, PeriodPrepOverride
 from .test_deck_jobs import _publish
 
 API = f"/api/v1/preps/{GRADE10_SLUG}"
-LESSON = "1.1"
-DEFAULT = [[1, 2, 3], [4, 5], []]  # توزيع allocate لأمثلة 1.1 على حصصه الثلاث
-MOVED = [[1, 2], [3, 4, 5], []]
+LESSON = "2.1"  # ثلاثة أمثلة في ثلاث حصص: درس فيه نقل ممكن تحت سقف الهدفين
+DEFAULT = [[1, 2], [3], []]  # توزيع allocate لأمثلة 2.1 على حصصه الثلاث
+FULL = [[1, 2], [3, 4], [5]]  # درس ممتلئ بخمسة أمثلة: الأخيرة تحمل الخامس
+MOVED = [[1], [2, 3], []]
 
 pytestmark = [pytest.mark.usefixtures("loaded_courses"), pytest.mark.django_db]
 
@@ -54,11 +55,11 @@ LIBRARY = load_library()
         [],
         {"extra": 1},
         {"allocation": [[1, 2, 3], [4, 5]]},  # عدد الحصص
-        {"allocation": [[1, 2], [3, 4], [5]]},  # الأخيرة بمثال
-        {"allocation": [[2, 1, 3], [4, 5], []]},  # الترتيب
-        {"allocation": [[1, 2, 3, 4], [5], []]},  # أكثر من ثلاثة
-        {"allocation": [[1, 2, 3], [4], []]},  # مثال مفقود
-        {"allocation": [[1, 2, True], [4, 5], []]},
+        {"allocation": [[1, 2], [3], [4, 5]]},  # الأخيرة بمثالين
+        {"allocation": [[2, 1], [3, 4], [5]]},  # الترتيب
+        {"allocation": [[1, 2, 3], [4, 5], []]},  # أكثر من مثالين
+        {"allocation": [[1, 2], [3, 4], []]},  # مثال مفقود
+        {"allocation": [[1, 2], [3, True], [5]]},
         {"periods": {"9": {}}},
         {"periods": {"1": {"other": 1}}},
         {"periods": {"1": {"strategies": {"objectives": "x"}}}},
@@ -71,21 +72,27 @@ def test_schema_rejects_what_breaks_the_allocation_or_library_rules(data):
         parse_override(data, examples=[1, 2, 3, 4, 5], n=3, library=LIBRARY)
 
 
+def test_last_period_takes_one_example_only_when_earlier_periods_are_full():
+    assert parse_override({"allocation": FULL}, examples=[1, 2, 3, 4, 5], n=3, library=LIBRARY).allocation
+    with pytest.raises(OverrideError):
+        parse_override({"allocation": [[1, 2], [3], [4]]}, examples=[1, 2, 3, 4], n=3, library=LIBRARY)
+
+
 def test_canonical_form_drops_what_equals_the_derived_prep():
     slug = stage_options(LIBRARY, "guided")[0].slug
     parsed = parse_override(
         {
-            "allocation": DEFAULT,
+            "allocation": FULL,
             "periods": {"2": {"removed": [9, 7]}, "1": {}, "3": {"strategies": {"guided": slug}}},
         },
         examples=[1, 2, 3, 4, 5],
         n=3,
         library=LIBRARY,
     )
-    assert dump_override(parsed, DEFAULT) == {
+    assert dump_override(parsed, FULL) == {
         "periods": {"2": {"removed": [7, 9]}, "3": {"strategies": {"guided": slug}}}
     }
-    assert dump_override(parse_override({}, examples=[1, 2, 3, 4, 5], n=3, library=LIBRARY), DEFAULT) == {}
+    assert dump_override(parse_override({}, examples=[1, 2, 3, 4, 5], n=3, library=LIBRARY), FULL) == {}
 
 
 # ───── الاشتقاق ─────
@@ -146,7 +153,7 @@ def test_moving_an_example_changes_both_periods_for_this_teacher_only(teacher_cl
     response = put(teacher_client, {"allocation": MOVED})
     assert response.status_code == 200, response.content
     assert response.json()["edit"]["state"] == "active"
-    assert examples_of(teacher_client, 1) == [1, 2] and examples_of(teacher_client, 2) == [3, 4, 5]
+    assert examples_of(teacher_client, 1) == MOVED[0] and examples_of(teacher_client, 2) == MOVED[1]
     periods = teacher_client.get(API).json()
     assert {p["k"] for p in periods if p["lesson"] == LESSON and p["customized"]} == {1, 2, 3}
     # التحضير المشترك ومعلم آخر لا يتغيران

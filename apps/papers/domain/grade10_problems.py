@@ -3902,7 +3902,7 @@ def similarity_statement_with_altitude(rng: random.Random) -> Problem:
     return Problem(
         "3.4",
         f"في المثلث ${a}{b}{c}$ القائم الزاوية في ${c}$ رُسم العمود ${c}{d}$ على الوتر ${a}{b}$ (حيث ${d}$ على ${a}{b}$). "
-        f"أكمل عبارة التشابه بالترتيب الصحيح للرؤوس المتناظرة: $\\triangle {a}{b}{c}\\sim$ ... "
+        f"أكمل عبارة التشابه بالترتيب الصحيح للرؤوس المتناظرة: $\\triangle {a}{b}{c}\\sim \\ldots$ "
         f"علمًا بأن الزاوية ${common}$ مشتركة بين المثلثين وقياسها ${degrees}^\\circ$.",
         f"${triangle(''.join(sequence))}$",
         tuple(options[:3]),

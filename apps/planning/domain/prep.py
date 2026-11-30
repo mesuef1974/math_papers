@@ -24,7 +24,9 @@ from .strategies import LessonProfile, Strategy, distribute, score
 
 # ---- الإعداد: أرقام التصميم في مكان واحد (تُراجع بعد أول تجربة في الصف؛ الزمن والمراحل والسقف قرار المالك) ----
 PERIOD_MINUTES = 45
-MAX_OBJECTIVES = 3
+MAX_OBJECTIVES = 2  # هدفان للحصة على الأكثر (قرار المالك 2026-11-30)
+# الحصة الأخيرة تحمل هدفًا واحدًا مع تدريبات الدرس كله حين تمتلئ حصص الشرح قبلها (درس بخمسة أمثلة في ثلاث حصص: 2 و2 و1)
+LAST_PERIOD_OBJECTIVES = 1
 CLASSWORK_PER_EXAMPLE = 2
 DIFFERENTIATION_SIZE = 3
 BASIC_MAX_DOK = 2  # بلا دليل مهام: مسار الأساسي من أمثلة بهذا العمق فأقل (`derived_paths`)
@@ -164,7 +166,9 @@ class PeriodPrep:
     n: int
     minutes: int
     kind: str
-    examples: tuple[PrepExample, ...]  # أمثلة الحصة الجديدة (فارغة في الحصة الأخيرة)
+    examples: tuple[
+        PrepExample, ...
+    ]  # أمثلة الحصة الجديدة (في الأخيرة: فارغة، أو مثال واحد حين تمتلئ ما قبلها)
     review: tuple[PrepExample, ...]  # أمثلة الدرس كلها للحصة الأخيرة: التمايز والتقويم عليها
     objectives: tuple[Objective, ...]
     standards: tuple[str, ...]
@@ -199,8 +203,8 @@ class PeriodPrep:
 
     @property
     def practice_examples(self) -> tuple[PrepExample, ...]:
-        """الأمثلة التي تُستمد منها تدريبات الحصة: أمثلتها، وفي الأخيرة أمثلة الدرس كلها."""
-        return self.examples or self.review
+        """الأمثلة التي تُستمد منها تدريبات الحصة: أمثلتها، وفي الأخيرة أمثلة الدرس كلها (ومنها مثالها الجديد إن وُجد)."""
+        return self.review or self.examples
 
     @property
     def is_last(self) -> bool:
@@ -259,8 +263,25 @@ def example_weight(rows: Iterable[tuple[int, Sequence[int]]], continuations: int
     return sum(d for d, _ in rows) + max((continuations or 0) - 1, 0)
 
 
+def split_loads(weights: Sequence[int], slots: int) -> list[tuple[tuple[int, ...], list[int]]]:
+    """كل تقسيم لأوزان الأمثلة بترتيبها على `slots` حصص شرح (من مثال إلى `MAX_OBJECTIVES` لكل حصة): (الأحجام، أحمال الحصص).
+    مصدر واحد لبدائل التوزيع: يختار منها `allocate` ويقيس بها T11 أفضل موازنة ممكنة."""
+    out = []
+    for sizes in itertools.product(range(1, MAX_OBJECTIVES + 1), repeat=slots):
+        if sum(sizes) != len(weights):
+            continue
+        loads, start = [], 0
+        for size in sizes:
+            loads.append(sum(weights[start : start + size]))
+            start += size
+        out.append((sizes, loads))
+    return out
+
+
 def allocate(weights: Sequence[tuple[int, int]], n: int) -> tuple[tuple[int, ...], ...]:
-    """يوزّع الأمثلة (رقمها ووزنها، بترتيبها) على `n` حصص: الأخيرة بلا مثال، وكل حصة قبلها من مثال إلى ثلاثة متتالية.
+    """يوزّع الأمثلة (رقمها ووزنها، بترتيبها) على `n` حصص: كل حصة قبل الأخيرة من مثال إلى `MAX_OBJECTIVES` متتالية،
+    والأخيرة بلا مثال؛ فإن زادت الأمثلة على سعة حصص الشرح بـ `LAST_PERIOD_OBJECTIVES` فأقل امتلأت حصص الشرح وحملت
+    الأخيرة الزائد مع تدريبات الدرس كله (قرار المالك 2026-11-30).
 
     الاختيار: أصغر أثقل حصة، ثم أصغر فرق بين الأثقل والأخف، ثم أكبر الحصص أولًا؛ فالنتيجة حتمية.
     """
@@ -268,16 +289,18 @@ def allocate(weights: Sequence[tuple[int, int]], n: int) -> tuple[tuple[int, ...
     count = len(weights)
     if slots < 1:
         raise PrepError(f"درس بحصة واحدة لا يتسع لأمثلة وتقويم: {n}")
-    if not slots <= count <= MAX_OBJECTIVES * slots:
-        raise PrepError(f"{count} أمثلة لا تتوزع على {slots} حصص بمثال إلى {MAX_OBJECTIVES} لكل حصة")
+    capacity = MAX_OBJECTIVES * slots
+    if not slots <= count <= capacity + LAST_PERIOD_OBJECTIVES:
+        raise PrepError(
+            f"{count} أمثلة لا تتوزع على {n} حصص: من مثال إلى {MAX_OBJECTIVES} لكل حصة شرح"
+            f" و{LAST_PERIOD_OBJECTIVES} على الأكثر في الأخيرة"
+        )
+    if count > capacity:
+        numbers = [x for x, _ in weights]
+        full = tuple(tuple(numbers[i : i + MAX_OBJECTIVES]) for i in range(0, capacity, MAX_OBJECTIVES))
+        return (*full, tuple(numbers[capacity:]))
     best: tuple[tuple[int, int, tuple[int, ...]], tuple[int, ...]] | None = None
-    for sizes in itertools.product(range(1, MAX_OBJECTIVES + 1), repeat=slots):
-        if sum(sizes) != count:
-            continue
-        loads, start = [], 0
-        for size in sizes:
-            loads.append(sum(w for _, w in weights[start : start + size]))
-            start += size
+    for sizes, loads in split_loads([w for _, w in weights], slots):
         key = (max(loads), max(loads) - min(loads), tuple(-s for s in sizes))
         if best is None or key < best[0]:
             best = (key, sizes)
@@ -520,7 +543,7 @@ def build_prep(
     own = tuple(by_n[x] for x in groups[k - 1])
     last = k == n
     review = tuple(examples) if last else ()
-    practice = own or review
+    practice = review or own
     rules = practice_rules(lesson, examples, practice)
     basic_path, advanced_path = rules.paths
 

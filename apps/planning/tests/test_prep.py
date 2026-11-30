@@ -125,13 +125,26 @@ def test_every_criterion_is_reported_and_texts_are_pending_not_failing(preps):
             assert by["T2b"].status in (PENDING, FAIL)
 
 
-def test_last_period_has_no_new_example_and_carries_the_quiz(preps):
+def test_last_period_carries_the_quiz_and_at_most_one_new_example(preps):
+    """هدفان للحصة على الأكثر؛ والأخيرة باختبار الدرس وتدريبات الدرس كله، وبهدف واحد حين تمتلئ ما قبلها (قرار المالك 2026-11-30)."""
     for row in preps:
         p = row.prep
         if p.is_last:
-            assert not p.examples and not p.objectives and p.quiz and p.exit_ticket is None
+            assert len(p.examples) == len(p.objectives) <= 1 and p.quiz and p.exit_ticket is None
+            assert p.practice_examples == p.review and set(p.examples) <= set(p.review)
         else:
-            assert 1 <= len(p.objectives) <= 3 and not p.quiz and p.exit_ticket is not None
+            assert 1 <= len(p.objectives) <= 2 and not p.quiz and p.exit_ticket is not None
+
+
+def test_five_example_lessons_split_two_two_one(preps):
+    sizes: dict[str, list[int]] = {}
+    for row in preps:
+        sizes.setdefault(row.prep.lesson, []).append(len(row.prep.examples))
+    assert {lesson for lesson, s in sizes.items() if s[-1]} == {"1.1", "1.2", "3.4"}
+    for lesson in ("1.1", "1.2", "3.4"):
+        assert sizes[lesson] == [2, 2, 1]
+        last = _prep(preps, lesson, 3)
+        assert [c.example for c in last.classwork] == [5] and last.objectives[0].example == 5
 
 
 def test_stages_follow_gradual_release_and_sum_to_45(preps):
@@ -182,13 +195,13 @@ def test_derivation_is_deterministic(preps):
 # ---- التوزيع ----
 
 
-def test_allocate_keeps_order_caps_three_and_leaves_the_last_period_empty():
-    groups = allocate([(1, 1), (2, 4), (3, 4), (4, 1), (5, 9)], 3)
-    assert groups == ((1, 2, 3), (4, 5), ())
+def test_allocate_keeps_order_caps_two_and_fills_the_last_period_only_on_overflow():
+    assert allocate([(1, 1), (2, 4), (3, 4), (4, 1), (5, 9)], 3) == ((1, 2), (3, 4), (5,))
+    assert allocate([(1, 1), (2, 4), (3, 4), (4, 1)], 3) == ((1, 2), (3, 4), ())
     assert allocate([(1, 2), (2, 2), (3, 2), (4, 2)], 4) == ((1, 2), (3,), (4,), ())
 
 
-@pytest.mark.parametrize(("count", "n"), [(7, 3), (1, 3), (2, 1)])
+@pytest.mark.parametrize(("count", "n"), [(6, 3), (1, 3), (2, 1)])
 def test_allocate_refuses_impossible_splits(count, n):
     with pytest.raises(PrepError):
         allocate([(i, 1) for i in range(1, count + 1)], n)
@@ -336,20 +349,26 @@ def test_t10_fails_on_wrong_recall(middle, preps):
     _fails(t10_recall(later, "2.2", not after_break))
 
 
-def test_t11_fails_on_four_objectives_or_unbalanced_load(preps):
+def test_t11_fails_on_three_objectives_or_unbalanced_load(preps):
     lesson = [r.prep for r in preps if r.prep.lesson == "1.1"]
-    assert t11_load(lesson).status == PASS
+    assert t11_load(lesson).status == PASS  # ممتلئ (2 و2 و1): توزيعه وحيد فلا يُحاسب على موازنته
     crowded = replace(lesson[0], objectives=(*lesson[0].objectives, lesson[1].objectives[0]))
     _fails(t11_load([crowded, *lesson[1:]]))
-    heavy = replace(lesson[0], examples=tuple(replace(e, weight=1) for e in lesson[0].examples))
-    heavy2 = replace(lesson[1], examples=tuple(replace(e, weight=e.weight + 30) for e in lesson[1].examples))
-    _fails(t11_load([heavy, heavy2, lesson[2]]))
+    # مثال في الأخيرة وحصة قبلها لم تمتلئ
+    _fails(t11_load([replace(lesson[0], examples=lesson[0].examples[:1]), *lesson[1:]]))
+    # 2.5 (1 و1 و2): حمل الحصة الثالثة يتجاوز أثقل مثال وأفضل بديل يتيحه السقف (2 و1 و1)
+    free = [r.prep for r in preps if r.prep.lesson == "2.5"]
+    assert [len(p.examples) for p in free] == [1, 1, 2, 0] and t11_load(free).status == PASS
+    light = [replace(p, examples=tuple(replace(e, weight=1) for e in p.examples)) for p in free[:2]]
+    heavy = replace(free[2], examples=tuple(replace(e, weight=40) for e in free[2].examples))
+    _fails(t11_load([*light, heavy, free[3]]))
 
 
 def test_t12_fails_on_new_example_or_missing_quiz(last, middle):
     depths = last.quiz
     assert t12_last_period(last, depths).status == PASS
-    _fails(t12_last_period(replace(last, examples=middle.examples[:1]), depths))
+    assert t12_last_period(replace(last, examples=middle.examples[:1]), depths).status == PASS
+    _fails(t12_last_period(replace(last, examples=middle.examples[:2]), depths))
     _fails(t12_last_period(replace(last, quiz=()), depths))
     _fails(t12_last_period(replace(middle, quiz=depths), depths))
 

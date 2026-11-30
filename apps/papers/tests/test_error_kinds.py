@@ -1,6 +1,7 @@
 """وسم المشتتات بنوع الخطأ: كل صيغة موسومة (العاشر كله، والثاني عشر في generators.py) تعطي أنواعًا توازي مشتتاتها."""
 
 import random
+import re
 
 import pytest
 
@@ -25,6 +26,22 @@ TAGGED = [
 
 def test_every_tagged_lesson_has_variants():
     assert len(TAGGED) >= 150
+
+
+_MATH = re.compile(r"\$([^$]+)\$")
+_RELATION = r"(?:=|<|>|\\(?:sim|cong|approx|neq?|leq?|geq?|parallel|perp)(?![A-Za-z]))"
+_DANGLING = re.compile(rf"^\s*{_RELATION}|{_RELATION}\s*$")
+
+
+@pytest.mark.parametrize("fn", TAGGED)
+def test_no_relation_dangles_at_a_formula_edge(fn):
+    """علاقة عند طرف المعادلة طرفها الآخر خارجها (فراغ «...» أو كلمة)، وفقرة من اليمين تضعه في الجهة الخطأ:
+    الطرفان والفراغ `\\ldots` داخل `$...$` نفسه."""
+    for seed in SEEDS:
+        problem = fn(random.Random(seed))
+        for text in (problem.stem, problem.answer, *problem.wrong):
+            dangling = [m for m in _MATH.findall(text) if _DANGLING.search(m)]
+            assert not dangling, (seed, dangling)
 
 
 @pytest.mark.parametrize("fn", TAGGED)

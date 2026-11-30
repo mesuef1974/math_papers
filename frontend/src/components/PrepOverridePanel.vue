@@ -15,7 +15,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ save: [change: PeriodOverride]; reset: [] }>();
 
-const MAX_EXAMPLES = 3;
+const MAX_EXAMPLES = 2; // هدفان للحصة على الأكثر (`MAX_OBJECTIVES` في الخادم)
 const allocation = ref<number[][]>([]);
 const strategies = ref<Record<string, string>>({});
 const kept = ref<Set<number>>(new Set());
@@ -107,14 +107,17 @@ const titleOf = (stage: PrepEdit["stages"][number], slug: string) =>
     </p>
     <p v-if="error" class="alert alert-error" role="alert">{{ error }}</p>
 
-    <fieldset v-if="!lastPeriod" class="group">
+    <fieldset v-if="!lastPeriod || mine.length" class="group">
       <legend>أمثلة الحصة</legend>
       <p class="examples">
         <span v-for="example in mine" :key="example" class="chip"
           >{{ bookRef("مثال", example, edit.example_pages?.[example]) }}</span
         >
       </p>
-      <div class="actions">
+      <p v-if="lastPeriod" class="hint">
+        مثال هذه الحصة ثابت: الحصص قبلها ممتلئة، ومعه تدريبات الدرس كله.
+      </p>
+      <div v-else class="actions">
         <button
           v-if="k > 1"
           type="button"

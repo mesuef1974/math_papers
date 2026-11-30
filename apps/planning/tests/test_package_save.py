@@ -34,7 +34,8 @@ def test_saving_twice_changes_nothing_and_a_new_digest_replaces(teacher):
 
 @pytest.mark.django_db
 def test_print_payload_passes_the_schema_and_keeps_book_exercises_to_numbers(teacher):
-    payload = lesson_package_payload(teacher, GRADE10_SLUG, "1.1", 2, section="10-1")
+    # الحصة الأخيرة من درس ممتلئ: هدف المثال 5 مع تدريبات الدرس كله، وفيها المصادر الثلاثة
+    payload = lesson_package_payload(teacher, GRADE10_SLUG, "1.1", 3, section="10-1")
     parsed = PrintPayload.model_validate(payload)
     assert parsed.package and not parsed.papers
     assert parsed.package.grade.startswith("الصف 10")

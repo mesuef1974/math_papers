@@ -6,8 +6,8 @@ import type { PrepEdit } from "@/stores/preps";
 function edit(extra: Partial<PrepEdit> = {}): PrepEdit {
   return {
     state: "none",
-    allocation: [[1, 2, 3], [4, 5], []],
-    default_allocation: [[1, 2, 3], [4, 5], []],
+    allocation: [[1, 2], [3], []],
+    default_allocation: [[1, 2], [3], []],
     stages: [
       {
         name: "warmup",
@@ -63,24 +63,30 @@ describe("PrepOverridePanel", () => {
   it("ينقل آخر مثال إلى الحصة التالية ويرسل التوزيع كاملًا", async () => {
     const w = panel();
     expect(w.text()).not.toContain("إلى الحصة 0");
-    await byText(w, "انقل المثال 3 إلى الحصة 2").trigger("click");
-    expect(w.text()).toContain("الحصة 2: 3 و4 و5");
+    await byText(w, "انقل المثال 2 إلى الحصة 2").trigger("click");
+    expect(w.text()).toContain("الحصة 2: 2 و3");
     await byText(w, "احفظ التعديل").trigger("click");
     expect(w.emitted("save")![0][0]).toMatchObject({
-      allocation: [[1, 2], [3, 4, 5], []],
+      allocation: [[1], [2, 3], []],
     });
   });
 
-  it("لا ينقل إلى حصة بلغت ثلاثة أمثلة ولا إلى الحصة الأخيرة", () => {
-    const back = panel({ k: 2 });
+  it("لا ينقل إلى حصة بلغت مثالين ولا إلى الحصة الأخيرة", () => {
+    const full = edit({ allocation: [[1, 2], [3, 4], []] });
+    const back = panel({ k: 2, edit: full });
     expect(
-      byText(back, "انقل المثال 4 إلى الحصة 1").attributes("disabled"),
+      byText(back, "انقل المثال 3 إلى الحصة 1").attributes("disabled"),
     ).toBeDefined();
     expect(back.text()).not.toContain("إلى الحصة 3");
   });
 
-  it("الحصة الأخيرة بلا قسم أمثلة", () => {
+  it("الحصة الأخيرة بلا قسم أمثلة إلا حين تحمل مثالًا، وهو ثابت بلا نقل", () => {
     expect(panel({ k: 3 }).text()).not.toContain("أمثلة الحصة");
+    const five = edit({ allocation: [[1, 2], [3, 4], [5]] });
+    const last = panel({ k: 3, edit: five });
+    expect(last.text()).toContain("أمثلة الحصة");
+    expect(last.text()).toContain("مثال 5");
+    expect(last.text()).not.toContain("انقل");
   });
 
   it("يعرض المراحل ذات البدائل وحدها ويرسل الاستراتيجية المختارة", async () => {
