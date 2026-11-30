@@ -20,6 +20,7 @@ from apps.papers.domain.graphs import (
     TRIANGLE_SIDE_COMPACT,
     Graph,
     NumberLine,
+    Transversals,
     Triangle,
     TriangleFigure,
     Window,
@@ -222,13 +223,16 @@ def rendered_part(graph: dict) -> dict:
     return services.render_part(problem, slot, random.Random(1))
 
 
+EMPTY_CUTS = {key: [] for key in ("points", "segments", "labels", "ticks", "squares", "arcs")}
+
+
 @pytest.mark.django_db
 def test_triangle_passes_through_the_part_schema_whole(loaded_courses):
     data = right_triangle().as_dict()
     assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == data
     saved = Graph(Window(-5, 5, -5, 5)).as_dict()
     out = PartOut.model_validate(rendered_part(saved)).model_dump(mode="json")["graph"]
-    assert out["kind"] == "plane" and out["figure"] == {"triangles": []}
+    assert out["kind"] == "plane" and out["figure"] == {"triangles": [], "cuts": EMPTY_CUTS}
 
 
 def pixels(png: bytes) -> tuple[bytes, int]:
@@ -689,6 +693,259 @@ def test_single_triangle_is_drawn_as_before(name):
     assert [v for _, center, _ in pair_texts(shape) for v in center] == pytest.approx(centers, abs=1e-3)
     saved = preview_case(name).as_dict()
     del saved["figure"]["triangles"][0]["part_labels"]  # الرسم المحفوظ قبل المفتاح
+    del saved["figure"]["cuts"]
     for compact, expected in zip((False, True), hashes, strict=True):
         raw = pixels(render_graph(saved, compact)[0])[0]
         assert hashlib.sha256(raw).hexdigest()[:16] == expected
+
+
+# --- القطع داخل المثلث، والمتوازيات والقواطع ---
+
+
+def right_345() -> Triangle:
+    return Triangle(("C", 0, 0), ("A", 4, 0), ("B", 0, 3)).mark_right_angle("C")
+
+
+def scalene() -> Triangle:
+    return Triangle(("A", 2, 4), ("B", 0, 0), ("C", 7, 0))
+
+
+STRAIGHT = ((1, 3), (0, 0))
+SLANT = ((4, 3), (6, 0))
+
+
+def transversals(levels=(5, 3, 0), names=("ABC", "DEF")) -> Transversals:
+    first, second = ((1, levels[0]), (0, 0)), ((4, levels[0]), (6, 0))
+    return Transversals(levels, first, second, names)
+
+
+def cut_figure(name: str):
+    """شكل مثبت من كل نوع؛ القيم نفسها في utils/cutShapes.fixture.ts."""
+    if name == "altitude":
+        shape = right_345().add_altitude("C", "D").label_side("A", "D", "3.2").label_side("D", "B", "1.8")
+        return shape.label_side("C", "D", "h").label_side("C", "A", "4")
+    if name == "bisector":
+        shape = scalene().add_bisector("A", "D").label_side("A", "B", "6").label_side("A", "C", "9")
+        return shape.label_side("B", "D", "4").label_side("D", "C", "x")
+    if name == "two":
+        shape = transversals((3, 0), ("AB", "CD"))
+        return shape.label_part("A", "B", "4").label_part("C", "D", "6")
+    shape = transversals().label_part("A", "B", "4").label_part("B", "C", "6")
+    return shape.label_part("D", "E", "x").label_part("E", "F", "9")
+
+
+# (الأبعاد، ثم النصوص بمراكزها: أسماء نقاط القطع وتسمياتها ثم أسماء رؤوس المثلث وتسميات أضلاعه)
+CUT_LAYOUTS = {
+    "altitude": (
+        (186, 163),
+        [("D", 80.24, 52.68), ("3.2", 131.9, 79.8), ("1.8", 59.9, 25.8), ("h", 59.52, 108.64)]
+        + [("C", 11.16, 141.84), ("A", 175.38, 136.79), ("B", 14.41, 13.82), ("4", 92.0, 150.0)],
+    ),
+    "bisector": (
+        (223, 158),
+        [("D", 95.02, 139.86), ("4", 58.01, 144.86), ("x", 148.01, 144.86), ("A", 69.85, 13.28)]
+        + [("B", 10.79, 134.17), ("C", 212.32, 131.83), ("6", 32.36, 69.25), ("9", 147.86, 62.5)],
+    ),
+    "two": (
+        (188, 110),
+        [("A", 39.37, 14.62), ("B", 16.29, 83.85), ("C", 124.15, 13.16), ("D", 170.31, 82.39)]
+        + [("4", 21.97, 56.22), ("6", 154.08, 51.72)],
+    ),
+    "three": (
+        (188, 162),
+        [("A", 38.65, 14.09), ("B", 29.42, 60.25), ("C", 15.58, 129.48), ("D", 125.21, 13.3)]
+        + [("E", 143.67, 59.46), ("F", 171.36, 128.69), ("4", 14.13, 42.56), ("6", 17.79, 103.3)]
+        + [("x", 149.07, 39.28), ("9", 163.8, 100.31)],
+    ),
+}
+CUT_NAMES = list(CUT_LAYOUTS)
+
+
+def cut_layout(name: str, side: float = TRIANGLE_SIDE, char_width: float = LABEL_CHAR_WIDTH) -> dict:
+    figure = cut_figure(name).as_dict()["figure"]
+    return triangle_layout(figure["triangles"], side, char_width, figure["cuts"])
+
+
+def named_points(figure: dict) -> dict:
+    vertices = [v for shape in figure["triangles"] for v in shape["vertices"]]
+    return {p["name"]: (p["x"], p["y"]) for p in vertices + figure["cuts"]["points"]}
+
+
+def cross(o, a, b) -> float:
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+@pytest.mark.parametrize(("vertex", "ends"), [("A", "BC"), ("B", "AC")])
+@pytest.mark.parametrize("kind", ["add_altitude", "add_bisector"])
+def test_cut_point_is_on_the_opposite_side_and_obeys_its_law(kind, vertex, ends):
+    at = named_points(getattr(scalene(), kind)(vertex, "D").as_dict()["figure"])
+    p, q, point = at[ends[0]], at[ends[1]], at["D"]
+    assert cross(p, q, point) == pytest.approx(0, abs=1e-2)
+    assert math.dist(p, point) + math.dist(point, q) == pytest.approx(math.dist(p, q), abs=1e-3)
+    if kind == "add_altitude":
+        dot = (q[0] - p[0]) * (point[0] - at[vertex][0]) + (q[1] - p[1]) * (point[1] - at[vertex][1])
+        assert dot == pytest.approx(0, abs=1e-2)
+    else:  # نظرية المنصف
+        assert math.dist(p, point) / math.dist(point, q) == pytest.approx(
+            math.dist(at[vertex], p) / math.dist(at[vertex], q), rel=1e-3
+        )
+
+
+def test_altitude_splits_the_3_4_5_hypotenuse():
+    at = named_points(right_345().add_altitude("C", "D").as_dict()["figure"])
+    assert sorted(math.dist(at[end], at["D"]) for end in "AB") == pytest.approx([1.8, 3.2], abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: tri("ABC", (0, 0), (4, 0), (6, 2)).add_altitude("A", "D"),  # منفرج: القدم خارج الضلع
+        lambda: right_345().add_altitude("A", "D"),  # القدم على طرف الضلع
+        lambda: scalene().add_altitude("A", "B"),
+        lambda: scalene().add_bisector("A", "D").add_altitude("B", "D"),
+        lambda: scalene().add_altitude("A", "d"),
+        lambda: right_345().add_bisector("C", "D"),
+        lambda: scalene().mark_angle("A").add_bisector("A", "D"),
+        lambda: scalene().add_bisector("A", "D").mark_angle("A"),
+        lambda: tri("ABC", (0, 0), (4, 0), (0, 3)).add_bisector("A", "D").mark_right_angle("A"),
+        lambda: scalene().add_altitude("A", "D").add_bisector("A", "E"),
+        lambda: scalene().add_altitude("A", "D").add_altitude("B", "E").add_altitude("C", "F"),
+        lambda: scalene().label_side("B", "C", "7").add_altitude("A", "D").label_side("B", "D", "2"),
+        lambda: scalene().add_altitude("A", "D").label_side("D", "C", "5").label_side("C", "B", "7"),
+        # الشرطات كالتسمية: على الضلع كاملًا أو على جزأيه، لا الاثنين
+        lambda: scalene().mark_congruent("B", "C").add_altitude("A", "D").mark_congruent("B", "D"),
+        lambda: scalene().add_altitude("A", "D").mark_congruent("D", "C", 2).mark_congruent("C", "B"),
+        lambda: scalene().add_altitude("A", "D").label_side("B", "E", "1"),
+        lambda: scalene().add_altitude("A", "D").mark_parallel("B", "D"),
+        lambda: TriangleFigure.separate(
+            scalene().add_altitude("A", "D"), tri("EFG", (10, 0), (12, 0), (10, 2))
+        ),
+    ],
+)
+def test_cuts_reject_what_cannot_be_drawn(build):
+    with pytest.raises(ValueError):
+        build()
+
+
+@pytest.mark.parametrize("name", ["two", "three"])
+def test_transversal_points_are_collinear_parallel_and_proportional(name):
+    figure = cut_figure(name).as_dict()["figure"]
+    assert figure["triangles"] == []
+    at = named_points(figure)
+    first, second = ("AB", "CD") if name == "two" else ("ABC", "DEF")
+    for chars in (first, second):
+        for letter in chars[1:-1]:
+            assert cross(at[chars[0]], at[chars[-1]], at[letter]) == pytest.approx(0, abs=1e-2)
+    parallels = [s for s in figure["cuts"]["segments"] if s["arrows"]]
+    assert len(parallels) == len(first) and len({s["arrows"] for s in parallels}) == 1
+    for a, b, segment in zip(first, second, parallels, strict=True):
+        (x0, y0), (x1, y1) = segment["ends"]
+        assert at[a][1] == at[b][1] == y0 == y1
+        assert x0 < min(at[a][0], at[b][0]) and max(at[a][0], at[b][0]) < x1
+    # طاليس من الإحداثيات نفسها. بمتوازيين لكل قاطع جزء واحد، فلا نسبة تُقارن
+    if name == "three":
+        ratios = [math.dist(at[c[0]], at[c[1]]) / math.dist(at[c[1]], at[c[2]]) for c in (first, second)]
+        assert ratios[0] == pytest.approx(ratios[1], rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ((3, 0), STRAIGHT, ((5, 3), (4, 0)), ("AB", "CD")),  # قاطعان متوازيان
+        ((3, 0), STRAIGHT, ((4, 1), (6, 1)), ("AB", "CD")),  # قاطع يوازي المتوازيات
+        ((3, 0), STRAIGHT, ((-1, 3), (3, 0)), ("AB", "CD")),  # يتقاطعان داخل الشريط
+        ((3, 0), STRAIGHT, ((1, 3), (6, 0)), ("AB", "CD")),  # يتقاطعان على متوازٍ
+        ((3, 0), STRAIGHT, SLANT, ("AB", "BD")),
+        ((3, 0), STRAIGHT, SLANT, ("ABE", "CD")),
+        ((0, 3), STRAIGHT, SLANT, ("AB", "CD")),
+        ((3,), STRAIGHT, SLANT, ("A", "C")),
+    ],
+)
+def test_transversals_reject_a_wrong_geometry(args):
+    with pytest.raises(ValueError):
+        Transversals(*args)
+
+
+@pytest.mark.parametrize("args", [("A", "C"), ("A", "D"), ("A", "A"), ("A", "Z")])
+def test_transversal_label_needs_two_consecutive_points(args):
+    with pytest.raises(ValueError):
+        transversals().label_part(*args, "1")
+
+
+def test_congruent_parts_get_their_ticks():
+    shape = scalene().add_bisector("A", "D").mark_congruent("B", "D", 2).mark_congruent("A", "D")
+    figure = shape.as_dict()["figure"]
+    assert figure["triangles"][0]["ticks"] == []
+    layout = triangle_layout(figure["triangles"], TRIANGLE_SIDE, LABEL_CHAR_WIDTH, figure["cuts"])
+    assert len(layout["cuts"]["ticks"]) == 3
+
+
+@pytest.mark.parametrize("name", CUT_NAMES)
+def test_cut_layout_is_the_pinned_one(name):
+    layout = cut_layout(name, char_width=9)
+    size, expected = CUT_LAYOUTS[name]
+    texts = layout["cuts"]["names"] + layout["cuts"]["labels"]
+    for shape in layout["shapes"]:
+        texts += pair_texts(shape)
+    assert (layout["width"], layout["height"]) == size
+    assert [text for text, _, _ in texts] == [text for text, _, _ in expected]
+    centers = [v for _, center, _ in texts for v in center]
+    assert centers == pytest.approx([v for _, *center in expected for v in center], abs=0.01)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("name", CUT_NAMES)
+def test_cut_texts_are_clear_of_each_other_and_of_every_line(name, compact):
+    side = TRIANGLE_SIDE_COMPACT if compact else TRIANGLE_SIDE
+    layout = cut_layout(name, side)
+    cuts = layout["cuts"]
+    sides = [s for shape in layout["shapes"] for s in itertools.combinations(shape["corners"], 2)]
+    drawn = sides + [tuple(line) for line in cuts["lines"]]
+    assert max(math.dist(*segment) for segment in drawn) == pytest.approx(side, abs=1e-2)
+
+    paths = [p for _, p in cuts["squares"] + cuts["arcs"]] + cuts["ticks"] + cuts["parallels"]
+    paths += [p for shape in layout["shapes"] for p in shape["squares"]]
+    segments = drawn + [segment for path in paths for segment in itertools.pairwise(path)]
+    boxes = [box for _, _, box in cuts["names"] + cuts["labels"]]
+    boxes += [box for shape in layout["shapes"] for _, _, box in pair_texts(shape)]
+    assert not any(boxes_overlap(a, b) for a, b in itertools.combinations(boxes, 2))
+    assert not any(segment_hits_box(*segment, box) for segment in segments for box in boxes)
+    width, height = layout["width"], layout["height"]
+    assert all(0 <= x0 and 0 <= y0 and x1 <= width and y1 <= height for x0, y0, x1, y1 in boxes)
+    assert all(0 <= x <= width and 0 <= y <= height for segment in segments for x, y in segment)
+
+
+def test_altitude_square_sits_at_the_foot_and_bisector_arcs_at_its_vertex():
+    altitude = cut_layout("altitude")["cuts"]
+    ((vertex, square),) = altitude["squares"]
+    foot = altitude["lines"][0][1]
+    assert vertex == "D" and all(math.dist(point, foot) < 15 for point in square)
+
+    bisector = cut_layout("bisector")
+    arcs = bisector["cuts"]["arcs"]
+    assert [vertex for vertex, _ in arcs] == ["A", "A"]
+    apex = bisector["shapes"][0]["corners"][0]
+    assert {round(math.dist(point, apex), 3) for _, path in arcs for point in path} == {14.0}
+    assert len(cut_layout("two")["cuts"]["parallels"]) == 2
+    assert len(cut_layout("three")["cuts"]["parallels"]) == 3
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_draws_the_altitude(compact):
+    with_cut = right_345().add_altitude("C", "D").as_dict()
+    png = render_graph(with_cut, compact)[0]
+    assert png != render_graph(right_345().as_dict(), compact)[0]
+    side = TRIANGLE_SIDE_COMPACT if compact else TRIANGLE_SIDE
+    figure = with_cut["figure"]
+    layout = triangle_layout(figure["triangles"], side, LABEL_CHAR_WIDTH, figure["cuts"])
+    raw, stride = pixels(png)
+    (x0, y0), (x1, y1) = layout["cuts"]["lines"][0]
+    assert raw[round((y0 + y1) / 2 * K) * stride + 1 + round((x0 + x1) / 2 * K)] == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", CUT_NAMES)
+def test_cut_figures_pass_through_the_part_schema_whole(loaded_courses, name):
+    data = cut_figure(name).as_dict()
+    assert data["kind"] == "triangle" and json.loads(json.dumps(data)) == data
+    assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == data

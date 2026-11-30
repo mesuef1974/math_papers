@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Triangle } from "@/stores/papers";
 import { boxesOverlap, segmentHitsBox, TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "./triangleLayout";
 import { type Mode, PAIR_LAYOUTS, PAIRS } from "./trianglePairs.fixture";
+import { CUT_FIGURES, CUT_LAYOUTS, type CutName } from "./cutShapes.fixture";
 
 type Vertex = [string, number, number];
 
@@ -97,4 +98,46 @@ describe("triangleLayout", () => {
       expect(inside([label.x, label.y], out.corners)).toBe(expected);
     }
   });
+});
+
+describe("triangleLayout: القطع والقواطع", () => {
+  for (const [name, expected] of Object.entries(CUT_LAYOUTS)) {
+    const { triangles, cuts } = CUT_FIGURES[name as CutName];
+
+    it(`${name}: الناتج مطابق لـ triangle_layout في بايثون`, () => {
+      const layout = triangleLayout(triangles, TRIANGLE_SIDE, 9, cuts);
+      const texts = [
+        ...layout.cuts.names.map((n) => ({ ...n, text: n.name })),
+        ...layout.cuts.labels,
+        ...layout.shapes.flatMap((s) => [...s.names.map((n) => ({ ...n, text: n.name })), ...s.labels]),
+      ];
+      expect([layout.width, layout.height]).toEqual(expected.size);
+      expect(texts.map((t) => t.text)).toEqual(expected.texts.map(([text]) => text));
+      texts.forEach((t, i) => {
+        expect(t.x).toBeCloseTo(expected.texts[i][1], 1);
+        expect(t.y).toBeCloseTo(expected.texts[i][2], 1);
+      });
+    });
+
+    for (const side of [TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT]) {
+      it(`${name} بضلع ${side}: أطول قطعة ${side} ولا يتقاطع صندوقان ولا يقطع صندوق خطًّا`, () => {
+        const layout = triangleLayout(triangles, side, 9, cuts);
+        const lines: [Point, Point][] = [
+          ...layout.shapes.flatMap(({ corners: [a, b, c] }): [Point, Point][] => [[a, b], [b, c], [c, a]]),
+          ...layout.cuts.lines.map((l): [Point, Point] => [[l.x1, l.y1], [l.x2, l.y2]]),
+        ];
+        expect(Math.max(...lines.map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1])))).toBeCloseTo(side, 2);
+        const boxes = [
+          ...layout.cuts.names,
+          ...layout.cuts.labels,
+          ...layout.shapes.flatMap((s) => [...s.names, ...s.labels, ...s.angleLabels]),
+        ].map((t) => t.box);
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(boxesOverlap(a, b)).toBe(false)));
+        for (const box of boxes) {
+          for (const [p, q] of lines) expect(segmentHitsBox(p, q, box)).toBe(false);
+          expect(box[0] >= 0 && box[1] >= 0 && box[2] <= layout.width && box[3] <= layout.height).toBe(true);
+        }
+      });
+    }
+  }
 });

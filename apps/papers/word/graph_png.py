@@ -360,7 +360,76 @@ def _slide(
         reach += 0.5
 
 
-def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width: float) -> dict:
+def _arm(origin: Point, end: Point) -> tuple[float, Point]:
+    """طول الذراع من الرأس واتجاهه."""
+    dx, dy = end[0] - origin[0], end[1] - origin[1]
+    return math.hypot(dx, dy), _unit(dx, dy)
+
+
+def _square(vertex: Point, a: Point, b: Point, p: float, q: float) -> list[Point]:
+    """مربع القائمة بين ذراعين اتجاهاهما a وb وطولاهما p وq."""
+    (vx, vy), (ax, ay), (bx, by) = vertex, a, b
+    size = min(10.0, p / 4, q / 4)
+    return [
+        (vx + ax * size, vy + ay * size),
+        (vx + (ax + bx) * size, vy + (ay + by) * size),
+        (vx + bx * size, vy + by * size),
+    ]
+
+
+def _arcs(vertex: Point, a: Point, b: Point, p: float, q: float, count: int) -> tuple[float, list]:
+    """(نصف قطر أول قوس، الأقواس) داخل الزاوية بين الذراعين."""
+    (vx, vy), (ax, ay), (bx, by) = vertex, a, b
+    start = math.atan2(ay, ax)
+    sweep = math.atan2(ax * by - ay * bx, ax * bx + ay * by)  # الزاوية الداخلة بإشارتها
+    radius = min(14.0, p / 4, q / 4)
+    paths = []
+    for i in range(count):
+        r = radius + i * 3.5
+        angles = [start + sweep * step / 16 for step in range(17)]
+        paths.append([(vx + r * math.cos(t), vy + r * math.sin(t)) for t in angles])
+    return radius, paths
+
+
+def _ticks(base: Point, along: Point, across: Point, count: int) -> list[tuple[Point, Point]]:
+    """شرطات التطابق حول base، عمودية على الاتجاه along."""
+    (mx, my), (ux, uy), (nx, ny) = base, along, across
+    ticks = []
+    for i in range(count):
+        shift = (i - (count - 1) / 2) * 4
+        px, py = mx + ux * shift, my + uy * shift
+        ticks.append(((px - nx * 5, py - ny * 5), (px + nx * 5, py + ny * 5)))
+    return ticks
+
+
+def _arrows(base: Point, along: Point, across: Point, count: int) -> list[list[Point]]:
+    """أسهم التوازي حول base باتجاه along."""
+    (mx, my), (ux, uy), (nx, ny) = base, along, across
+    arrows = []
+    for i in range(count):
+        shift = (i - (count - 1) / 2) * 7
+        px, py = mx + ux * shift, my + uy * shift
+        first, second = ((px - ux * 3 + nx * w, py - uy * 3 + ny * w) for w in (4.5, -4.5))
+        arrows.append([first, (px + ux * 3, py + uy * 3), second])
+    return arrows
+
+
+def _between(start: Point, end: Point) -> tuple[Point, Point]:
+    """منتصف القطعة واتجاهها."""
+    middle = (start[0] + end[0]) / 2, (start[1] + end[1]) / 2
+    return middle, _unit(end[0] - start[0], end[1] - start[1])
+
+
+def _outward(point: Point, along: Point, center: Point) -> Point:
+    """عمود الاتجاه along عند point مبتعدًا عن center."""
+    nx, ny = -along[1], along[0]
+    sign = 1 if nx * (point[0] - center[0]) + ny * (point[1] - center[1]) > 0 else -1
+    return nx * sign, ny * sign
+
+
+def triangle_layout(
+    triangles: list[dict[str, Any]], longest: float, char_width: float, cuts: dict[str, Any] | None = None
+) -> dict:
     """موضع كل عنصر بإحداثيات الصورة (بكسل CSS) وأبعادها، كما في utils/triangleLayout.ts.
 
     مقياس واحد للمحورين يجعل أطول ضلع longest بكسلًا، فلا أثر لوحدة الإحداثيات. اسم الرأس خارج المثلث على
@@ -370,25 +439,36 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
     صناديق النصوص لا تتقاطع ولا يقطعها خط مرسوم، والصورة تحيط بكل العناصر.
     في المثلثين: اسم الرأس المشترك مرة واحدة (وفي المتقاطعين بين الضلعين خارج المثلثين)، وضلع المثلث الثاني
     الواقع فوق ضلع الأول لا يُرسم ثانية، وتسمية جزء من ضلع عند منتصف الجزء.
+    cuts قطع بين نقاط مسماة (figure.cuts): قطع المثلث الداخلية، أو المتوازيات والقواطع بلا مثلثات. اسم النقطة
+    على ضلع المثلث خارجه على عمود الضلع، وعند تقاطع قاطع مع متوازٍ في الزاوية الخارجة عن القاطعين. تسمية الجزء
+    عند منتصفه: خارج المثلث أو خارج القاطعين، وللقطعة الداخلية على أقرب جانبيها.
     """
-    left = min(v["x"] for shape in triangles for v in shape["vertices"])
-    top = max(v["y"] for shape in triangles for v in shape["vertices"])
+    cuts = cuts or {}
+    cut_points, cut_lines = cuts.get("points", []), cuts.get("segments", [])
+    corners_xy = [(v["x"], v["y"]) for shape in triangles for v in shape["vertices"]]
+    extent = corners_xy + [tuple(end) for segment in cut_lines for end in segment["ends"]]
+    left = min(x for x, _ in extent)
+    top = max(y for _, y in extent)
     scale = longest / max(
-        math.dist((a["x"], a["y"]), (b["x"], b["y"]))
-        for shape in triangles
-        for a in shape["vertices"]
-        for b in shape["vertices"]
+        [
+            math.dist((a["x"], a["y"]), (b["x"], b["y"]))
+            for shape in triangles
+            for a in shape["vertices"]
+            for b in shape["vertices"]
+        ]
+        + [math.dist(*segment["ends"]) for segment in cut_lines]
     )
+
+    def pixel(x: float, y: float) -> Point:
+        return round((x - left) * scale, 3), round((top - y) * scale, 3)
+
     segments: list[tuple[Point, Point]] = []  # كل خط مرسوم
     drawn: list[dict[str, Any]] = []
     points: dict[str, Point] = {}  # مواضع رؤوس المثلثين معًا
     earlier: list[tuple[Point, Point]] = []  # أضلاع ما رُسم قبل المثلث
 
     for shape in triangles:
-        place = {
-            v["name"]: (round((v["x"] - left) * scale, 3), round((top - v["y"]) * scale, 3))
-            for v in shape["vertices"]
-        }
+        place = {v["name"]: pixel(v["x"], v["y"]) for v in shape["vertices"]}
         corners = list(place.values())
         points |= place
         cx, cy = (sum(axis) / 3 for axis in zip(*corners, strict=True))
@@ -413,26 +493,14 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
 
         squares = []
         for name in shape.get("right_angles", []):
-            (vx, vy), (p, q), (ax, ay), (bx, by), _ = corner(name)
-            size = min(10.0, p / 4, q / 4)
-            squares.append(
-                [
-                    (vx + ax * size, vy + ay * size),
-                    (vx + (ax + bx) * size, vy + (ay + by) * size),
-                    (vx + bx * size, vy + by * size),
-                ]
-            )
+            vertex, (p, q), a, b, _ = corner(name)
+            squares.append(_square(vertex, a, b, p, q))
 
         arcs, wanted = [], []
         for item in shape.get("arcs", []):
             (vx, vy), (p, q), (ax, ay), (bx, by), bisector = corner(item["vertex"])
-            start = math.atan2(ay, ax)
-            sweep = math.atan2(ax * by - ay * bx, ax * bx + ay * by)  # الزاوية الداخلة بإشارتها
-            radius = min(14.0, p / 4, q / 4)
-            for i in range(item["count"]):
-                r = radius + i * 3.5
-                angles = [start + sweep * step / 16 for step in range(17)]
-                arcs.append((item["vertex"], [(vx + r * math.cos(t), vy + r * math.sin(t)) for t in angles]))
+            radius, paths = _arcs((vx, vy), (ax, ay), (bx, by), p, q, item["count"])
+            arcs += [(item["vertex"], path) for path in paths]
             if item.get("text"):
                 to_opposite = p * q * math.hypot(ax + bx, ay + by) / (p + q)
                 outer = radius + (item["count"] - 1) * 3.5
@@ -448,22 +516,15 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
 
         ticks = []
         for item in shape.get("ticks", []):
-            (mx, my), (ux, uy), (nx, ny) = side_frame(item["side"])
+            (mx, my), along, across = side_frame(item["side"])
             sx, sy = shifts.get(frozenset(item["side"]), (0, 0))
-            for i in range(item["count"]):
-                shift = (i - (item["count"] - 1) / 2) * 4
-                px, py = mx - sx + ux * shift, my - sy + uy * shift
-                ticks.append(((px - nx * 5, py - ny * 5), (px + nx * 5, py + ny * 5)))
+            ticks += _ticks((mx - sx, my - sy), along, across, item["count"])
 
         parallels = []
         for item in shape.get("parallels", []):
-            (mx, my), (ux, uy), (nx, ny) = side_frame(item["side"])
+            (mx, my), along, across = side_frame(item["side"])
             sx, sy = shifts.get(frozenset(item["side"]), (0, 0))
-            for i in range(item["count"]):
-                shift = (i - (item["count"] - 1) / 2) * 7
-                px, py = mx + sx + ux * shift, my + sy + uy * shift
-                first, second = ((px - ux * 3 + nx * w, py - uy * 3 + ny * w) for w in (4.5, -4.5))
-                parallels.append([first, (px + ux * 3, py + uy * 3), second])
+            parallels += _arrows((mx + sx, my + sy), along, across, item["count"])
 
         sides = list(zip(corners, corners[1:] + corners[:1], strict=True))
         uncovered = [side for side in sides if not any(_covers(prev, side) for prev in earlier)]
@@ -492,6 +553,40 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
             }
         )
 
+    # القطع: نقاطها المسماة وخطوطها وعلاماتها
+    spots = points | {p["name"]: pixel(p["x"], p["y"]) for p in cut_points}
+    added = [pixel(p["x"], p["y"]) for p in cut_points]
+    center = tuple(sum(axis) / len(added) for axis in zip(*added, strict=True)) if added else (0.0, 0.0)
+    lines = [[pixel(*end) for end in segment["ends"]] for segment in cut_lines]
+
+    def angle(item: dict[str, Any]) -> tuple:
+        vertex = spots[item["vertex"]]
+        (p, a), (q, b) = (_arm(vertex, spots[name]) for name in item["arms"])
+        return vertex, a, b, p, q
+
+    cut = {
+        "lines": lines,
+        "squares": [(item["vertex"], _square(*angle(item))) for item in cuts.get("squares", [])],
+        "arcs": [
+            (item["vertex"], path)
+            for item in cuts.get("arcs", [])
+            for path in _arcs(*angle(item), item["count"])[1]
+        ],
+        "ticks": [],
+        "parallels": [],
+        "names": [],
+        "labels": [],
+    }
+    for item in cuts.get("ticks", []):
+        middle, (ux, uy) = _between(*(spots[name] for name in item["side"]))
+        cut["ticks"] += _ticks(middle, (ux, uy), (-uy, ux), item["count"])
+    for line, segment in zip(lines, cut_lines, strict=True):
+        if segment.get("arrows"):
+            middle, (ux, uy) = _between(*line)
+            cut["parallels"] += _arrows(middle, (ux, uy), (-uy, ux), segment["arrows"])
+    for path in [*lines, *cut["parallels"], *cut["ticks"], *(p for _, p in cut["squares"] + cut["arcs"])]:
+        segments.extend(zip(path, path[1:], strict=False))
+
     boxes: list[Box] = []
 
     def free(box: Box) -> bool:
@@ -500,7 +595,59 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
             segment_hits_box(a, b, grown) for a, b in segments
         )
 
+    def outside(start: Point, end: Point) -> Point | None:
+        """عمود الخارج إن كانت القطعة على ضلع مثلث."""
+        for out in drawn:
+            ring = out["corners"]
+            for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
+                if _covers((a, b), (start, end)):
+                    return _away(a, b, ring)
+        return None
+
+    # أسماء نقاط القطع أولًا فتلاصق نقاطها
+    for item in cut_points:
+        name = item["name"]
+        point = spots[name]
+        way = outside(point, point)
+        if way:
+            ways = [way]
+        else:  # تقاطع متوازٍ (ذي الأسهم) مع قاطع
+            through = sorted(
+                (
+                    (not segment.get("arrows"), _between(*line)[1])
+                    for line, segment in zip(lines, cut_lines, strict=True)
+                    if _covers((line[0], line[1]), (point, point))
+                ),
+                key=lambda found: found[0],
+            )
+            (_, (px, py)), (_, (tx, ty)) = through
+            nx, ny = _outward(point, (tx, ty), center)
+            if px * nx + py * ny < 0:
+                px, py = -px, -py
+            ways = [_unit(px + tx, py + ty), _unit(px - tx, py - ty)]
+        found = [_slide(point, w, 12, name, char_width, free) for w in ways]
+        place_at, box, _ = min(found, key=lambda slid: slid[2])
+        boxes.append(box)
+        cut["names"].append((name, place_at, box))
+
     # تسميات الأضلاع ثم أسماء الرؤوس ثم تسميات الزوايا: كلٌّ يتجنب ما سبقه
+    for item in cuts.get("labels", []):
+        start, end = (spots[name] for name in item["side"])
+        middle, (ux, uy) = _between(start, end)
+        way = outside(start, end)
+        if way:
+            ways = [way]
+        elif triangles:  # قطعة داخلية: أقرب الجانبين
+            ways = [(-uy, ux), (uy, -ux)]
+        else:
+            ways = [_outward(middle, (ux, uy), center)]
+        found = []
+        for nx, ny in ways:
+            reach = 8 + abs(nx) * len(item["text"]) * char_width / 2 + abs(ny) * BOX_HEIGHT / 2
+            found.append(_slide(middle, (nx, ny), reach, item["text"], char_width, free))
+        place_at, box, _ = min(found, key=lambda slid: slid[2])
+        boxes.append(box)
+        cut["labels"].append((item["text"], place_at, box))
     for out in drawn:
         for item in out["shape"].get("labels", []) + out["shape"].get("part_labels", []):
             middle, _, (nx, ny) = out["side_frame"](item["side"], points | out["place"])
@@ -566,6 +713,15 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
     return {
         "width": math.ceil(max(xs) + ox + EDGE),
         "height": math.ceil(max(ys) + oy + EDGE),
+        "cuts": {
+            "lines": [path(line) for line in cut["lines"]],
+            "squares": [(vertex, path(points)) for vertex, points in cut["squares"]],
+            "arcs": [(vertex, path(points)) for vertex, points in cut["arcs"]],
+            "ticks": [path(tick) for tick in cut["ticks"]],
+            "parallels": [path(arrow) for arrow in cut["parallels"]],
+            "names": [(text, at(c), moved(box)) for text, c, box in cut["names"]],
+            "labels": [(text, at(c), moved(box)) for text, c, box in cut["labels"]],
+        },
         "shapes": [
             {
                 "corners": path(out["corners"]),
@@ -589,7 +745,8 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
 def render_triangle(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, float, float]:
     """المثلث بلا شبكة ولا محاور، بحجم ثابت لا تحدده النافذة."""
     side = TRIANGLE_SIDE_COMPACT if compact else TRIANGLE_SIDE
-    layout = triangle_layout(graph["figure"]["triangles"], side, LABEL_CHAR_WIDTH)
+    figure = graph["figure"]
+    layout = triangle_layout(figure["triangles"], side, LABEL_CHAR_WIDTH, figure.get("cuts"))
     width, height = layout["width"], layout["height"]
     canvas = Canvas(width * K, height * K)
 
@@ -606,6 +763,14 @@ def render_triangle(graph: dict[str, Any], compact: bool = False) -> tuple[bytes
             canvas.line(scaled(start), scaled(end), 1.3 * K)
         texts += [(text, center) for text, center, _ in shape["names"] + shape["labels"]]
         texts += [(text, center) for _, text, center, _ in shape["angle_labels"]]
+    cuts = layout["cuts"]
+    for line in cuts["lines"]:
+        canvas.polyline([scaled(point) for point in line], 1.8 * K)
+    for path in [points for _, points in cuts["squares"] + cuts["arcs"]] + cuts["parallels"]:
+        canvas.polyline([scaled(point) for point in path], 1.3 * K)
+    for start, end in cuts["ticks"]:
+        canvas.line(scaled(start), scaled(end), 1.3 * K)
+    texts += [(text, center) for text, center, _ in cuts["names"] + cuts["labels"]]
     # بلا هالة بيضاء: الهندسة تضمن ألا يقطع نص خطًّا، فلا يُمحى شيء
     for text, point in texts:
         px, py = scaled(point)

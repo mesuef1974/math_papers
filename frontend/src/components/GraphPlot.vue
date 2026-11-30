@@ -81,8 +81,10 @@ const isTriangle = computed(() => props.graph.kind === "triangle");
 const figure = computed(() => {
   const FONT = 15;
   const side = props.compact ? TRIANGLE_SIDE_COMPACT : TRIANGLE_SIDE;
-  return triangleLayout(props.graph.figure?.triangles ?? [], side, FONT * 0.6);
+  return triangleLayout(props.graph.figure?.triangles ?? [], side, FONT * 0.6, props.graph.figure?.cuts);
 });
+// المتوازيات والقواطع قطع بلا مثلثات
+const shapeTitle = computed(() => (props.graph.figure?.triangles.length ? "رسم مثلث" : "رسم متوازيات وقواطع"));
 
 // رسم بلا اسم دالة (مستقيم وقطع معًا): لا تسمية تحته
 const title = computed(() => (props.graph.label ? `تمثيل بياني للدالة ${props.graph.label}` : "تمثيل بياني"));
@@ -119,7 +121,7 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       :width="figure.width"
       :height="figure.height"
       role="img"
-      aria-label="رسم مثلث"
+      :aria-label="shapeTitle"
     >
       <!-- الأضلاع والعلامات كلها أولًا ثم النصوص فوقها، بالترتيب نفسه في graph_png.py -->
       <g v-for="(shape, i) in figure.shapes" :key="i">
@@ -137,6 +139,26 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
         />
         <path v-for="(arc, j) in shape.arcs" :key="`a${j}`" :d="arc.d" class="mark arc" :data-vertex="arc.vertex" />
         <path v-for="(arrow, j) in shape.parallels" :key="`p${j}`" :d="arrow.d" class="mark parallel" :data-side="arrow.side" />
+      </g>
+      <g class="cuts">
+        <line v-for="(l, j) in figure.cuts.lines" :key="`l${j}`" class="shape cut" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2" />
+        <path v-for="(square, j) in figure.cuts.squares" :key="`q${j}`" :d="square.d" class="mark right-angle" :data-vertex="square.vertex" />
+        <line
+          v-for="(tick, j) in figure.cuts.ticks"
+          :key="`k${j}`"
+          class="mark tick"
+          :data-side="tick.side"
+          :x1="tick.x1"
+          :y1="tick.y1"
+          :x2="tick.x2"
+          :y2="tick.y2"
+        />
+        <path v-for="(arc, j) in figure.cuts.arcs" :key="`a${j}`" :d="arc.d" class="mark arc" :data-vertex="arc.vertex" />
+        <path v-for="(arrow, j) in figure.cuts.parallels" :key="`p${j}`" :d="arrow.d" class="mark parallel" />
+      </g>
+      <g class="cut-texts">
+        <text v-for="v in figure.cuts.names" :key="v.name" class="vertex-name" :x="v.x" :y="v.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ v.name }}</text>
+        <text v-for="(part, j) in figure.cuts.labels" :key="`c${j}`" class="side-label" :x="part.x" :y="part.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ part.text }}</text>
       </g>
       <g v-for="(shape, i) in figure.shapes" :key="`text${i}`">
         <text v-for="v in shape.names" :key="v.name" class="vertex-name" :x="v.x" :y="v.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ v.name }}</text>

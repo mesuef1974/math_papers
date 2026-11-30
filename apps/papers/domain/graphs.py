@@ -199,6 +199,62 @@ class Triangle:
         self.ticks: dict[frozenset[str], tuple[str, str, int]] = {}
         self.arcs: dict[str, tuple[int, str]] = {}
         self.parallels: dict[frozenset[str], tuple[str, str, int]] = {}
+        # القطع من الرؤوس: اسم النقطة -> (الرأس، النقطة، عدد أقواس المنصف أو 0 للعمود)
+        self.cuts: dict[str, tuple[str, Point, int]] = {}
+        self.part_labels: dict[frozenset[str], tuple[str, str, str]] = {}
+        self.part_ticks: dict[frozenset[str], tuple[str, str, int]] = {}
+
+    def _opposite(self, vertex: str) -> list[str]:
+        """طرفا الضلع المقابل للرأس."""
+        return [name for name in self.points if name != vertex]
+
+    def _check_cut(self, vertex: str, name: str) -> None:
+        self._vertex(vertex)
+        if len(name) != 1 or name not in string.ascii_uppercase:
+            raise ValueError("اسم النقطة حرف لاتيني كبير واحد")
+        if name in self.points or name in self.cuts:
+            raise ValueError(f"الاسم {name} مستعمل")
+        if any(vertex == used for used, _, _ in self.cuts.values()):
+            raise ValueError(f"من الرأس {vertex} قطعة قبلها")
+        if len(self.cuts) == 2:
+            raise ValueError("قطعتان في المثلث على الأكثر")
+
+    def add_altitude(self, vertex: str, name: str) -> Triangle:
+        """العمود من الرأس على الضلع المقابل، بمربع قائمة عند قدمه name."""
+        self._check_cut(vertex, name)
+        start, end = (self.points[other] for other in self._opposite(vertex))
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        px, py = self.points[vertex]
+        t = ((px - start[0]) * dx + (py - start[1]) * dy) / (dx * dx + dy * dy)
+        if not TOLERANCE < t < 1 - TOLERANCE:
+            raise ValueError(f"قدم العمود من {vertex} ليست داخل الضلع المقابل")
+        self.cuts[name] = (vertex, (round(start[0] + dx * t, 4), round(start[1] + dy * t, 4)), 0)
+        return self
+
+    def add_bisector(self, vertex: str, name: str, count: int = 1) -> Triangle:
+        """منصف زاوية الرأس إلى الضلع المقابل، بأقواس متطابقة على نصفيها."""
+        self._check_cut(vertex, name)
+        if vertex in self.right_angles or vertex in self.arcs:
+            raise ValueError(f"على الرأس {vertex} علامة زاوية، وعلامة المنصف قوساه")
+        if count not in (1, 2, 3):
+            raise ValueError("أقواس الزاوية قوس أو اثنان أو ثلاثة")
+        start, end = (self.points[other] for other in self._opposite(vertex))
+        first, second = (math.dist(self.points[vertex], point) for point in (start, end))
+        t = first / (first + second)  # نظرية المنصف
+        point = tuple(round(a + (b - a) * t, 4) for a, b in zip(start, end, strict=True))
+        self.cuts[name] = (vertex, point, count)
+        return self
+
+    def _is_part(self, start: str, end: str) -> bool:
+        """True لجزء يمس نقطة قطع (جزء الضلع المقسوم أو القطعة نفسها)، وFalse لضلع كامل."""
+        for name, other in ((start, end), (end, start)):
+            if name in self.cuts:
+                vertex = self.cuts[name][0]
+                if other == vertex or other in self._opposite(vertex):
+                    return True
+                raise ValueError(f"لا جزء باسم {start}{end}")
+        self._side(start, end)
+        return False
 
     def _side(self, start: str, end: str) -> frozenset[str]:
         if start == end or start not in self.points or end not in self.points:
@@ -215,14 +271,27 @@ class Triangle:
             raise ValueError(f"لا رأس باسم {name}")
 
     def label_side(self, start: str, end: str, text: str) -> Triangle:
-        side = self._side(start, end)
+        """تسمية ضلع، أو جزء منه أو قطعة داخلية بعد إضافة القطع."""
+        part = self._is_part(start, end)
         self._check_text(text)
-        self.labels[side] = (start, end, text)
+        self._check_whole_or_halves(start, end, self.labels, self.part_labels, "تسمية")
+        (self.part_labels if part else self.labels)[frozenset((start, end))] = (start, end, text)
         return self
+
+    def _check_whole_or_halves(self, start: str, end: str, wholes: dict, parts: dict, what: str) -> None:
+        """الضلع المقسوم يحمل العلامة كاملًا أو على جزأيه، لا الاثنين: منتصف الضلع قد يقع على منتصف جزء."""
+        side = frozenset((start, end))
+        for name, (vertex, _, _) in self.cuts.items():
+            whole = frozenset(self._opposite(vertex))
+            halves = [frozenset((name, other)) for other in whole]
+            if (side in halves and whole in wholes) or (
+                side == whole and any(half in parts for half in halves)
+            ):
+                raise ValueError(f"{what} الضلع كاملًا لا تجتمع مع {what} جزأيه")
 
     def mark_right_angle(self, name: str) -> Triangle:
         self._vertex(name)
-        if name in self.arcs:
+        if name in self.arcs or self._bisected(name):
             raise ValueError(f"على الرأس {name} قوس، والقائمة علامتها المربع وحده")
         cx, cy = self.points[name]
         (ux, uy), (vx, vy) = ((px - cx, py - cy) for other, (px, py) in self.points.items() if other != name)
@@ -232,11 +301,15 @@ class Triangle:
             self.right_angles.append(name)
         return self
 
+    def _bisected(self, name: str) -> bool:
+        return any(vertex == name and count for vertex, _, count in self.cuts.values())
+
     def mark_congruent(self, start: str, end: str, count: int = 1) -> Triangle:
-        side = self._side(start, end)
+        part = self._is_part(start, end)
         if count not in (1, 2, 3):
             raise ValueError("علامة التطابق شرطة أو اثنتان أو ثلاث")
-        self.ticks[side] = (start, end, count)
+        self._check_whole_or_halves(start, end, self.ticks, self.part_ticks, "شرطات")
+        (self.part_ticks if part else self.ticks)[frozenset((start, end))] = (start, end, count)
         return self
 
     def mark_angle(self, name: str, count: int = 1, text: str | None = None) -> Triangle:
@@ -244,6 +317,8 @@ class Triangle:
         self._vertex(name)
         if name in self.right_angles:
             raise ValueError(f"الزاوية عند {name} قائمة وعلامتها المربع وحده")
+        if self._bisected(name):
+            raise ValueError(f"على الرأس {name} منصف وعلامته قوساه")
         if count not in (1, 2, 3):
             raise ValueError("أقواس الزاوية قوس أو اثنان أو ثلاثة")
         if text is not None:
@@ -271,17 +346,42 @@ class Triangle:
             "part_labels": [],
         }
 
+    def cut_element(self) -> dict[str, Any]:
+        """محتوى figure.cuts: نقاط القطع وقطعها وعلاماتها؛ فارغ لمثلث بلا قطع."""
+        cuts = _empty_cuts()
+        for name, (vertex, point, count) in self.cuts.items():
+            cuts["points"].append({"name": name, "x": point[0], "y": point[1]})
+            cuts["segments"].append({"ends": [list(self.points[vertex]), list(point)], "arrows": 0})
+            first, second = self._opposite(vertex)
+            if count:
+                cuts["arcs"] += [
+                    {"vertex": vertex, "arms": arms, "count": count}
+                    for arms in ([first, name], [name, second])
+                ]
+            else:  # المربع على الطرف الأبعد عن القدم، فهو أوسع
+                far = max((first, second), key=lambda other: math.dist(point, self.points[other]))
+                cuts["squares"].append({"vertex": name, "arms": [vertex, far]})
+        cuts["labels"] = [{"side": [a, b], "text": t} for a, b, t in self.part_labels.values()]
+        cuts["ticks"] = [{"side": [a, b], "count": n} for a, b, n in self.part_ticks.values()]
+        return cuts
+
     def as_dict(self) -> dict[str, Any]:
-        return _figure_dict([self.element()])
+        return _figure_dict([self.element()], self.cut_element())
 
 
-def _figure_dict(triangles: list[dict[str, Any]]) -> dict[str, Any]:
+def _empty_cuts() -> dict[str, list]:
+    return {"points": [], "segments": [], "labels": [], "ticks": [], "squares": [], "arcs": []}
+
+
+def _figure_dict(triangles: list[dict[str, Any]], cuts: dict[str, list] | None = None) -> dict[str, Any]:
     """مفاتيح Graph نفسها (الفارغ منها فارغ) ومعها kind وfigure.
 
-    النافذة تحيط بالرؤوس فقط ولا يقرؤها العارضان للمثلث؛ حجم الرسم وهامشه بالبكسل.
+    النافذة تحيط بالرؤوس وأطراف القطع ولا يقرؤها العارضان للمثلث؛ حجم الرسم وهامشه بالبكسل.
     """
-    xs = [v["x"] for shape in triangles for v in shape["vertices"]]
-    ys = [v["y"] for shape in triangles for v in shape["vertices"]]
+    cuts = cuts or _empty_cuts()
+    ends = [end for segment in cuts["segments"] for end in segment["ends"]]
+    xs = [v["x"] for shape in triangles for v in shape["vertices"]] + [x for x, _ in ends]
+    ys = [v["y"] for shape in triangles for v in shape["vertices"]] + [y for _, y in ends]
     return {
         "kind": TRIANGLE,
         "window": [
@@ -296,7 +396,7 @@ def _figure_dict(triangles: list[dict[str, Any]]) -> dict[str, Any]:
         "asymptotes": [],
         "lines": [],
         "intervals": [],
-        "figure": {"triangles": triangles},
+        "figure": {"triangles": triangles, "cuts": cuts},
     }
 
 
@@ -368,6 +468,8 @@ class TriangleFigure:
     """
 
     def __init__(self, first: Triangle, second: Triangle) -> None:
+        if first.cuts or second.cuts:
+            raise ValueError("القطع الداخلية للمثلث الواحد وحده")
         self.triangles = (first, second)
         self.part_labels: tuple[dict, dict] = ({}, {})
 
@@ -429,6 +531,96 @@ class TriangleFigure:
             element["part_labels"] = [{"side": [a, b], "text": t} for a, b, t in parts.values()]
             elements.append(element)
         return _figure_dict(elements)
+
+
+EXTENSION = 0.15  # امتداد المتوازيات والقاطعين بعد نقاط التقاطع، نسبةً إلى بُعد الشكل
+
+
+class Transversals:
+    """مستقيمان أو ثلاثة متوازية أفقية (levels من الأعلى إلى الأسفل) يقطعها قاطعان.
+
+    كل قاطع نقطتان على مستقيمه، وnames[i] حروف نقاط تقاطعه من الأعلى إلى الأسفل.
+    """
+
+    def __init__(
+        self,
+        levels: tuple[float, ...],
+        first: tuple[Point, Point],
+        second: tuple[Point, Point],
+        names: tuple[str, str],
+        arrows: int = 1,
+    ) -> None:
+        if len(levels) not in (2, 3) or any(a <= b for a, b in zip(levels, levels[1:], strict=False)):
+            raise ValueError("متوازيان أو ثلاثة من الأعلى إلى الأسفل")
+        if arrows not in (1, 2):
+            raise ValueError("علامة التوازي سهم أو سهمان")
+        letters = "".join(names)
+        if any(len(chars) != len(levels) for chars in names) or not set(letters) <= set(
+            string.ascii_uppercase
+        ):
+            raise ValueError("حرف لاتيني كبير لكل نقطة تقاطع")
+        if len(set(letters)) != len(letters):
+            raise ValueError("أسماء النقاط مكررة")
+        values = [*levels, *(v for line in (first, second) for point in line for v in point)]
+        if not all(math.isfinite(v) for v in values):
+            raise ValueError("الإحداثيات أعداد منتهية")
+        directions = []
+        for start, end in (first, second):
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            if abs(dy) <= TOLERANCE * math.hypot(dx, dy):
+                raise ValueError("القاطع يوازي المتوازيات")
+            directions.append((dx, dy))
+        (ax, ay), (bx, by) = directions
+        if abs(ax * by - ay * bx) <= TOLERANCE * math.hypot(ax, ay) * math.hypot(bx, by):
+            raise ValueError("القاطعان متوازيان")
+
+        def x_at(line: tuple[Point, Point], y: float) -> float:
+            (x0, y0), (x1, y1) = line
+            return x0 + (y - y0) * (x1 - x0) / (y1 - y0)
+
+        top, bottom = levels[0], levels[-1]
+        gaps = [x_at(second, y) - x_at(first, y) for y in (top, bottom)]
+        small = TOLERANCE * (top - bottom)
+        if min(abs(gap) for gap in gaps) <= small or gaps[0] * gaps[1] < 0:
+            raise ValueError("القاطعان يتقاطعان بين أول متوازٍ وآخره أو عليهما")
+
+        self.levels, self.arrows, self.names = tuple(levels), arrows, tuple(names)
+        self.points: dict[str, Point] = {
+            name: (round(x_at(line, y), 4), round(float(y), 4))
+            for line, chars in zip((first, second), names, strict=True)
+            for name, y in zip(chars, levels, strict=True)
+        }
+        xs = [x for x, _ in self.points.values()]
+        margin = EXTENSION * max(top - bottom, max(xs) - min(xs))
+        self.parallels = []
+        for y in levels:
+            crossings = (x_at(first, y), x_at(second, y))
+            self.parallels.append(((min(crossings) - margin, y), (max(crossings) + margin, y)))
+        beyond = EXTENSION * (top - bottom)
+        self.transversals = [
+            tuple((x_at(line, y), y) for y in (top + beyond, bottom - beyond)) for line in (first, second)
+        ]
+        self.labels: dict[frozenset[str], tuple[str, str, str]] = {}
+
+    def label_part(self, start: str, end: str, text: str) -> Transversals:
+        """تسمية جزء من قاطع بين نقطتين متتاليتين عليه."""
+        Triangle._check_text(text)
+        pairs = [set(pair) for chars in self.names for pair in zip(chars, chars[1:], strict=False)]
+        if {start, end} not in pairs or start == end:
+            raise ValueError(f"{start}{end} ليس جزءًا بين نقطتين متتاليتين على قاطع")
+        self.labels[frozenset((start, end))] = (start, end, text)
+        return self
+
+    def as_dict(self) -> dict[str, Any]:
+        cuts = _empty_cuts()
+        cuts["points"] = [{"name": n, "x": px, "y": py} for n, (px, py) in self.points.items()]
+        cuts["segments"] = [
+            {"ends": [[round(float(v), 4) for v in end] for end in line], "arrows": arrows}
+            for lines, arrows in ((self.parallels, self.arrows), (self.transversals, 0))
+            for line in lines
+        ]
+        cuts["labels"] = [{"side": [a, b], "text": t} for a, b, t in self.labels.values()]
+        return _figure_dict([], cuts)
 
 
 def is_triangle(graph: dict[str, Any] | None) -> bool:

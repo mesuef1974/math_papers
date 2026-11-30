@@ -101,10 +101,36 @@ class TriangleOut(Schema):
     part_labels: list[SideLabelOut] = []  # أجزاء من أضلاع في المثلثين المتداخلين
 
 
+class CutSegmentOut(Schema):
+    ends: tuple[tuple[float, float], tuple[float, float]]
+    arrows: int = Field(0, ge=0, le=2)  # أسهم التوازي
+
+
+class CutSquareOut(Schema):
+    vertex: str
+    arms: tuple[str, str]
+
+
+class CutArcsOut(CutSquareOut):
+    count: int = Field(ge=1, le=3)
+
+
+class CutsOut(Schema):
+    """قطع بين نقاط مسماة: قطع المثلث الداخلية، أو المتوازيات والقواطع."""
+
+    points: list[VertexOut] = []
+    segments: list[CutSegmentOut] = []
+    labels: list[SideLabelOut] = []
+    ticks: list[SideTicksOut] = []
+    squares: list[CutSquareOut] = []
+    arcs: list[CutArcsOut] = []
+
+
 class FigureOut(Schema):
     """محتوى الأشكال الهندسية؛ فارغ لرسم المستوى وخط الأعداد."""
 
     triangles: list[TriangleOut] = []
+    cuts: CutsOut = CutsOut()
 
 
 class GraphOut(Schema):
