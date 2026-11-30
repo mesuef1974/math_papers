@@ -83,8 +83,11 @@ const figure = computed(() => {
   const side = props.compact ? TRIANGLE_SIDE_COMPACT : TRIANGLE_SIDE;
   return triangleLayout(props.graph.figure?.triangles ?? [], side, FONT * 0.6, props.graph.figure?.cuts);
 });
-// المتوازيات والقواطع قطع بلا مثلثات
-const shapeTitle = computed(() => (props.graph.figure?.triangles.length ? "رسم مثلث" : "رسم متوازيات وقواطع"));
+// المتوازيات والقواطع قطع بلا مثلثات، وكذلك المستطيل (وله مركز)
+const shapeTitle = computed(() => {
+  if (props.graph.figure?.triangles.length) return "رسم مثلث";
+  return props.graph.figure?.cuts?.center ? "رسم مستطيل" : "رسم متوازيات وقواطع";
+});
 
 // رسم بلا اسم دالة (مستقيم وقطع معًا): لا تسمية تحته
 const title = computed(() => (props.graph.label ? `تمثيل بياني للدالة ${props.graph.label}` : "تمثيل بياني"));
@@ -123,6 +126,7 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       role="img"
       :aria-label="shapeTitle"
     >
+      <path v-for="(region, j) in figure.cuts.regions" :key="`r${j}`" :d="region.d" class="region" />
       <!-- الأضلاع والعلامات كلها أولًا ثم النصوص فوقها، بالترتيب نفسه في graph_png.py -->
       <g v-for="(shape, i) in figure.shapes" :key="i">
         <path :d="shape.outline" class="shape" />
@@ -159,6 +163,7 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       <g class="cut-texts">
         <text v-for="v in figure.cuts.names" :key="v.name" class="vertex-name" :x="v.x" :y="v.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ v.name }}</text>
         <text v-for="(part, j) in figure.cuts.labels" :key="`c${j}`" class="side-label" :x="part.x" :y="part.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ part.text }}</text>
+        <text v-for="(item, j) in figure.cuts.texts" :key="`t${j}`" class="point-text" :x="item.x" :y="item.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ item.text }}</text>
       </g>
       <g v-for="(shape, i) in figure.shapes" :key="`text${i}`">
         <text v-for="v in shape.names" :key="v.name" class="vertex-name" :x="v.x" :y="v.y" dy="0.35em" text-anchor="middle" direction="ltr">{{ v.name }}</text>
@@ -289,10 +294,14 @@ svg {
 .mark {
   stroke-width: 1.3;
 }
+.region {
+  fill: var(--color-brand-soft);
+}
 /* بلا هالة: الهندسة تضمن ألا يقطع نص خطًّا */
 .vertex-name,
 .side-label,
-.angle-label {
+.angle-label,
+.point-text {
   fill: currentColor;
   font-size: 15px;
 }

@@ -5,6 +5,7 @@ import math
 import random
 import struct
 import zlib
+from pathlib import Path
 
 import pytest
 import sympy as sp
@@ -12,6 +13,7 @@ import sympy as sp
 from apps.curriculum.models import BlueprintItem
 from apps.papers import services
 from apps.papers.api import PartOut
+from apps.papers.domain import grade10_graph_problems
 from apps.papers.domain.figure_layout import (
     CHAR_WIDTHS,
     CrowdedError,
@@ -29,6 +31,7 @@ from apps.papers.domain.graphs import (
     TRIANGLE_SIDE_COMPACT,
     Graph,
     NumberLine,
+    Rectangle,
     Transversals,
     Triangle,
     TriangleFigure,
@@ -226,13 +229,22 @@ def rendered_part(graph: dict) -> dict:
     return services.render_part(problem, slot, random.Random(1))
 
 
-EMPTY_CUTS = {key: [] for key in ("points", "segments", "labels", "ticks", "squares", "arcs")}
+OLD_CUT_KEYS = ("points", "segments", "labels", "ticks", "squares", "arcs")
+# مفاتيح المستطيل: لا يكتبها باني غيره، والمخطط يملؤها فارغة عند الإخراج
+NEW_CUTS = {"anchors": [], "vertices": [], "center": None, "regions": [], "texts": []}
+EMPTY_CUTS = {key: [] for key in OLD_CUT_KEYS} | NEW_CUTS
+
+
+def filled(graph: dict) -> dict:
+    """ناتج as_dict كما يخرجه المخطط: مفاتيح المستطيل الغائبة فارغة."""
+    figure = graph["figure"]
+    return {**graph, "figure": {**figure, "cuts": NEW_CUTS | figure["cuts"]}}
 
 
 @pytest.mark.django_db
 def test_triangle_passes_through_the_part_schema_whole(loaded_courses):
     data = right_triangle().as_dict()
-    assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == data
+    assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == filled(data)
     saved = Graph(Window(-5, 5, -5, 5)).as_dict()
     out = PartOut.model_validate(rendered_part(saved)).model_dump(mode="json")["graph"]
     assert out["kind"] == "plane" and out["figure"] == {"triangles": [], "cuts": EMPTY_CUTS}
@@ -319,7 +331,7 @@ def test_triangle_saved_before_arcs_opens_and_draws_as_with_empty_keys(loaded_co
     saved = json.loads(json.dumps(data))
     for key in ("arcs", "parallels"):
         del saved["figure"]["triangles"][0][key]
-    assert PartOut.model_validate(rendered_part(saved)).model_dump(mode="json")["graph"] == data
+    assert PartOut.model_validate(rendered_part(saved)).model_dump(mode="json")["graph"] == filled(data)
     assert render_graph(saved)[0] == render_graph(data)[0]
     # نافذة #236 الأوسع لا تغيّر الرسم
     assert render_graph({**saved, "window": [-4, 8, -4, 7]})[0] == render_graph(data)[0]
@@ -559,7 +571,7 @@ def test_triangle_pair_serializes_as_two_triangles(loaded_courses, mode):
     assert set(first) == set(second) == set(right_triangle().element())
     shared = {v["name"] for v in first["vertices"]} & {v["name"] for v in second["vertices"]}
     assert len(shared) == (0 if mode == "separate" else 1)
-    assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == data
+    assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == filled(data)
 
 
 def tri(names: str, *points: tuple[float, float]) -> Triangle:
@@ -1016,4 +1028,248 @@ def test_word_png_draws_the_altitude(compact):
 def test_cut_figures_pass_through_the_part_schema_whole(loaded_courses, name):
     data = cut_figure(name).as_dict()
     assert data["kind"] == "triangle" and json.loads(json.dumps(data)) == data
+    assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == filled(data)
+
+
+# --- المستطيل: الأبعاد والقطر والإطار المظلل ونموذج المساحة ---
+
+# أشكال مثبتة ومخططاتها (الأبعاد ثم النصوص بمراكزها)، يقرؤها هذا الاختبار وtriangleLayout.test.ts من ملف واحد
+RECT_FIXTURE = Path(__file__).parents[3] / "frontend/src/utils/rectShapes.fixture.json"
+RECT_NAMES = ["dims", "diagonal", "frame", "area2", "area3"]
+
+
+def rect_figure(name: str) -> Rectangle:
+    if name == "dims":
+        shape = Rectangle(8, 5, "ABCD").label_side("A", "B", "8").label_side("A", "D", "5")
+        return shape.mark_right_angles()
+    if name == "diagonal":
+        shape = Rectangle(6, 3).add_diagonal("A", "C", "√45")
+        return shape.label_side("A", "B", "6").label_side("B", "C", "3")
+    if name == "frame":
+        shape = Rectangle(12, 9).label_side("A", "B", "12").label_side("A", "D", "9")
+        return shape.add_inner(2, "frame", margin_text="x", width_text="8", height_text="5")
+    if name == "area2":
+        cells = {(0, 0): "x²", (1, 0): "3x", (0, 1): "2x", (1, 1): "?"}
+        return Rectangle(8, 6).split([5, 3], [4, 2], ["x", "3"], ["x", "2"], cells, [(1, 1)])
+    cells = {(0, 0): "x²", (1, 1): "12"}
+    return Rectangle(12, 10).split(
+        [5, 4, 3], [4, 3, 3], ["x", "4", "3"], ["x", "3", "2"], cells, [(0, 0), (2, 2)]
+    )
+
+
+def rect_layout(name: str, side: float = TRIANGLE_SIDE, char_width: float = LABEL_CHAR_WIDTH) -> dict:
+    cuts = rect_figure(name).as_dict()["figure"]["cuts"]
+    return triangle_layout([], side, char_width, cuts)
+
+
+def rect_texts(layout: dict) -> list[tuple]:
+    cuts = layout["cuts"]
+    return cuts["names"] + cuts["labels"] + cuts["texts"]
+
+
+def shoelace(ring) -> float:
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1], strict=True))) / 2
+
+
+@pytest.mark.parametrize(("width", "height"), [(8, 5), (3, 7), (2.5, 2.5)])
+def test_rectangle_sides_angles_and_diagonal_match_its_dimensions(width, height):
+    figure = Rectangle(width, height, "PQRS").add_diagonal("Q", "S").as_dict()["figure"]
+    assert figure["triangles"] == []
+    at = {v["name"]: (v["x"], v["y"]) for v in figure["cuts"]["vertices"]}
+    ring = [at[n] for n in "PQRS"]
+    sides = [math.dist(a, b) for a, b in zip(ring, ring[1:] + ring[:1], strict=True)]
+    assert sides == pytest.approx([width, height, width, height])
+    for i, (x, y) in enumerate(ring):
+        (px, py), (nx, ny) = ring[i - 1], ring[(i + 1) % 4]
+        assert (px - x) * (nx - x) + (py - y) * (ny - y) == pytest.approx(0, abs=1e-6)
+    diagonal = figure["cuts"]["segments"][-1]["ends"]
+    assert len(figure["cuts"]["segments"]) == 5
+    assert math.dist(*diagonal) == pytest.approx(math.sqrt(width**2 + height**2), abs=1e-4)
+
+
+@pytest.mark.parametrize("shade", ["frame", "inner"])
+def test_inner_rectangle_and_the_shaded_area(shade):
+    cuts = Rectangle(12, 9).add_inner(2, shade).as_dict()["figure"]["cuts"]
+    inner = cuts["segments"][4:8]
+    assert [math.dist(*s["ends"]) for s in inner] == pytest.approx([8, 5, 8, 5])
+    (region,) = cuts["regions"]
+    assert shoelace(region) == pytest.approx(12 * 9 - 8 * 5 if shade == "frame" else 8 * 5)
+    assert Rectangle(12, 9).add_inner(2).as_dict()["figure"]["cuts"]["regions"] == []
+
+
+@pytest.mark.parametrize(
+    ("columns", "rows", "shaded"),
+    [([5, 3], [4, 2], [(1, 1)]), ([5, 4, 3], [4, 3, 3], [(0, 0), (2, 2)]), ([7], [1, 2, 3], [])],
+)
+def test_area_model_cells_cover_the_rectangle(columns, rows, shaded):
+    width, height = sum(columns), sum(rows)
+    every = [(c, r) for r in range(len(rows)) for c in range(len(columns))]
+    cuts = Rectangle(width, height).split(columns, rows, shaded=every).as_dict()["figure"]["cuts"]
+    areas = [shoelace(region) for region in cuts["regions"]]
+    assert areas == pytest.approx([columns[c] * rows[r] for c, r in every])
+    assert sum(areas) == pytest.approx(width * height)
+    xs = sorted({s["ends"][0][0] for s in cuts["segments"] if s["ends"][0][0] == s["ends"][1][0]})
+    assert [b - a for a, b in itertools.pairwise(xs)] == pytest.approx(columns)
+    some = Rectangle(width, height).split(columns, rows, shaded=shaded).as_dict()["figure"]["cuts"]
+    assert some["regions"] == [cuts["regions"][every.index(cell)] for cell in shaded]
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: Rectangle(0, 5),
+        lambda: Rectangle(5, -1),
+        lambda: Rectangle(math.inf, 1),
+        lambda: Rectangle(8, 5, "ABCA"),
+        lambda: Rectangle(8, 5, "ABC"),
+        lambda: Rectangle(8, 5).label_side("A", "C", "7"),
+        lambda: Rectangle(8, 5).label_side("A", "B", "س"),
+        lambda: Rectangle(8, 5).label_side("A", "B", "x" * 11),
+        lambda: Rectangle(8, 5).add_diagonal("A", "B"),
+        lambda: Rectangle(8, 5).add_diagonal("A", "C").add_diagonal("B", "D"),
+        lambda: Rectangle(8, 5).add_diagonal("A", "C").add_inner(1),
+        lambda: Rectangle(8, 5).add_inner(1).add_diagonal("A", "C"),
+        lambda: Rectangle(8, 5).add_diagonal("A", "C").split([8], [5]),
+        lambda: Rectangle(8, 5).split([8], [5]).add_diagonal("A", "C"),
+        lambda: Rectangle(8, 5).add_inner(1).split([8], [5]),
+        lambda: Rectangle(8, 5).split([8], [5]).add_inner(1),
+        lambda: Rectangle(8, 5).add_inner(2.5),
+        lambda: Rectangle(8, 5).add_inner(0),
+        lambda: Rectangle(8, 5).add_inner(1, "ring"),
+        lambda: Rectangle(8, 5).add_inner(1, margin_text="س"),
+        lambda: Rectangle(8, 5).split([5, 2], [5]),
+        lambda: Rectangle(8, 5).split([8], [3, 3]),
+        lambda: Rectangle(8, 5).split([2, 2, 2, 2], [5]),
+        lambda: Rectangle(8, 5).split([9, -1], [5]),
+        lambda: Rectangle(8, 5).split([5, 3], [5], ["x"]),
+        lambda: Rectangle(8, 5).split([5, 3], [5], cells={(2, 0): "x"}),
+        lambda: Rectangle(8, 5).split([5, 3], [5], shaded=[(0, 1)]),
+        lambda: Rectangle(8, 5).split([5, 3], [5], cells={(0, 0): "x" * 11}),
+        lambda: Rectangle(8, 5).split([5, 3], [5], cells={(0, 0): "س"}),
+        lambda: Rectangle(100, 50).split([92, 8], [50], cells={(1, 0): "3x"}),  # أضيق من نصها
+        lambda: Rectangle(100, 50).split([100], [42, 8], cells={(0, 1): "3"}),  # أقصر من صندوقه
+        lambda: Rectangle(8, 5).label_side("D", "C", "8").split([5, 3], [5], ["x", "3"]),
+        lambda: Rectangle(8, 5).split([8], [3, 2], row_texts=["x", "2"]).label_side("A", "D", "5"),
+    ],
+)
+def test_rectangle_rejects_what_cannot_be_drawn(build):
+    with pytest.raises(ValueError):
+        build()
+
+
+@pytest.mark.parametrize("name", RECT_NAMES)
+def test_rectangle_layout_is_the_pinned_one(name):
+    pinned = json.loads(RECT_FIXTURE.read_text(encoding="utf-8"))[name]
+    assert rect_figure(name).as_dict()["figure"]["cuts"] == pinned["cuts"]
+    layout = rect_layout(name, char_width=9)
+    texts = rect_texts(layout)
+    assert [layout["width"], layout["height"]] == pinned["size"]
+    assert [text for text, _, _ in texts] == [text for text, _, _ in pinned["texts"]]
+    centers = [v for _, center, _ in texts for v in center]
+    assert centers == pytest.approx([v for _, *center in pinned["texts"] for v in center], abs=0.01)
+
+
+@pytest.mark.parametrize("side", [TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT])
+@pytest.mark.parametrize("char_width", CHAR_WIDTHS)
+@pytest.mark.parametrize("name", RECT_NAMES)
+def test_rectangle_texts_are_clear_and_the_shape_is_true_to_scale(name, side, char_width):
+    shape = rect_figure(name)
+    layout = rect_layout(name, side, char_width)
+    cuts = layout["cuts"]
+    assert max(math.dist(*line) for line in cuts["lines"]) == pytest.approx(side, abs=1e-2)
+    bottom, right = cuts["lines"][0], cuts["lines"][1]
+    assert math.dist(*bottom) / math.dist(*right) == pytest.approx(shape.width / shape.height, rel=1e-4)
+
+    boxes = [box for _, _, box in rect_texts(layout)]
+    paths = [p for _, p in cuts["squares"]] + cuts["lines"]
+    segments = [segment for path in paths for segment in itertools.pairwise(path)]
+    assert not any(boxes_overlap(a, b) for a, b in itertools.combinations(boxes, 2))
+    assert not any(segment_hits_box(*segment, box) for segment in segments for box in boxes)
+    width, height = layout["width"], layout["height"]
+    assert all(0 <= x0 and 0 <= y0 and x1 <= width and y1 <= height for x0, y0, x1, y1 in boxes)
+    assert texts_stay_close(shape.as_dict()["figure"])
+
+
+def test_unnamed_rectangle_draws_no_text_at_its_corners():
+    assert rect_layout("diagonal")["cuts"]["names"] == []
+    assert [text for text, _, _ in rect_layout("dims")["cuts"]["names"]] == ["A", "B", "C", "D"]
+
+
+def test_text_pinned_to_a_point_may_not_be_crossed_by_a_line():
+    figure = json.loads(json.dumps(rect_figure("area2").as_dict()["figure"]))
+    assert texts_stay_close(figure)
+    figure["cuts"]["texts"][0]["x"] = 5  # على خط التقسيم
+    assert not texts_stay_close(figure)
+    with pytest.raises(CrowdedError):
+        triangle_layout([], TRIANGLE_SIDE, LABEL_CHAR_WIDTH, figure["cuts"], strict=True)
+    assert triangle_layout([], TRIANGLE_SIDE, LABEL_CHAR_WIDTH, figure["cuts"])["cuts"]["texts"]
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_shades_under_the_lines_and_texts(compact, monkeypatch):
+    shaded = rect_figure("frame").as_dict()
+    plain = json.loads(json.dumps(shaded))
+    plain["figure"]["cuts"]["regions"] = []
+    png = render_graph(shaded, compact)[0]
+    assert png != render_graph(plain, compact)[0]
+
+    order = []
+    for method in ("fill", "polyline", "text"):
+        real = getattr(graph_png.Canvas, method)
+
+        def spy(self, *args, _real=real, _method=method, **kwargs):
+            order.append(_method)
+            return _real(self, *args, **kwargs)
+
+        monkeypatch.setattr(graph_png.Canvas, method, spy)
+    render_graph(shaded, compact)
+    assert order[0] == "fill" and order.count("fill") == 1
+    raw, stride = pixels(png)
+    # داخل الإطار رمادي، وداخل المستطيل الصغير أبيض
+    (x0, _), (x1, _) = rect_layout("frame", TRIANGLE_SIDE_COMPACT if compact else TRIANGLE_SIDE)["cuts"][
+        "lines"
+    ][0]
+    (_, y0), _ = rect_layout("frame", TRIANGLE_SIDE_COMPACT if compact else TRIANGLE_SIDE)["cuts"]["lines"][0]
+    unit = (x1 - x0) / 12
+
+    def level(x: float, y: float) -> int:
+        return raw[round((y0 - y * unit) * K) * stride + 1 + round((x0 + x * unit) * K)]
+
+    assert level(1, 4.5) == graph_png.SHADE and level(10.5, 6) == graph_png.SHADE
+    assert level(8, 5.5) == 255
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", RECT_NAMES)
+def test_rectangle_passes_through_the_part_schema_whole(loaded_courses, name):
+    data = rect_figure(name).as_dict()
+    assert is_triangle(data) and json.loads(json.dumps(data)) == data
     assert PartOut.model_validate(rendered_part(data)).model_dump(mode="json")["graph"] == data
+
+
+def test_other_shapes_carry_none_of_the_rectangle_keys():
+    shapes = [right_triangle(), pair_figure("nested"), cut_figure("two"), cut_figure("altitude")]
+    for shape in shapes:
+        assert tuple(shape.as_dict()["figure"]["cuts"]) == OLD_CUT_KEYS
+
+
+@pytest.mark.django_db
+def test_figure_saved_before_the_rectangle_keys_opens_and_draws_the_same(loaded_courses):
+    saved = cut_figure("altitude").as_dict()
+    out = PartOut.model_validate(rendered_part(saved)).model_dump(mode="json")["graph"]
+    assert out == filled(saved)
+    for compact in (False, True):
+        assert render_graph(out, compact)[0] == render_graph(saved, compact)[0]
+
+
+# بصمات صيغ الشكل ببذرة 7، محسوبة على c9107e5 قبل باني المستطيل: المحفوظ قبله يبقى معروفًا
+@pytest.mark.parametrize(
+    ("variant", "fingerprint"),
+    [
+        ("similarity_criterion_from_figure", "ab5c53e4b7fa"),  # 3.3
+        ("similarity_statement_from_figure", "3aecfd989031"),  # 3.4
+        ("segment_from_parallel_figure", "0b403a8ca6a4"),  # 3.5
+    ],
+)
+def test_figure_variant_fingerprints_are_unchanged(variant, fingerprint):
+    assert getattr(grade10_graph_problems, variant)(random.Random(7)).fingerprint == fingerprint
