@@ -12,23 +12,29 @@ class Asset(models.Model):
         EXAMPLE = "example", "مثال محلول"
         PRACTICE = "practice", "تدريب"
 
-    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="assets")
-    lesson = models.ForeignKey(Lesson, on_delete=models.PROTECT, related_name="assets")
-    kind = models.CharField(max_length=10, choices=Kind.choices)
-    number = models.PositiveSmallIntegerField()  # رقم المثال أو التدريب في الدرس
-    part = models.PositiveSmallIntegerField(default=0)  # 0 المقطع الأصلي، 1... تتمته إن امتد على صفحة تالية
-    key = models.CharField(max_length=255, unique=True)  # مفتاح الملف في التخزين؛ يحمل جزءًا من التجزئة
-    sha256 = models.CharField(max_length=64)
-    size = models.PositiveIntegerField()
-    width = models.PositiveSmallIntegerField()
-    height = models.PositiveSmallIntegerField()
-    content_type = models.CharField(max_length=40, default="image/png")
+    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="assets", verbose_name="المقرر")
+    lesson = models.ForeignKey(Lesson, on_delete=models.PROTECT, related_name="assets", verbose_name="الدرس")
+    kind = models.CharField(max_length=10, choices=Kind.choices, verbose_name="النوع")
+    number = models.PositiveSmallIntegerField(verbose_name="رقم المثال")  # رقم المثال أو التدريب في الدرس
+    part = models.PositiveSmallIntegerField(
+        default=0, verbose_name="الجزء"
+    )  # 0 المقطع الأصلي، 1... تتمته إن امتد على صفحة تالية
+    key = models.CharField(
+        max_length=255, unique=True, verbose_name="مفتاح التخزين"
+    )  # مفتاح الملف في التخزين؛ يحمل جزءًا من التجزئة
+    sha256 = models.CharField(max_length=64, verbose_name="تجزئة SHA-256")
+    size = models.PositiveIntegerField(verbose_name="الحجم بالبايت")
+    width = models.PositiveSmallIntegerField(verbose_name="العرض")
+    height = models.PositiveSmallIntegerField(verbose_name="الارتفاع")
+    content_type = models.CharField(max_length=40, default="image/png", verbose_name="نوع المحتوى")
     # صفوف قص المقطع الطويل في شرائح العرض؛ NULL لم تُحسب أو لا فراغ آمن للقص، و[] لا يحتاج قصًّا
-    cuts = models.JSONField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    cuts = models.JSONField(null=True, blank=True, verbose_name="مواضع القص")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="أُنشئ في")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="حُدِّث في")
 
     class Meta:
+        verbose_name = "أصل"
+        verbose_name_plural = "الأصول"
         ordering = ["course_id", "lesson_id", "kind", "number", "part"]
         constraints = [
             models.UniqueConstraint(

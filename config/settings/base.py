@@ -43,7 +43,7 @@ INSTALLED_APPS = [
     "whitenoise.runserver_nostatic",
     "django.contrib.staticfiles",
     "django_vite",
-    "axes",
+    "config.apps.AxesConfig",  # axes بعنوان عربي في لوحة الإدارة
     "apps.core",
     "apps.curriculum",
     "apps.assets",

@@ -21,15 +21,28 @@ class PrintProfile(TimeStampedModel):
     """ترويسة الطباعة التي يملؤها المعلم مرة وتظهر على كل ورقة يطبعها."""
 
     user = models.OneToOneField(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="print_profile"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="print_profile",
+        verbose_name="المستخدم",
     )
-    school = models.CharField(max_length=160, blank=True)
-    teacher_name = models.CharField(max_length=120, blank=True)
-    subject = models.CharField(max_length=80, default=DEFAULT_SUBJECT)
-    grade = models.CharField(max_length=120, default=DEFAULT_GRADE)
-    exam_minutes = models.PositiveSmallIntegerField(default=DEFAULT_EXAM_MINUTES)
-    exam_instructions = models.CharField(max_length=500, default=DEFAULT_EXAM_INSTRUCTIONS)
-    worksheet_instructions = models.CharField(max_length=500, default=DEFAULT_WORKSHEET_INSTRUCTIONS)
+    school = models.CharField(max_length=160, blank=True, verbose_name="المدرسة")
+    teacher_name = models.CharField(max_length=120, blank=True, verbose_name="اسم المعلم")
+    subject = models.CharField(max_length=80, default=DEFAULT_SUBJECT, verbose_name="المادة")
+    grade = models.CharField(max_length=120, default=DEFAULT_GRADE, verbose_name="الصف")
+    exam_minutes = models.PositiveSmallIntegerField(
+        default=DEFAULT_EXAM_MINUTES, verbose_name="زمن الاختبار بالدقائق"
+    )
+    exam_instructions = models.CharField(
+        max_length=500, default=DEFAULT_EXAM_INSTRUCTIONS, verbose_name="تعليمات الاختبار"
+    )
+    worksheet_instructions = models.CharField(
+        max_length=500, default=DEFAULT_WORKSHEET_INSTRUCTIONS, verbose_name="تعليمات ورقة العمل"
+    )
+
+    class Meta:
+        verbose_name = "ترويسة طباعة"
+        verbose_name_plural = "ترويسات الطباعة"
 
     def __str__(self) -> str:
         return f"ترويسة {self.user_id}"
@@ -46,23 +59,29 @@ class SavedPaper(TimeStampedModel):
         WORKSHEET = "worksheet", "ورقة عمل"
         QUIZ = "quiz", "اختبار قصير"
 
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saved_papers")
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saved_papers", verbose_name="المعلم"
+    )
     # مقرر الورقة (من وصفتها، والفارغ فيها المقرر الحالي يوم الحفظ): تُفرز به قائمة معلم يدرّس أكثر من كتاب.
-    course = models.ForeignKey("curriculum.Course", on_delete=models.PROTECT, related_name="saved_papers")
-    title = models.CharField(max_length=200)
-    kind = models.CharField(max_length=10, choices=Kind.choices)
-    blueprint = models.CharField(max_length=80, blank=True)
-    lesson_code = models.CharField(max_length=10, blank=True)
-    seed = models.PositiveIntegerField()
-    total_marks = models.PositiveSmallIntegerField(default=0)
-    question_count = models.PositiveSmallIntegerField(default=0)
-    replacement_count = models.PositiveSmallIntegerField(default=0)
-    generator_version = models.CharField(max_length=12, blank=True)
-    recipe_hash = models.CharField(max_length=40)
-    snapshot = models.JSONField()
-    recipe = models.JSONField()
+    course = models.ForeignKey(
+        "curriculum.Course", on_delete=models.PROTECT, related_name="saved_papers", verbose_name="المقرر"
+    )
+    title = models.CharField(max_length=200, verbose_name="العنوان")
+    kind = models.CharField(max_length=10, choices=Kind.choices, verbose_name="النوع")
+    blueprint = models.CharField(max_length=80, blank=True, verbose_name="جدول المواصفات")
+    lesson_code = models.CharField(max_length=10, blank=True, verbose_name="رمز الدرس")
+    seed = models.PositiveIntegerField(verbose_name="البذرة")
+    total_marks = models.PositiveSmallIntegerField(default=0, verbose_name="مجموع الدرجات")
+    question_count = models.PositiveSmallIntegerField(default=0, verbose_name="عدد الأسئلة")
+    replacement_count = models.PositiveSmallIntegerField(default=0, verbose_name="عدد الاستبدالات")
+    generator_version = models.CharField(max_length=12, blank=True, verbose_name="إصدار المولّد")
+    recipe_hash = models.CharField(max_length=40, verbose_name="تجزئة الوصفة")
+    snapshot = models.JSONField(verbose_name="اللقطة")
+    recipe = models.JSONField(verbose_name="الوصفة")
 
     class Meta:
+        verbose_name = "ورقة محفوظة"
+        verbose_name_plural = "الأوراق المحفوظة"
         ordering = ["-updated_at"]
         constraints = [
             models.UniqueConstraint(
@@ -78,15 +97,21 @@ class SavedPaper(TimeStampedModel):
 class GeneratorForm(TimeStampedModel):
     """صيغة مولّد في الفهرس. الشيفرة مصدر الحقيقة (`sync_generator_forms`)، والمحذوفة منها تُعطَّل ولا تُحذف."""
 
-    course = models.ForeignKey("curriculum.Course", on_delete=models.PROTECT, related_name="generator_forms")
-    lesson_code = models.CharField(max_length=10)
-    name = models.CharField(max_length=80)
-    example = models.PositiveSmallIntegerField(null=True, blank=True)  # فارغ لصيغة لم تصرّح بمثالها
-    level = models.CharField(max_length=3)
-    has_item = models.BooleanField()
-    active = models.BooleanField(default=True)
+    course = models.ForeignKey(
+        "curriculum.Course", on_delete=models.PROTECT, related_name="generator_forms", verbose_name="المقرر"
+    )
+    lesson_code = models.CharField(max_length=10, verbose_name="رمز الدرس")
+    name = models.CharField(max_length=80, verbose_name="اسم الصيغة")
+    example = models.PositiveSmallIntegerField(
+        null=True, blank=True, verbose_name="المثال"
+    )  # فارغ لصيغة لم تصرّح بمثالها
+    level = models.CharField(max_length=3, verbose_name="المستوى")
+    has_item = models.BooleanField(verbose_name="لها بند")
+    active = models.BooleanField(default=True, verbose_name="مفعَّلة")
 
     class Meta:
+        verbose_name = "صيغة مولّد"
+        verbose_name_plural = "صيغ المولّدات"
         ordering = ["course_id", "lesson_code", "name"]
         constraints = [
             models.UniqueConstraint(
