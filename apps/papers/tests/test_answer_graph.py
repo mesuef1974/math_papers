@@ -26,6 +26,7 @@ DRAWINGS = (
     ("2.1", drawn.solve_equation_by_graphing),
     ("2.2", drawn.draw_factored_form),
     ("2.8", drawn.solve_system_by_graphing),
+    ("2.10", drawn.draw_circle_from_equation),
 )
 
 

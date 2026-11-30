@@ -1,4 +1,4 @@
-"""صيغ العاشر ذات الرسم: قراءة القطع المكافئ (ومعه المستقيم) من تمثيله البياني، واختيار الرسم الصحيح،
+"""صيغ العاشر ذات الرسم: قراءة القطع المكافئ (ومعه المستقيم) والدائرة من تمثيلها البياني، واختيار الرسم الصحيح،
 و«مثّل بيانيًا» (السؤال بشبكة إحداثية فارغة يرسم عليها الطالب، ورسم الإجابة answer_graph في مفتاح الحل وحده).
 
 الأعداد تُختار بحيث تقع النقاط المقروءة (الرأس، المقطعان، نقاط التقاطع) على خطوط الشبكة. الحقل check يحمل
@@ -19,6 +19,8 @@ from .grade10_problems import (
     OP_NAMES,
     OP_TEX,
     OTHERS_KINDS,
+    center_and_radius,
+    circle,
     lead,
     opening,
     product,
@@ -149,6 +151,30 @@ def vertex_form_rule_from_graph(rng: random.Random) -> Problem:
     )
 
 
+def graph_choice(
+    lesson: str,
+    stem: str,
+    graphs: tuple[dict[str, Any], ...],
+    check: dict[str, Any],
+    kinds: tuple[str, ...],
+    steps: tuple[str, ...],
+    level: str,
+) -> Problem:
+    """«اختر الرسم الصحيح»: أربعة رسوم أولها الصحيح، وkinds أنواع أخطاء الثلاثة الأخرى."""
+    return Problem(
+        lesson,
+        stem,
+        "graph:0",
+        OPTIONS,
+        steps,
+        level,
+        check | {"options": graphs},
+        option_graphs=graphs,
+        wrong_kinds=kinds,
+        essay_ok=False,
+    )
+
+
 def option_problem(
     lesson: str,
     shown: str,
@@ -158,18 +184,14 @@ def option_problem(
     level: str,
 ) -> Problem:
     """«أي رسم يمثّل الدالة»: functions أربع دوال أولها الصحيحة، وkinds أنواع أخطاء الثلاث الأخرى."""
-    graphs = tuple(plot(f) for f in functions)
-    return Problem(
+    return graph_choice(
         lesson,
         f"{WHICH} $f(x)={shown}$؟",
-        "graph:0",
-        OPTIONS,
+        tuple(plot(f) for f in functions),
+        {"type": "g10_graph_choice", "f": functions[0]},
+        kinds,
         steps,
         level,
-        {"type": "g10_graph_choice", "f": functions[0], "options": graphs},
-        option_graphs=graphs,
-        wrong_kinds=kinds,
-        essay_ok=False,
     )
 
 
@@ -546,4 +568,122 @@ def solve_system_by_graphing(rng: random.Random) -> Problem:
         ),
         {"type": "g10_draw_system", "f": f, "line": line, "points": (first, second)},
         graph,
+    )
+
+
+# ---- 2.10: الدائرة في المستوى الإحداثي (مركز ونصف قطر صحيحان، والدائرة كاملة داخل النافذة) ----
+
+SHOWN_CIRCLE = "يبيّن الشكل دائرة في المستوى الإحداثي ومركزها."
+# بلا 2: عنده يساوي خطأ «2r» خطأ «r²» فيغيب أحدهما عن الخيارات
+READ_RADII = (3, 4, 5)
+
+
+def circle_plot(h: int, k: int, r: int, marked: tuple[tuple[int, int], ...] = ()) -> dict[str, Any]:
+    """الدائرة ومركزها المعيَّن، ومعهما النقاط التي يعيّنها الطالب عند رسمها."""
+    graph = Graph(WINDOW, label="").add_circle((h, k), r)
+    for px, py in ((h, k), *marked):
+        graph.add_dot(px, py)
+    return graph.as_dict()
+
+
+def drawn_circle(rng: random.Random, radii: tuple[int, ...], widest: int = 0) -> tuple[int, int, int]:
+    """(h، k، r): دائرة داخل النافذة (وتبقى داخلها بنصف القطر widest إن كان أكبر)، وإحداثيا المركز غير صفريين
+    ومختلفان بالقيمة المطلقة، فعكس الإشارة وتبديل الإحداثيين يعطيان دوائر متمايزة."""
+    r = rng.choice(radii)
+    reach = HIGH - max(r, widest)
+    while True:
+        h, k = nz(rng, -reach, reach), nz(rng, -reach, reach)
+        if abs(h) != abs(k):
+            return h, k, r
+
+
+def circle_reading(h: int, k: int, r: int) -> str:
+    return f"المركز النقطة المعيّنة {point(h, k)}، ونصف القطر بُعدها عن أي نقطة على الدائرة: $r={r}$."
+
+
+@variant("2.10", G10, example=2)
+def center_and_radius_from_graph(rng: random.Random) -> Problem:
+    h, k, r = drawn_circle(rng, READ_RADII)
+    graph = circle_plot(h, k, r)
+    answer = center_and_radius(h, k, str(r))
+    wrong, kinds = tagged_wrongs(
+        answer,
+        ("sign", center_and_radius(-h, -k, str(r))),
+        ("swap", center_and_radius(k, h, str(r))),
+        ("square", center_and_radius(h, k, str(r * r))),
+        ("formula", center_and_radius(h, k, str(2 * r))),
+    )
+    return Problem(
+        "2.10",
+        f"{SHOWN_CIRCLE} حدّد مركزها وطول نصف قطرها.",
+        answer,
+        wrong,
+        (circle_reading(h, k, r), f"إذن {answer}."),
+        "K",
+        {"type": "g10_graph_circle", "graph": graph, "answer": answer, "text": answer},
+        graph=graph,
+        wrong_kinds=kinds,
+    )
+
+
+@variant("2.10", G10, example=2)
+def circle_equation_from_graph(rng: random.Random) -> Problem:
+    h, k, r = drawn_circle(rng, READ_RADII)
+    graph = circle_plot(h, k, r)
+    answer = circle(h, k, r * r)
+    wrong, kinds = tagged_wrongs(
+        answer,
+        ("sign", circle(-h, -k, r * r)),
+        ("swap", circle(k, h, r * r)),
+        ("square", circle(h, k, r)),
+        ("formula", circle(h, k, 2 * r)),
+    )
+    return Problem(
+        "2.10",
+        f"{SHOWN_CIRCLE} اكتب معادلتها بالصيغة القياسية.",
+        answer,
+        wrong,
+        (
+            circle_reading(h, k, r),
+            f"نعوّض في الصيغة القياسية $(x-h)^2+(y-k)^2=r^2$، إذن معادلة الدائرة {answer}.",
+        ),
+        "A",
+        {"type": "g10_graph_circle_equation", "graph": graph, "answer": answer, "text": answer},
+        graph=graph,
+        wrong_kinds=kinds,
+    )
+
+
+@variant("2.10", G10, example=2)
+def graph_of_circle_equation(rng: random.Random) -> Problem:
+    # نصف القطر 2: الدائرة التي نصف قطرها r² (خطأ الطالب) لا تتسع لها النافذة مع r أكبر
+    h, k, r = drawn_circle(rng, (2,), widest=4)
+    shown = circle(h, k, r * r)
+    return graph_choice(
+        "2.10",
+        f"أي التمثيلات البيانية الآتية يمثّل الدائرة {shown}؟",
+        (circle_plot(h, k, r), circle_plot(-h, -k, r), circle_plot(k, h, r), circle_plot(h, k, r * r)),
+        {"type": "g10_graph_circle_choice", "equation": shown},
+        ("sign", "swap", "square"),
+        (f"المركز {point(h, k)}، ونصف القطر $r=\\sqrt{{{r * r}}}={r}$.",),
+        "K",
+    )
+
+
+@variant("2.10", G10, example=2)
+def draw_circle_from_equation(rng: random.Random) -> Problem:
+    h, k, r = drawn_circle(rng, (2, 3, 4, 5))
+    ends = ((h - r, k), (h + r, k), (h, k - r), (h, k + r))
+    shown = circle(h, k, r * r)
+    return drawing(
+        "2.10",
+        f"مثّل بيانيًا الدائرة {shown}.",
+        f"دائرة مركزها {point(h, k)} وطول نصف قطرها ${r}$",
+        (
+            f"من الصيغة القياسية: المركز {point(h, k)} و$r=\\sqrt{{{r * r}}}={r}$.",
+            f"نعيّن المركز، ثم أربع نقاط تبعد عنه ${r}$ أفقيًا ورأسيًا: {'، '.join(point(*p) for p in ends)}.",
+            "نرسم دائرة تمر بالنقاط الأربع، فنحصل على التمثيل البياني في الشكل.",
+        ),
+        {"type": "g10_draw_circle", "equation": shown},
+        circle_plot(h, k, r, ends),
     )

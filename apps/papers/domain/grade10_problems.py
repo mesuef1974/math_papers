@@ -3268,21 +3268,22 @@ def circle_equation_from_center_and_radius(rng: random.Random) -> Problem:
     )
 
 
+def center_and_radius(h: int, k: int, length: str) -> str:
+    return f"المركز $({h},{k})$، وطول نصف القطر ${length}$"
+
+
 @variant("2.10", G10, example=2)
 def center_and_radius_from_circle_equation(rng: random.Random) -> Problem:
     h, k = rng.randint(-7, 7), nz(rng, -7, 7)
     shown, r2, _ = radius(rng)
 
-    def text(a: int, b: int, length: str) -> str:
-        return f"المركز $({a},{b})$، وطول نصف القطر ${length}$"
-
-    answer = text(h, k, shown)
+    answer = center_and_radius(h, k, shown)
     wrong, kinds = tagged_wrongs(
         answer,
-        ("sign", text(-h, -k, shown)),
-        ("square", text(h, k, str(r2))),
-        ("sign", text(-h, -k, str(r2))),
-        ("swap", text(k, h, shown)),
+        ("sign", center_and_radius(-h, -k, shown)),
+        ("square", center_and_radius(h, k, str(r2))),
+        ("sign", center_and_radius(-h, -k, str(r2))),
+        ("swap", center_and_radius(k, h, shown)),
     )
     return Problem(
         "2.10",

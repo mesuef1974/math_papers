@@ -1158,6 +1158,56 @@ def assert_g10_draw_system(c):
     assert sp.degree(c["line"], x) == 1 and sp.degree(c["f"], x) == 2
 
 
+def circle_read_from(graph):
+    """(h، k، r) من نقاط المنحنى وحدها: منتصف المدى الأفقي والرأسي، مع التحقق أنه دائرة مغلقة."""
+    (curve,) = graph["curves"]
+    assert curve[0] == curve[-1]
+    xs, ys = [p[0] for p in curve], [p[1] for p in curve]
+    h, k = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    r = (max(xs) - min(xs)) / 2
+    for px, py in curve:
+        assert ((px - h) ** 2 + (py - k) ** 2) ** 0.5 == pytest.approx(r, abs=0.001)
+    # تحيط بالمركز كله: نقاط في الأرباع الأربعة حوله
+    assert {(px > h, py > k) for px, py in curve} == {(a, b) for a in (True, False) for b in (True, False)}
+    assert all(abs(v - round(v)) < 0.001 for v in (h, k, r))
+    return round(h), round(k), round(r)
+
+
+def written_equation(text):
+    """(h، k، r²) من نص المعادلة القياسية «$(x-h)^2+(y-k)^2=r^2$»."""
+    left, right = text.strip("$").split("=")
+    equation = sp.expand(sp.sympify(left.replace("^", "**"), locals={"x": x, "y": sp.Symbol("y")}))
+    y_symbol = sp.Symbol("y")
+    h, k = -equation.coeff(x, 1) / 2, -equation.coeff(y_symbol, 1) / 2
+    return h, k, int(right)
+
+
+def assert_g10_graph_circle(c):
+    h, k, r = circle_read_from(c["graph"])
+    assert c["answer"] == f"المركز $({h},{k})$، وطول نصف القطر ${r}$" == c["text"]
+    assert [(px, py) for px, py, _ in c["graph"]["dots"]] == [(h, k)]
+
+
+def assert_g10_graph_circle_equation(c):
+    h, k, r = circle_read_from(c["graph"])
+    assert written_equation(c["answer"]) == (h, k, r * r)
+    assert c["answer"] == c["text"]
+
+
+def assert_g10_graph_circle_choice(c):
+    shown = [circle_read_from(option) for option in c["options"]]
+    assert len(set(shown)) == 4
+    matching = [(h, k, r * r) == written_equation(c["equation"]) for h, k, r in shown]
+    assert matching == [True, False, False, False]
+
+
+def assert_g10_draw_circle(c):
+    h, k, r = circle_read_from(c["graph"])
+    assert (h, k, r * r) == written_equation(c["equation"])
+    marked = {(px, py) for px, py, _ in c["graph"]["dots"]}
+    assert marked == {(h, k), (h - r, k), (h + r, k), (h, k - r), (h, k + r)}
+
+
 def assert_g10_graph_inequality(c):
     holds = {"<": operator.lt, ">": operator.gt, "<=": operator.le, ">=": operator.ge}[c["op"]]
     for i in range(-27, 28):
@@ -1270,6 +1320,10 @@ CHECKS = {
     "g10_draw_solve": assert_g10_draw_solve,
     "g10_draw_intercepts": assert_g10_draw_intercepts,
     "g10_draw_system": assert_g10_draw_system,
+    "g10_graph_circle": assert_g10_graph_circle,
+    "g10_graph_circle_equation": assert_g10_graph_circle_equation,
+    "g10_graph_circle_choice": assert_g10_graph_circle_choice,
+    "g10_draw_circle": assert_g10_draw_circle,
     "concave_set": assert_concave_set,
     "inflections": assert_inflections,
 }
@@ -1551,8 +1605,8 @@ def test_twenty_question_worksheet_for_every_lesson_and_level():
             assert len(used) == 20, (lesson, level)
 
 
-@pytest.mark.parametrize("lesson", ["1.1", "1.2", "1.3", "2.1", "2.2", "2.5", "2.6", "2.8", "2.9"])
-def test_grade10_parabola_lessons_have_a_drawn_variant(lesson):
+@pytest.mark.parametrize("lesson", ["1.1", "1.2", "1.3", "2.1", "2.2", "2.5", "2.6", "2.8", "2.9", "2.10"])
+def test_grade10_graphed_lessons_have_a_drawn_variant(lesson):
     drawn = [
         fn
         for fn in REGISTRY[(GRADE10_SLUG, lesson)]
