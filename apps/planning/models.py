@@ -20,16 +20,23 @@ class ClassOutcomeRecord(TimeStampedModel):
     """آخر نتيجة بطاقة خروج لشعبة في درس: أعداد ونبض وعوائق بفئات مغلقة. القرار يُشتق منها ولا يُخزَّن."""
 
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="class_outcomes"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="class_outcomes",
+        verbose_name="المعلم",
     )
-    section = models.CharField(max_length=20)
-    lesson = models.ForeignKey("curriculum.Lesson", on_delete=models.PROTECT, related_name="class_outcomes")
-    attempted = models.PositiveSmallIntegerField()
-    correct = models.PositiveSmallIntegerField()
-    pace = models.CharField(max_length=4, default="ok")
-    obstacles = models.JSONField(default=list)
+    section = models.CharField(max_length=20, verbose_name="الشعبة")
+    lesson = models.ForeignKey(
+        "curriculum.Lesson", on_delete=models.PROTECT, related_name="class_outcomes", verbose_name="الدرس"
+    )
+    attempted = models.PositiveSmallIntegerField(verbose_name="عدد المحاولين")
+    correct = models.PositiveSmallIntegerField(verbose_name="عدد المصيبين")
+    pace = models.CharField(max_length=4, default="ok", verbose_name="الوتيرة")
+    obstacles = models.JSONField(default=list, verbose_name="العوائق")
 
     class Meta:
+        verbose_name = "سجل نتائج شعبة"
+        verbose_name_plural = "سجلات نتائج الشعب"
         ordering = ["-updated_at", "-id"]
         constraints = [
             models.UniqueConstraint(
@@ -48,15 +55,21 @@ class ClassOutcomeRecord(TimeStampedModel):
 class LessonRunRecord(TimeStampedModel):
     """تقرير حصة جرت: المخطط مقابل الفعلي لكل طور، كما سجّله وضع الحصة."""
 
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="lesson_runs")
-    section = models.CharField(max_length=20)
-    lesson = models.ForeignKey("curriculum.Lesson", on_delete=models.PROTECT, related_name="lesson_runs")
-    period_minutes = models.PositiveSmallIntegerField()
-    started_at = models.DateTimeField()
-    finished = models.BooleanField(default=False)
-    phases = models.JSONField(default=list)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="lesson_runs", verbose_name="المعلم"
+    )
+    section = models.CharField(max_length=20, verbose_name="الشعبة")
+    lesson = models.ForeignKey(
+        "curriculum.Lesson", on_delete=models.PROTECT, related_name="lesson_runs", verbose_name="الدرس"
+    )
+    period_minutes = models.PositiveSmallIntegerField(verbose_name="زمن الحصة بالدقائق")
+    started_at = models.DateTimeField(verbose_name="بدأت في")
+    finished = models.BooleanField(default=False, verbose_name="انتهت")
+    phases = models.JSONField(default=list, verbose_name="المراحل")
 
     class Meta:
+        verbose_name = "سجل تنفيذ حصة"
+        verbose_name_plural = "سجلات تنفيذ الحصص"
         ordering = ["-started_at", "-id"]
         constraints = [
             models.UniqueConstraint(
@@ -75,17 +88,27 @@ class ObjectiveOverride(TimeStampedModel):
     """نسخة المعلم الشخصية لشرط هدف مثال ومعياره؛ السلوك وفعله وعمقه من ملف الوحدة المعتمد."""
 
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="objective_overrides"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="objective_overrides",
+        verbose_name="المعلم",
     )
     lesson = models.ForeignKey(
-        "curriculum.Lesson", on_delete=models.PROTECT, related_name="objective_overrides"
+        "curriculum.Lesson",
+        on_delete=models.PROTECT,
+        related_name="objective_overrides",
+        verbose_name="الدرس",
     )
-    example = models.PositiveSmallIntegerField()
-    condition = models.CharField(max_length=240)
-    criterion = models.CharField(max_length=240)
-    base_digest = models.CharField(max_length=16)  # بصمة النص المعتمد حين عُدِّل: تغيّرها يجعل النسخة قديمة
+    example = models.PositiveSmallIntegerField(verbose_name="المثال")
+    condition = models.CharField(max_length=240, verbose_name="الشرط")
+    criterion = models.CharField(max_length=240, verbose_name="المعيار")
+    base_digest = models.CharField(
+        max_length=16, verbose_name="تجزئة النص المعتمد"
+    )  # بصمة النص المعتمد حين عُدِّل: تغيّرها يجعل النسخة قديمة
 
     class Meta:
+        verbose_name = "تعديل هدف"
+        verbose_name_plural = "تعديلات الأهداف"
         ordering = ["lesson_id", "example"]
         constraints = [
             models.UniqueConstraint(
@@ -105,24 +128,37 @@ class ObjectiveSuggestion(TimeStampedModel):
     DECISIONS = [(PENDING, "قيد المراجعة"), (ACCEPTED, "مقبول"), (REJECTED, "مرفوض")]
 
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="objective_suggestions"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="objective_suggestions",
+        verbose_name="المعلم",
     )
     lesson = models.ForeignKey(
-        "curriculum.Lesson", on_delete=models.PROTECT, related_name="objective_suggestions"
+        "curriculum.Lesson",
+        on_delete=models.PROTECT,
+        related_name="objective_suggestions",
+        verbose_name="الدرس",
     )
-    example = models.PositiveSmallIntegerField()
-    condition = models.CharField(max_length=240)
-    criterion = models.CharField(max_length=240)
-    base_digest = models.CharField(max_length=16)
-    note = models.CharField(max_length=240, blank=True, default="")
-    decision = models.CharField(max_length=8, choices=DECISIONS, default=PENDING)
+    example = models.PositiveSmallIntegerField(verbose_name="المثال")
+    condition = models.CharField(max_length=240, verbose_name="الشرط")
+    criterion = models.CharField(max_length=240, verbose_name="المعيار")
+    base_digest = models.CharField(max_length=16, verbose_name="تجزئة النص المعتمد")
+    note = models.CharField(max_length=240, blank=True, default="", verbose_name="ملاحظة المعلم")
+    decision = models.CharField(max_length=8, choices=DECISIONS, default=PENDING, verbose_name="القرار")
     decided_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        verbose_name="قرّره",
     )
-    decided_at = models.DateTimeField(null=True, blank=True)
-    decision_note = models.CharField(max_length=240, blank=True, default="")
+    decided_at = models.DateTimeField(null=True, blank=True, verbose_name="تاريخ القرار")
+    decision_note = models.CharField(max_length=240, blank=True, default="", verbose_name="ملاحظة القرار")
 
     class Meta:
+        verbose_name = "اقتراح هدف"
+        verbose_name_plural = "اقتراحات الأهداف"
         ordering = ["-created_at", "-id"]
         permissions = [("decide_objective_suggestion", "يقبل اقتراحات المعلمين لنصوص الأهداف أو يرفضها")]
         constraints = [
@@ -144,13 +180,19 @@ class ObjectiveSuggestion(TimeStampedModel):
 class PrepReview(TimeStampedModel):
     """علامة «راجعتُ أهداف الحصة» بتاريخها وبصمة النصوص التي رآها المعلم؛ تغيّرها يجعل العلامة تحتاج مراجعة."""
 
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="prep_reviews")
-    lesson = models.ForeignKey("curriculum.Lesson", on_delete=models.PROTECT, related_name="prep_reviews")
-    k = models.PositiveSmallIntegerField()
-    digest = models.CharField(max_length=16)
-    reviewed_at = models.DateTimeField()
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="prep_reviews", verbose_name="المعلم"
+    )
+    lesson = models.ForeignKey(
+        "curriculum.Lesson", on_delete=models.PROTECT, related_name="prep_reviews", verbose_name="الدرس"
+    )
+    k = models.PositiveSmallIntegerField(verbose_name="رقم الحصة")
+    digest = models.CharField(max_length=16, verbose_name="تجزئة التحضير")
+    reviewed_at = models.DateTimeField(verbose_name="تاريخ المراجعة")
 
     class Meta:
+        verbose_name = "مراجعة تحضير"
+        verbose_name_plural = "مراجعات التحضير"
         ordering = ["-reviewed_at", "-id"]
         constraints = [
             models.UniqueConstraint(fields=["owner", "lesson", "k"], name="planning_review_one_per_period"),
@@ -166,12 +208,19 @@ class PeriodPrepOverride(TimeStampedModel):
     تمارين. سجل واحد للدرس لأن نقل مثال يمسّ حصتين؛ و`data` بالشكل القانوني (`dump_override`) لا يُحفظ فارغًا."""
 
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="prep_overrides"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="prep_overrides",
+        verbose_name="المعلم",
     )
-    lesson = models.ForeignKey("curriculum.Lesson", on_delete=models.PROTECT, related_name="prep_overrides")
-    data = models.JSONField()
+    lesson = models.ForeignKey(
+        "curriculum.Lesson", on_delete=models.PROTECT, related_name="prep_overrides", verbose_name="الدرس"
+    )
+    data = models.JSONField(verbose_name="البيانات")
 
     class Meta:
+        verbose_name = "تعديل تحضير حصة"
+        verbose_name_plural = "تعديلات تحضير الحصص"
         ordering = ["lesson_id", "owner_id"]
         constraints = [
             models.UniqueConstraint(fields=["owner", "lesson"], name="planning_prep_override_one_per_lesson"),
@@ -184,12 +233,18 @@ class PeriodPrepOverride(TimeStampedModel):
 class DeckBuild(TimeStampedModel):
     """آخر عرض طلبه المعلم لحصة: مفتاحه حين طُلب. مخالفته مفتاحَ تحضيره الحالي تعني أن العرض قديم."""
 
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="deck_builds")
-    lesson = models.ForeignKey("curriculum.Lesson", on_delete=models.PROTECT, related_name="deck_builds")
-    k = models.PositiveSmallIntegerField()
-    key = models.CharField(max_length=200)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="deck_builds", verbose_name="المعلم"
+    )
+    lesson = models.ForeignKey(
+        "curriculum.Lesson", on_delete=models.PROTECT, related_name="deck_builds", verbose_name="الدرس"
+    )
+    k = models.PositiveSmallIntegerField(verbose_name="رقم الحصة")
+    key = models.CharField(max_length=200, verbose_name="مفتاح العرض")
 
     class Meta:
+        verbose_name = "عرض مبني"
+        verbose_name_plural = "العروض المبنية"
         ordering = ["-updated_at", "-id"]
         constraints = [
             models.UniqueConstraint(
@@ -214,14 +269,19 @@ class SectionStudent(TimeStampedModel):
     """طالب في شعبة معلم: رقم القيد والاسم الأول واسم العائلة فقط، لا اسم رباعي ولا أي بيان آخر (تقليل البيانات)."""
 
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="section_students"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="section_students",
+        verbose_name="المعلم",
     )
-    section = models.CharField(max_length=20)
-    enrollment_no = models.CharField(max_length=ENROLLMENT_LENGTH)
-    first_name = models.CharField(max_length=STUDENT_NAME_LENGTH)
-    last_name = models.CharField(max_length=STUDENT_NAME_LENGTH)
+    section = models.CharField(max_length=20, verbose_name="الشعبة")
+    enrollment_no = models.CharField(max_length=ENROLLMENT_LENGTH, verbose_name="رقم القيد")
+    first_name = models.CharField(max_length=STUDENT_NAME_LENGTH, verbose_name="الاسم الأول")
+    last_name = models.CharField(max_length=STUDENT_NAME_LENGTH, verbose_name="اسم العائلة")
 
     class Meta:
+        verbose_name = "طالب شعبة"
+        verbose_name_plural = "طلاب الشعب"
         ordering = ["section", "enrollment_no"]
         constraints = [
             models.UniqueConstraint(
@@ -236,15 +296,23 @@ class SectionStudent(TimeStampedModel):
 class ItemResult(TimeStampedModel):
     """اختيار طالب في بند من بنك البنود (الدرس والمثال والبذرة تعيّنه). الصحة ونوع الخطأ مشتقان من البنك عند الحفظ."""
 
-    student = models.ForeignKey(SectionStudent, on_delete=models.CASCADE, related_name="results")
-    lesson = models.ForeignKey("curriculum.Lesson", on_delete=models.PROTECT, related_name="item_results")
-    example = models.PositiveSmallIntegerField()
-    seed = models.PositiveIntegerField()
-    choice = models.PositiveSmallIntegerField()
-    correct = models.BooleanField()
-    error_kind = models.CharField(max_length=16, blank=True, default="")  # مفتاح من ERROR_KINDS، وفارغ للصحيح
+    student = models.ForeignKey(
+        SectionStudent, on_delete=models.CASCADE, related_name="results", verbose_name="الطالب"
+    )
+    lesson = models.ForeignKey(
+        "curriculum.Lesson", on_delete=models.PROTECT, related_name="item_results", verbose_name="الدرس"
+    )
+    example = models.PositiveSmallIntegerField(verbose_name="المثال")
+    seed = models.PositiveIntegerField(verbose_name="البذرة")
+    choice = models.PositiveSmallIntegerField(verbose_name="الاختيار")
+    correct = models.BooleanField(verbose_name="صحيح")
+    error_kind = models.CharField(
+        max_length=16, blank=True, default="", verbose_name="نوع الخطأ"
+    )  # مفتاح من ERROR_KINDS، وفارغ للصحيح
 
     class Meta:
+        verbose_name = "نتيجة بند"
+        verbose_name_plural = "نتائج البنود"
         ordering = ["student_id", "lesson_id", "example", "seed"]
         constraints = [
             models.UniqueConstraint(
@@ -267,15 +335,21 @@ class ItemResult(TimeStampedModel):
 class Assignment(TimeStampedModel):
     """ورقة من باقة حصة كما سُلّمت للمعلم: بنودها لقطات، وتُعاد حين تتغير بصمة تحضيرها (`prep_digest`) وحدها."""
 
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="assignments")
-    lesson = models.ForeignKey("curriculum.Lesson", on_delete=models.PROTECT, related_name="assignments")
-    period = models.PositiveSmallIntegerField()
-    kind = models.CharField(max_length=12)  # مفاتيح `lesson_package.TITLES`
-    order = models.PositiveSmallIntegerField()
-    prep_digest = models.CharField(max_length=64)
-    recipe = models.JSONField()  # العنوان وعدد النسخ في الصفحة وأهداف أمثلة الورقة
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="assignments", verbose_name="المعلم"
+    )
+    lesson = models.ForeignKey(
+        "curriculum.Lesson", on_delete=models.PROTECT, related_name="assignments", verbose_name="الدرس"
+    )
+    period = models.PositiveSmallIntegerField(verbose_name="رقم الحصة")
+    kind = models.CharField(max_length=12, verbose_name="النوع")  # مفاتيح `lesson_package.TITLES`
+    order = models.PositiveSmallIntegerField(verbose_name="الترتيب")
+    prep_digest = models.CharField(max_length=64, verbose_name="تجزئة التحضير")
+    recipe = models.JSONField(verbose_name="الوصفة")  # العنوان وعدد النسخ في الصفحة وأهداف أمثلة الورقة
 
     class Meta:
+        verbose_name = "واجب"
+        verbose_name_plural = "الواجبات"
         ordering = ["owner_id", "lesson_id", "period", "order"]
         constraints = [
             models.UniqueConstraint(
@@ -288,11 +362,15 @@ class Assignment(TimeStampedModel):
 
 
 class AssignmentItem(models.Model):
-    assignment = models.ForeignKey(Assignment, on_delete=models.CASCADE, related_name="items")
-    order = models.PositiveSmallIntegerField()
-    snapshot = models.JSONField()  # `package_print.entry_snapshot`
+    assignment = models.ForeignKey(
+        Assignment, on_delete=models.CASCADE, related_name="items", verbose_name="الواجب"
+    )
+    order = models.PositiveSmallIntegerField(verbose_name="الترتيب")
+    snapshot = models.JSONField(verbose_name="اللقطة")  # `package_print.entry_snapshot`
 
     class Meta:
+        verbose_name = "بند واجب"
+        verbose_name_plural = "بنود الواجبات"
         ordering = ["assignment_id", "order"]
         constraints = [
             models.UniqueConstraint(fields=["assignment", "order"], name="planning_assignment_item_order")

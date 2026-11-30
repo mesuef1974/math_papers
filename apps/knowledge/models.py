@@ -30,9 +30,13 @@ class Bloom(models.TextChoices):
 class Standard(models.Model):
     """معيار من معايير المنهج مثل 12A.3.4."""
 
-    code = models.CharField(max_length=16, unique=True)  # يحمل صفه في بادئته، ففرادته عامة لكل المقررات
+    code = models.CharField(
+        max_length=16, unique=True, verbose_name="الرمز"
+    )  # يحمل صفه في بادئته، ففرادته عامة لكل المقررات
 
     class Meta:
+        verbose_name = "معيار"
+        verbose_name_plural = "المعايير"
         ordering = ["code"]
 
     def __str__(self) -> str:
@@ -42,9 +46,11 @@ class Standard(models.Model):
 class Practice(models.Model):
     """ممارسة رياضية من ممارسات المنهج مثل MP.4."""
 
-    code = models.CharField(max_length=8, unique=True)
+    code = models.CharField(max_length=8, unique=True, verbose_name="الرمز")
 
     class Meta:
+        verbose_name = "ممارسة رياضية"
+        verbose_name_plural = "الممارسات الرياضية"
         ordering = ["code"]
 
     def __str__(self) -> str:
@@ -62,28 +68,42 @@ class Status(models.TextChoices):
 
 
 class LessonProfile(models.Model):
-    lesson = models.OneToOneField(Lesson, on_delete=models.CASCADE, related_name="profile")
+    lesson = models.OneToOneField(
+        Lesson, on_delete=models.CASCADE, related_name="profile", verbose_name="الدرس"
+    )
     # أصل ملف الدرس وحالته؛ تنطبق على بنوده كلها (الأهداف والأمثلة والتمارين...).
-    source = models.CharField(max_length=10, choices=Source.choices, default=Source.AUTHORED)
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.REVIEWED)
-    title_en = models.CharField(max_length=160, blank=True)
-    objective = models.TextField(blank=True)
-    rationale = models.TextField(blank=True)  # لماذا نتعلمه
-    motivation = models.TextField(blank=True)  # تحفيز بداية الدرس
-    self_assessment = models.JSONField(default=list, blank=True)  # أرقام تمارين التقييم الذاتي
-    standards = models.ManyToManyField(Standard, related_name="lessons", blank=True)
-    practices = models.ManyToManyField(Practice, related_name="lessons", blank=True)
+    source = models.CharField(
+        max_length=10, choices=Source.choices, default=Source.AUTHORED, verbose_name="الأصل"
+    )
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.REVIEWED, verbose_name="الحالة"
+    )
+    title_en = models.CharField(max_length=160, blank=True, verbose_name="العنوان بالإنجليزية")
+    objective = models.TextField(blank=True, verbose_name="هدف الدرس")
+    rationale = models.TextField(blank=True, verbose_name="لماذا نتعلمه")  # لماذا نتعلمه
+    motivation = models.TextField(blank=True, verbose_name="التحفيز")  # تحفيز بداية الدرس
+    self_assessment = models.JSONField(
+        default=list, blank=True, verbose_name="تمارين التقييم الذاتي"
+    )  # أرقام تمارين التقييم الذاتي
+    standards = models.ManyToManyField(Standard, related_name="lessons", blank=True, verbose_name="المعايير")
+    practices = models.ManyToManyField(Practice, related_name="lessons", blank=True, verbose_name="الممارسات")
     # مواصفة الدرس العددية. فارغ = لم يُستخرج (لا يُخمَّن)، وليس صفرًا.
-    task_basic = models.CharField(max_length=40, blank=True)  # مدى تمارين دليل المهام الأساسي
-    task_advanced = models.CharField(max_length=40, blank=True)
-    quiz_depths = models.JSONField(default=list, blank=True)  # أعماق المعرفة لاختبار الدرس
-    exercises_total = models.PositiveSmallIntegerField(null=True, blank=True)
-    vocab_new = models.PositiveSmallIntegerField(null=True, blank=True)
-    vocab_review = models.PositiveSmallIntegerField(null=True, blank=True)
+    task_basic = models.CharField(
+        max_length=40, blank=True, verbose_name="دليل المهام: الأساسي"
+    )  # مدى تمارين دليل المهام الأساسي
+    task_advanced = models.CharField(max_length=40, blank=True, verbose_name="دليل المهام: المتقدم")
+    quiz_depths = models.JSONField(
+        default=list, blank=True, verbose_name="أعماق اختبار الدرس"
+    )  # أعماق المعرفة لاختبار الدرس
+    exercises_total = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="عدد التمارين")
+    vocab_new = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="المصطلحات الجديدة")
+    vocab_review = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="مصطلحات المراجعة")
     # صفحات التمارين المطبوعة: مديات {first, last, page} (domain/exercise_pages.py)؛ فارغ = لم تُستخرج
-    exercise_pages = models.JSONField(default=list, blank=True)
+    exercise_pages = models.JSONField(default=list, blank=True, verbose_name="صفحات التمارين")
 
     class Meta:
+        verbose_name = "ملف درس"
+        verbose_name_plural = "ملفات الدروس"
         ordering = ["lesson__course_id", "lesson__unit", "lesson__number", "lesson__code"]
 
     def __str__(self) -> str:
@@ -116,13 +136,19 @@ class LessonItem(models.Model):
         SOLUTION_STYLE = "solution_style", "أسلوب الحل النموذجي"
         PEARL = "pearl", "درّة للتحضير"
 
-    profile = models.ForeignKey(LessonProfile, on_delete=models.CASCADE, related_name="items")
-    kind = models.CharField(max_length=16, choices=Kind.choices)
-    order = models.PositiveSmallIntegerField(default=1)
-    label = models.CharField(max_length=80, blank=True)  # عنوان الصندوق كما في الدليل إن اختلف عن النوع
-    text = models.TextField()
+    profile = models.ForeignKey(
+        LessonProfile, on_delete=models.CASCADE, related_name="items", verbose_name="ملف الدرس"
+    )
+    kind = models.CharField(max_length=16, choices=Kind.choices, verbose_name="النوع")
+    order = models.PositiveSmallIntegerField(default=1, verbose_name="الترتيب")
+    label = models.CharField(
+        max_length=80, blank=True, verbose_name="التسمية"
+    )  # عنوان الصندوق كما في الدليل إن اختلف عن النوع
+    text = models.TextField(verbose_name="النص")
 
     class Meta:
+        verbose_name = "بند درس"
+        verbose_name_plural = "بنود الدروس"
         ordering = ["profile_id", "kind", "order"]
         constraints = [
             models.UniqueConstraint(fields=["profile", "kind", "order"], name="unique_lesson_item")
@@ -135,12 +161,16 @@ class LessonItem(models.Model):
 class LessonObjective(models.Model):
     """هدف تعلم مرتب بمستوى بلوم. النص فارغ للمصادر التي لا يدخل نصها المستودع."""
 
-    profile = models.ForeignKey(LessonProfile, on_delete=models.CASCADE, related_name="objectives")
-    order = models.PositiveSmallIntegerField()
-    bloom = models.CharField(max_length=12)  # قيم Bloom أو unclassified
-    text = models.TextField(blank=True)
+    profile = models.ForeignKey(
+        LessonProfile, on_delete=models.CASCADE, related_name="objectives", verbose_name="ملف الدرس"
+    )
+    order = models.PositiveSmallIntegerField(verbose_name="الترتيب")
+    bloom = models.CharField(max_length=12, verbose_name="مستوى بلوم")  # قيم Bloom أو unclassified
+    text = models.TextField(blank=True, verbose_name="النص")
 
     class Meta:
+        verbose_name = "هدف درس"
+        verbose_name_plural = "أهداف الدروس"
         ordering = ["profile_id", "order"]
         constraints = [models.UniqueConstraint(fields=["profile", "order"], name="unique_lesson_objective")]
 
@@ -155,14 +185,18 @@ class ExerciseGroup(models.Model):
         TRY = "try", "تمرين المثال"
         PRACTICE = "practice", "تمارين الدرس"
 
-    profile = models.ForeignKey(LessonProfile, on_delete=models.CASCADE, related_name="exercise_groups")
-    order = models.PositiveSmallIntegerField()
-    example = models.PositiveSmallIntegerField()
-    dok = models.PositiveSmallIntegerField()
-    exercises = models.JSONField(default=list)
-    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.TRY)
+    profile = models.ForeignKey(
+        LessonProfile, on_delete=models.CASCADE, related_name="exercise_groups", verbose_name="ملف الدرس"
+    )
+    order = models.PositiveSmallIntegerField(verbose_name="الترتيب")
+    example = models.PositiveSmallIntegerField(verbose_name="المثال")
+    dok = models.PositiveSmallIntegerField(verbose_name="مستوى عمق المعرفة")
+    exercises = models.JSONField(default=list, verbose_name="أرقام التمارين")
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.TRY, verbose_name="النوع")
 
     class Meta:
+        verbose_name = "مجموعة تمارين"
+        verbose_name_plural = "مجموعات التمارين"
         ordering = ["profile_id", "order"]
         constraints = [models.UniqueConstraint(fields=["profile", "order"], name="unique_exercise_group")]
 
@@ -181,18 +215,27 @@ class BookExerciseLink(models.Model):
         DERIVED = "derived", "مشتق"
         GUIDE = "guide", "دليل المعلم"
 
-    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="exercise_links")
-    kind = models.CharField(max_length=10, choices=ExerciseGroup.Kind.choices)
-    number = models.PositiveSmallIntegerField()
-    example = models.PositiveSmallIntegerField()
-    dok = models.PositiveSmallIntegerField()
-    provenance = models.CharField(max_length=16, choices=Provenance.choices)
-    reviewed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    lesson = models.ForeignKey(
+        Lesson, on_delete=models.CASCADE, related_name="exercise_links", verbose_name="الدرس"
     )
-    reviewed_at = models.DateTimeField(null=True, blank=True)
+    kind = models.CharField(max_length=10, choices=ExerciseGroup.Kind.choices, verbose_name="النوع")
+    number = models.PositiveSmallIntegerField(verbose_name="رقم التمرين")
+    example = models.PositiveSmallIntegerField(verbose_name="المثال")
+    dok = models.PositiveSmallIntegerField(verbose_name="مستوى عمق المعرفة")
+    provenance = models.CharField(max_length=16, choices=Provenance.choices, verbose_name="مصدر الربط")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        verbose_name="راجعه",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name="تاريخ المراجعة")
 
     class Meta:
+        verbose_name = "ربط تمرين كتاب"
+        verbose_name_plural = "روابط تمارين الكتاب"
         ordering = ["lesson_id", "kind", "number", "example"]
         constraints = [
             models.UniqueConstraint(
@@ -205,11 +248,15 @@ class BookExerciseLink(models.Model):
 
 
 class Term(models.Model):
-    profile = models.ForeignKey(LessonProfile, on_delete=models.CASCADE, related_name="terms")
-    ar = models.CharField(max_length=120)
-    en = models.CharField(max_length=120, blank=True)
+    profile = models.ForeignKey(
+        LessonProfile, on_delete=models.CASCADE, related_name="terms", verbose_name="ملف الدرس"
+    )
+    ar = models.CharField(max_length=120, verbose_name="بالعربية")
+    en = models.CharField(max_length=120, blank=True, verbose_name="بالإنجليزية")
 
     class Meta:
+        verbose_name = "مصطلح"
+        verbose_name_plural = "المصطلحات"
         ordering = ["profile_id", "ar"]
         constraints = [models.UniqueConstraint(fields=["profile", "ar"], name="unique_lesson_term")]
 
@@ -220,15 +267,23 @@ class Term(models.Model):
 class WorkedExample(models.Model):
     """مثال محلول في الدرس: المهارة وطرائقها، لا نصه."""
 
-    profile = models.ForeignKey(LessonProfile, on_delete=models.CASCADE, related_name="examples")
-    number = models.PositiveSmallIntegerField()
-    page = models.PositiveSmallIntegerField(null=True, blank=True)  # صفحته المطبوعة في كتاب الطالب إن عُرفت
-    skill = models.TextField()
-    representation = models.CharField(max_length=60, blank=True)
-    representations = models.JSONField(default=list, blank=True)  # التمثيلات من قائمة مغلقة
-    methods = models.JSONField(default=list, blank=True)
+    profile = models.ForeignKey(
+        LessonProfile, on_delete=models.CASCADE, related_name="examples", verbose_name="ملف الدرس"
+    )
+    number = models.PositiveSmallIntegerField(verbose_name="رقم المثال")
+    page = models.PositiveSmallIntegerField(
+        null=True, blank=True, verbose_name="الصفحة"
+    )  # صفحته المطبوعة في كتاب الطالب إن عُرفت
+    skill = models.TextField(verbose_name="المهارة")
+    representation = models.CharField(max_length=60, blank=True, verbose_name="التمثيل")
+    representations = models.JSONField(
+        default=list, blank=True, verbose_name="التمثيلات"
+    )  # التمثيلات من قائمة مغلقة
+    methods = models.JSONField(default=list, blank=True, verbose_name="الطرائق")
 
     class Meta:
+        verbose_name = "مثال محلول"
+        verbose_name_plural = "الأمثلة المحلولة"
         ordering = ["profile_id", "number"]
         constraints = [models.UniqueConstraint(fields=["profile", "number"], name="unique_lesson_example")]
 
@@ -247,19 +302,27 @@ class ExerciseTemplate(models.Model):
         EXTENSION = "extension", "توسيع الأفكار"
         GROUP = "group", "نشاط جماعي"
 
-    profile = models.ForeignKey(LessonProfile, on_delete=models.CASCADE, related_name="templates")
-    order = models.PositiveSmallIntegerField()
-    label = models.CharField(max_length=40)  # نطاق أرقام التمارين في الدليل
-    directive_template = models.TextField(blank=True)
-    skill = models.TextField()
-    representation = models.CharField(max_length=60, blank=True)
-    level = models.CharField(max_length=1, choices=Level.choices, blank=True)
-    bloom = models.CharField(max_length=8, choices=Bloom.choices, blank=True)
-    inference_note = models.TextField(blank=True)  # تحفظ على المستوى أو بلوم المستنتجين
-    count = models.PositiveSmallIntegerField(default=1)
-    category = models.CharField(max_length=14, choices=Category.choices, default=Category.PRACTICE)
+    profile = models.ForeignKey(
+        LessonProfile, on_delete=models.CASCADE, related_name="templates", verbose_name="ملف الدرس"
+    )
+    order = models.PositiveSmallIntegerField(verbose_name="الترتيب")
+    label = models.CharField(max_length=40, verbose_name="التسمية")  # نطاق أرقام التمارين في الدليل
+    directive_template = models.TextField(blank=True, verbose_name="قالب التعليمة")
+    skill = models.TextField(verbose_name="المهارة")
+    representation = models.CharField(max_length=60, blank=True, verbose_name="التمثيل")
+    level = models.CharField(max_length=1, choices=Level.choices, blank=True, verbose_name="المستوى")
+    bloom = models.CharField(max_length=8, choices=Bloom.choices, blank=True, verbose_name="مستوى بلوم")
+    inference_note = models.TextField(
+        blank=True, verbose_name="ملاحظة الاستنتاج"
+    )  # تحفظ على المستوى أو بلوم المستنتجين
+    count = models.PositiveSmallIntegerField(default=1, verbose_name="العدد")
+    category = models.CharField(
+        max_length=14, choices=Category.choices, default=Category.PRACTICE, verbose_name="الفئة"
+    )
 
     class Meta:
+        verbose_name = "قالب تمرين"
+        verbose_name_plural = "قوالب التمارين"
         ordering = ["profile_id", "order"]
         constraints = [models.UniqueConstraint(fields=["profile", "order"], name="unique_lesson_template")]
 
@@ -272,14 +335,16 @@ class ExerciseTemplate(models.Model):
 
 
 class UnitProfile(models.Model):
-    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="units")
-    unit = models.PositiveSmallIntegerField()
-    title = models.CharField(max_length=120)
-    big_idea = models.TextField(blank=True)
-    approach = models.TextField(blank=True)
-    context = models.TextField(blank=True)  # تاريخ أو تطبيق يفتتح به الدليل الوحدة
+    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="units", verbose_name="المقرر")
+    unit = models.PositiveSmallIntegerField(verbose_name="الوحدة")
+    title = models.CharField(max_length=120, verbose_name="العنوان")
+    big_idea = models.TextField(blank=True, verbose_name="الفكرة الكبرى")
+    approach = models.TextField(blank=True, verbose_name="المقاربة")
+    context = models.TextField(blank=True, verbose_name="السياق")  # تاريخ أو تطبيق يفتتح به الدليل الوحدة
 
     class Meta:
+        verbose_name = "ملف وحدة"
+        verbose_name_plural = "ملفات الوحدات"
         ordering = ["course_id", "unit"]
         constraints = [models.UniqueConstraint(fields=["course", "unit"], name="unique_unit_per_course")]
 
@@ -288,11 +353,17 @@ class UnitProfile(models.Model):
 
 
 class UnitProject(models.Model):
-    unit = models.OneToOneField(UnitProfile, on_delete=models.CASCADE, related_name="project")
-    goal = models.TextField()
-    context = models.TextField(blank=True)
-    data_used = models.TextField(blank=True)
-    tasks = models.JSONField(default=list, blank=True)
+    unit = models.OneToOneField(
+        UnitProfile, on_delete=models.CASCADE, related_name="project", verbose_name="الوحدة"
+    )
+    goal = models.TextField(verbose_name="الهدف")
+    context = models.TextField(blank=True, verbose_name="السياق")
+    data_used = models.TextField(blank=True, verbose_name="البيانات المستخدمة")
+    tasks = models.JSONField(default=list, blank=True, verbose_name="المهام")
+
+    class Meta:
+        verbose_name = "مشروع وحدة"
+        verbose_name_plural = "مشاريع الوحدات"
 
     def __str__(self) -> str:
         return f"مشروع الوحدة {self.unit_id}"
@@ -301,13 +372,17 @@ class UnitProject(models.Model):
 class PedagogyNote(models.Model):
     """مبدأ تربوي عام من تمهيد الدليل، مثل قاعدة الطرائق الأربع. أساس لتحضير الدروس في المرحلة الثانية."""
 
-    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="pedagogy")
-    slug = models.SlugField(max_length=48)
-    title = models.CharField(max_length=120)
-    text = models.TextField()
-    order = models.PositiveSmallIntegerField(default=1)
+    course = models.ForeignKey(
+        Course, on_delete=models.PROTECT, related_name="pedagogy", verbose_name="المقرر"
+    )
+    slug = models.SlugField(max_length=48, verbose_name="المعرّف")
+    title = models.CharField(max_length=120, verbose_name="العنوان")
+    text = models.TextField(verbose_name="النص")
+    order = models.PositiveSmallIntegerField(default=1, verbose_name="الترتيب")
 
     class Meta:
+        verbose_name = "ملاحظة تربوية"
+        verbose_name_plural = "الملاحظات التربوية"
         ordering = ["course_id", "order", "slug"]
         constraints = [models.UniqueConstraint(fields=["course", "slug"], name="unique_pedagogy_per_course")]
 
@@ -318,13 +393,17 @@ class PedagogyNote(models.Model):
 class KnowledgeRelease(models.Model):
     """إصدار تحميل: ما حُمِّل لمقرر ولأي نسخة مخطط وبأي تجزئة محتوى. صف جديد حين تتغير التجزئة فقط."""
 
-    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="knowledge_releases")
-    schema_version = models.PositiveSmallIntegerField()
-    content_hash = models.CharField(max_length=64)
-    report = models.JSONField(default=dict, blank=True)  # ما تغيّر في هذا التحميل
-    created_at = models.DateTimeField(auto_now_add=True)
+    course = models.ForeignKey(
+        Course, on_delete=models.PROTECT, related_name="knowledge_releases", verbose_name="المقرر"
+    )
+    schema_version = models.PositiveSmallIntegerField(verbose_name="إصدار المخطط")
+    content_hash = models.CharField(max_length=64, verbose_name="تجزئة المحتوى")
+    report = models.JSONField(default=dict, blank=True, verbose_name="التقرير")  # ما تغيّر في هذا التحميل
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="أُنشئ في")
 
     class Meta:
+        verbose_name = "إصدار معرفة"
+        verbose_name_plural = "إصدارات المعرفة"
         ordering = ["-created_at", "-id"]
         indexes = [models.Index(fields=["course", "-created_at"], name="knowledge_release_latest")]
 
@@ -335,15 +414,19 @@ class KnowledgeRelease(models.Model):
 class ExampleObjective(models.Model):
     """هدف مثال من ملف وحدة معتمد. المثال بمفتاح (الدرس، رقمه) لأن صفوف `WorkedExample` يعاد إنشاؤها عند التحميل."""
 
-    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="example_objectives")
-    example = models.PositiveSmallIntegerField()
-    dok = models.PositiveSmallIntegerField()
-    verb = models.CharField(max_length=16)
-    behavior = models.CharField(max_length=240)
-    condition = models.CharField(max_length=240)
-    criterion = models.CharField(max_length=240)
+    lesson = models.ForeignKey(
+        Lesson, on_delete=models.CASCADE, related_name="example_objectives", verbose_name="الدرس"
+    )
+    example = models.PositiveSmallIntegerField(verbose_name="المثال")
+    dok = models.PositiveSmallIntegerField(verbose_name="مستوى عمق المعرفة")
+    verb = models.CharField(max_length=16, verbose_name="الفعل")
+    behavior = models.CharField(max_length=240, verbose_name="السلوك")
+    condition = models.CharField(max_length=240, verbose_name="الشرط")
+    criterion = models.CharField(max_length=240, verbose_name="المعيار")
 
     class Meta:
+        verbose_name = "هدف مثال"
+        verbose_name_plural = "أهداف الأمثلة"
         ordering = ["lesson_id", "example"]
         constraints = [models.UniqueConstraint(fields=["lesson", "example"], name="unique_example_objective")]
 
@@ -354,11 +437,17 @@ class ExampleObjective(models.Model):
 class ExampleStandard(models.Model):
     """معيار يقيسه مثال، بمفتاح المثال نفسه."""
 
-    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="example_standards")
-    example = models.PositiveSmallIntegerField()
-    standard = models.ForeignKey(Standard, on_delete=models.PROTECT, related_name="example_links")
+    lesson = models.ForeignKey(
+        Lesson, on_delete=models.CASCADE, related_name="example_standards", verbose_name="الدرس"
+    )
+    example = models.PositiveSmallIntegerField(verbose_name="المثال")
+    standard = models.ForeignKey(
+        Standard, on_delete=models.PROTECT, related_name="example_links", verbose_name="المعيار"
+    )
 
     class Meta:
+        verbose_name = "معيار مثال"
+        verbose_name_plural = "معايير الأمثلة"
         ordering = ["lesson_id", "example", "standard_id"]
         constraints = [
             models.UniqueConstraint(fields=["lesson", "example", "standard"], name="unique_example_standard")

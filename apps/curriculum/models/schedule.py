@@ -15,14 +15,22 @@ from .sources import SourceDocument
 class AcademicCalendar(models.Model):
     """تقويم سنة أكاديمية واحد يشترك فيه كل المقررات."""
 
-    year = models.CharField(max_length=ACADEMIC_YEAR_LENGTH, unique=True)
-    weekdays = models.JSONField(default=list)  # أيام الدوام بأسمائها المختصرة: ["sun", "mon", ...]
-    grades = models.JSONField(default=list, blank=True)  # الصفوف التي تحقّقنا من تواريخها
-    verified_primary = models.BooleanField(default=False)  # أُخذ من نشرة الوزارة نفسها لا من ناقل عنها
-    source_note = models.TextField(blank=True)
-    notes = models.JSONField(default=list, blank=True)  # ما لم يُعرف بعد
+    year = models.CharField(max_length=ACADEMIC_YEAR_LENGTH, unique=True, verbose_name="العام الأكاديمي")
+    weekdays = models.JSONField(
+        default=list, verbose_name="أيام الدراسة"
+    )  # أيام الدوام بأسمائها المختصرة: ["sun", "mon", ...]
+    grades = models.JSONField(
+        default=list, blank=True, verbose_name="الصفوف"
+    )  # الصفوف التي تحقّقنا من تواريخها
+    verified_primary = models.BooleanField(
+        default=False, verbose_name="موثَّق من المصدر الأصلي"
+    )  # أُخذ من نشرة الوزارة نفسها لا من ناقل عنها
+    source_note = models.TextField(blank=True, verbose_name="ملاحظة المصدر")
+    notes = models.JSONField(default=list, blank=True, verbose_name="ملاحظات")  # ما لم يُعرف بعد
 
     class Meta:
+        verbose_name = "تقويم أكاديمي"
+        verbose_name_plural = "التقاويم الأكاديمية"
         ordering = ["-year"]
 
     def __str__(self) -> str:
@@ -30,12 +38,16 @@ class AcademicCalendar(models.Model):
 
 
 class CalendarTerm(models.Model):
-    calendar = models.ForeignKey(AcademicCalendar, on_delete=models.CASCADE, related_name="terms")
-    semester = models.PositiveSmallIntegerField()
-    start = models.DateField()
-    end = models.DateField()  # آخر يوم يصلح للتدريس (شامل)
+    calendar = models.ForeignKey(
+        AcademicCalendar, on_delete=models.CASCADE, related_name="terms", verbose_name="التقويم"
+    )
+    semester = models.PositiveSmallIntegerField(verbose_name="الفصل الدراسي")
+    start = models.DateField(verbose_name="البداية")
+    end = models.DateField(verbose_name="النهاية")  # آخر يوم يصلح للتدريس (شامل)
 
     class Meta:
+        verbose_name = "فصل دراسي"
+        verbose_name_plural = "الفصول الدراسية"
         ordering = ["calendar_id", "semester"]
         constraints = [
             models.UniqueConstraint(fields=["calendar", "semester"], name="unique_calendar_term"),
@@ -57,14 +69,18 @@ class CalendarEvent(models.Model):
         HOLIDAY = "holiday", "عطلة رسمية"
         OTHER = "other", "أخرى"
 
-    term = models.ForeignKey(CalendarTerm, on_delete=models.CASCADE, related_name="events")
-    kind = models.CharField(max_length=8, choices=Kind.choices)
-    start = models.DateField()
-    end = models.DateField()
-    label = models.CharField(max_length=120, blank=True)
-    grades = models.JSONField(default=list, blank=True)
+    term = models.ForeignKey(
+        CalendarTerm, on_delete=models.CASCADE, related_name="events", verbose_name="الفصل الدراسي"
+    )
+    kind = models.CharField(max_length=8, choices=Kind.choices, verbose_name="النوع")
+    start = models.DateField(verbose_name="البداية")
+    end = models.DateField(verbose_name="النهاية")
+    label = models.CharField(max_length=120, blank=True, verbose_name="التسمية")
+    grades = models.JSONField(default=list, blank=True, verbose_name="الصفوف")
 
     class Meta:
+        verbose_name = "حدث تقويم"
+        verbose_name_plural = "أحداث التقويم"
         ordering = ["term_id", "start", "kind"]
         constraints = [
             models.UniqueConstraint(fields=["term", "kind", "start"], name="unique_calendar_event"),
@@ -80,18 +96,33 @@ class CalendarEvent(models.Model):
 class TermPlan(models.Model):
     """الخطة الفصلية للوزارة لمقرر: الفصل والسنة من المقرر نفسه."""
 
-    course = models.OneToOneField(Course, on_delete=models.PROTECT, related_name="term_plan")
-    source = models.ForeignKey(
-        SourceDocument, on_delete=models.PROTECT, null=True, blank=True, related_name="term_plans"
+    course = models.OneToOneField(
+        Course, on_delete=models.PROTECT, related_name="term_plan", verbose_name="المقرر"
     )
-    sessions_per_week = models.PositiveSmallIntegerField(default=5)
+    source = models.ForeignKey(
+        SourceDocument,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="term_plans",
+        verbose_name="المصدر",
+    )
+    sessions_per_week = models.PositiveSmallIntegerField(default=5, verbose_name="الحصص في الأسبوع")
     # أسبوعا اختبارات تنصّ الخطة على حصص فيهما رغم الإغلاق
-    class_during_exams_start = models.DateField(null=True, blank=True)
-    class_during_exams_end = models.DateField(null=True, blank=True)
-    lost_days = models.JSONField(default=list, blank=True)  # تواريخ ISO لأيام تنقص فيها الحصص
-    notes = models.JSONField(default=list, blank=True)  # افتراضات موثّقة وما لم يُعرف
+    class_during_exams_start = models.DateField(
+        null=True, blank=True, verbose_name="بداية الدراسة أثناء الاختبارات"
+    )
+    class_during_exams_end = models.DateField(
+        null=True, blank=True, verbose_name="نهاية الدراسة أثناء الاختبارات"
+    )
+    lost_days = models.JSONField(
+        default=list, blank=True, verbose_name="الأيام المفقودة"
+    )  # تواريخ ISO لأيام تنقص فيها الحصص
+    notes = models.JSONField(default=list, blank=True, verbose_name="ملاحظات")  # افتراضات موثّقة وما لم يُعرف
 
     class Meta:
+        verbose_name = "خطة فصلية"
+        verbose_name_plural = "الخطط الفصلية"
         ordering = ["course_id"]
         constraints = [
             models.CheckConstraint(
@@ -106,12 +137,16 @@ class TermPlan(models.Model):
 
 
 class PlanWeek(models.Model):
-    plan = models.ForeignKey(TermPlan, on_delete=models.CASCADE, related_name="weeks")
-    number = models.PositiveSmallIntegerField()
-    start = models.DateField()
-    end = models.DateField()
+    plan = models.ForeignKey(
+        TermPlan, on_delete=models.CASCADE, related_name="weeks", verbose_name="الخطة الفصلية"
+    )
+    number = models.PositiveSmallIntegerField(verbose_name="رقم الأسبوع")
+    start = models.DateField(verbose_name="البداية")
+    end = models.DateField(verbose_name="النهاية")
 
     class Meta:
+        verbose_name = "أسبوع خطة"
+        verbose_name_plural = "أسابيع الخطة"
         ordering = ["plan_id", "number"]
         constraints = [
             models.UniqueConstraint(fields=["plan", "number"], name="unique_plan_week"),
@@ -138,18 +173,26 @@ class PlanEntry(models.Model):
         MIDTERM = "midterm", "منتصف الفصل"
         FINAL = "final", "نهاية الفصل"
 
-    week = models.ForeignKey(PlanWeek, on_delete=models.CASCADE, related_name="entries")
-    order = models.PositiveSmallIntegerField()
-    kind = models.CharField(max_length=12, choices=Kind.choices)
-    periods = models.PositiveSmallIntegerField()
-    lesson = models.ForeignKey(Lesson, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
-    unit = models.PositiveSmallIntegerField(null=True, blank=True)  # لاختبار الوحدة
-    scope = models.CharField(max_length=8, choices=ExamScope.choices, blank=True)  # للمراجعة والاختبار
+    week = models.ForeignKey(
+        PlanWeek, on_delete=models.CASCADE, related_name="entries", verbose_name="الأسبوع"
+    )
+    order = models.PositiveSmallIntegerField(verbose_name="الترتيب")
+    kind = models.CharField(max_length=12, choices=Kind.choices, verbose_name="النوع")
+    periods = models.PositiveSmallIntegerField(verbose_name="عدد الحصص")
+    lesson = models.ForeignKey(
+        Lesson, on_delete=models.PROTECT, null=True, blank=True, related_name="+", verbose_name="الدرس"
+    )
+    unit = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="الوحدة")  # لاختبار الوحدة
+    scope = models.CharField(
+        max_length=8, choices=ExamScope.choices, blank=True, verbose_name="النطاق"
+    )  # للمراجعة والاختبار
     # مفاتيح خيارات قالب التحضير من صف الدرس في الخطة؛ NULL حين لا بيانات
-    competencies = models.JSONField(null=True, blank=True)
-    core_values = models.JSONField(null=True, blank=True)
+    competencies = models.JSONField(null=True, blank=True, verbose_name="الكفايات")
+    core_values = models.JSONField(null=True, blank=True, verbose_name="القيم")
 
     class Meta:
+        verbose_name = "بند خطة"
+        verbose_name_plural = "بنود الخطة"
         ordering = ["week_id", "order"]
         constraints = [
             models.UniqueConstraint(fields=["week", "order"], name="unique_plan_entry"),
@@ -171,11 +214,15 @@ class PlanEntry(models.Model):
 class PlanEnrichment(models.Model):
     """ما تجعله الخطة إثرائيًا لا يدخل الاختبار: الدرس كله (example فارغ) أو مثال منه."""
 
-    plan = models.ForeignKey(TermPlan, on_delete=models.CASCADE, related_name="enrichments")
-    lesson = models.ForeignKey(Lesson, on_delete=models.PROTECT, related_name="+")
-    example = models.PositiveSmallIntegerField(null=True, blank=True)
+    plan = models.ForeignKey(
+        TermPlan, on_delete=models.CASCADE, related_name="enrichments", verbose_name="الخطة الفصلية"
+    )
+    lesson = models.ForeignKey(Lesson, on_delete=models.PROTECT, related_name="+", verbose_name="الدرس")
+    example = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="المثال")
 
     class Meta:
+        verbose_name = "مثال إثرائي"
+        verbose_name_plural = "الأمثلة الإثرائية"
         ordering = ["plan_id", "lesson_id", "example"]
         constraints = [
             models.UniqueConstraint(
