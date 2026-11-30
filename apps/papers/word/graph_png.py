@@ -17,6 +17,7 @@ from ..domain.graphs import (
     GLYPH_ADVANCE,
     LABEL_CHAR_WIDTH,
     LABEL_SIZE,
+    TOLERANCE,
     TRIANGLE_SIDE,
     TRIANGLE_SIDE_COMPACT,
     is_number_line,
@@ -326,6 +327,26 @@ def _inside(point: Point, corners: list[Point]) -> bool:
     return all(t >= 0 for t in turns) or all(t <= 0 for t in turns)
 
 
+def _covers(side: tuple[Point, Point], part: tuple[Point, Point]) -> bool:
+    """هل القطعة part كلها فوق side، بالسماحية نفسها في الباني."""
+    (ax, ay), (bx, by) = side
+    dx, dy = bx - ax, by - ay
+    square = dx * dx + dy * dy
+    return all(
+        abs(dx * (py - ay) - dy * (px - ax)) <= TOLERANCE * square
+        and -TOLERANCE <= ((px - ax) * dx + (py - ay) * dy) / square <= 1 + TOLERANCE
+        for px, py in part
+    )
+
+
+def _away(start: Point, end: Point, corners: list[Point]) -> Point:
+    """عمود الضلع الخارج من المثلث ذي الرؤوس corners."""
+    nx, ny = _unit(start[1] - end[1], end[0] - start[0])
+    cx, cy = (sum(axis) / 3 for axis in zip(*corners, strict=True))
+    sign = 1 if nx * (start[0] - cx) + ny * (start[1] - cy) > 0 else -1
+    return nx * sign, ny * sign
+
+
 def _slide(
     origin: Point, way: Point, start: float, text: str, char_width: float, free: Callable[[Box], bool]
 ) -> tuple[Point, Box, float]:
@@ -347,6 +368,8 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
     على الضلع حول منتصفه، وأسهم التوازي باتجاهه؛ وإن اجتمعا على ضلع أزيحت الأسهم باتجاهه والشرطات بعكسه.
     تسمية الزاوية على منصفها داخل المثلث في أقرب موضع يتسع لصندوقها بعد القوس، وإلا فخارجه بعد اسم الرأس.
     صناديق النصوص لا تتقاطع ولا يقطعها خط مرسوم، والصورة تحيط بكل العناصر.
+    في المثلثين: اسم الرأس المشترك مرة واحدة (وفي المتقاطعين بين الضلعين خارج المثلثين)، وضلع المثلث الثاني
+    الواقع فوق ضلع الأول لا يُرسم ثانية، وتسمية جزء من ضلع عند منتصف الجزء.
     """
     left = min(v["x"] for shape in triangles for v in shape["vertices"])
     top = max(v["y"] for shape in triangles for v in shape["vertices"])
@@ -358,6 +381,8 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
     )
     segments: list[tuple[Point, Point]] = []  # كل خط مرسوم
     drawn: list[dict[str, Any]] = []
+    points: dict[str, Point] = {}  # مواضع رؤوس المثلثين معًا
+    earlier: list[tuple[Point, Point]] = []  # أضلاع ما رُسم قبل المثلث
 
     for shape in triangles:
         place = {
@@ -365,11 +390,14 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
             for v in shape["vertices"]
         }
         corners = list(place.values())
+        points |= place
         cx, cy = (sum(axis) / 3 for axis in zip(*corners, strict=True))
 
-        def side_frame(side: list[str], place=place, cx=cx, cy=cy) -> tuple[Point, Point, Point]:
-            """منتصف الضلع واتجاهه وعموده الخارج من المثلث."""
-            (ax, ay), (bx, by) = place[side[0]], place[side[1]]
+        def side_frame(
+            side: list[str], at: dict[str, Point] = place, cx=cx, cy=cy
+        ) -> tuple[Point, Point, Point]:
+            """منتصف الضلع (أو جزئه) واتجاهه وعموده الخارج من المثلث."""
+            (ax, ay), (bx, by) = at[side[0]], at[side[1]]
             mx, my = (ax + bx) / 2, (ay + by) / 2
             ux, uy = _unit(bx - ax, by - ay)
             sign = 1 if -uy * (mx - cx) + ux * (my - cy) > 0 else -1
@@ -437,7 +465,12 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
                 first, second = ((px - ux * 3 + nx * w, py - uy * 3 + ny * w) for w in (4.5, -4.5))
                 parallels.append([first, (px + ux * 3, py + uy * 3), second])
 
-        lines = [[*corners, corners[0]], *squares, *(points for _, points in arcs), *parallels, *ticks]
+        sides = list(zip(corners, corners[1:] + corners[:1], strict=True))
+        uncovered = [side for side in sides if not any(_covers(prev, side) for prev in earlier)]
+        outline = [[*corners, corners[0]]] if len(uncovered) == 3 else [list(side) for side in uncovered]
+        earlier.extend(sides)
+
+        lines = [*outline, *squares, *(arc for _, arc in arcs), *parallels, *ticks]
         for path in lines:
             segments.extend(zip(path, path[1:], strict=False))
         drawn.append(
@@ -448,6 +481,7 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
                 "corner": corner,
                 "wanted": wanted,
                 "corners": corners,
+                "outline": outline,
                 "squares": squares,
                 "arcs": arcs,
                 "ticks": ticks,
@@ -455,7 +489,6 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
                 "names": [],
                 "labels": [],
                 "angle_labels": [],
-                "name_reach": {},
             }
         )
 
@@ -469,16 +502,33 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
 
     # تسميات الأضلاع ثم أسماء الرؤوس ثم تسميات الزوايا: كلٌّ يتجنب ما سبقه
     for out in drawn:
-        for item in out["shape"].get("labels", []):
-            middle, _, (nx, ny) = out["side_frame"](item["side"])
+        for item in out["shape"].get("labels", []) + out["shape"].get("part_labels", []):
+            middle, _, (nx, ny) = out["side_frame"](item["side"], points | out["place"])
             start = 8 + abs(nx) * len(item["text"]) * char_width / 2 + abs(ny) * BOX_HEIGHT / 2
             center, box, _ = _slide(middle, (nx, ny), start, item["text"], char_width, free)
             boxes.append(box)
             out["labels"].append((item["text"], center, box))
-    for out in drawn:
+    named: dict[str, tuple[Point, float]] = {}  # اتجاه اسم الرأس وبُعده
+    for index, out in enumerate(drawn):
         for name in out["place"]:
-            vertex, _, _, _, (dx, dy) = out["corner"](name)
-            center, box, out["name_reach"][name] = _slide(vertex, (-dx, -dy), 12, name, char_width, free)
+            if name in named:
+                continue
+            vertex, _, a, b, (dx, dy) = out["corner"](name)
+            ways = [(-dx, -dy)]
+            for other in drawn[index + 1 :]:
+                if name in other["place"]:
+                    ox, oy = other["corner"](name)[4]
+                    if dx * ox + dy * oy < -0.99:  # متقابلتان بالرأس: الاسم بين الضلعين خارج المثلثين
+                        ways = [_unit(a[0] - b[0], a[1] - b[1]), _unit(b[0] - a[0], b[1] - a[1])]
+            # رأس على ضلع المثلث الأول: اسمه على عمود ذلك الضلع خارجًا، لصيقًا بنقطته
+            for other in drawn[:index]:
+                ring = other["corners"]
+                for start, end in zip(ring, ring[1:] + ring[:1], strict=True):
+                    if name not in other["place"] and _covers((start, end), (vertex, vertex)):
+                        ways = [_away(start, end, ring)]
+            slides = [(_slide(vertex, way, 12, name, char_width, free), way) for way in ways]
+            (center, box, reach), way = min(slides, key=lambda found: found[0][2])
+            named[name] = way, reach
             boxes.append(box)
             out["names"].append((name, center, box))
     for out in drawn:
@@ -494,8 +544,8 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
                     found = center, box
                     break
             if found is None:
-                after = out["name_reach"][name]
-                found = _slide((vx, vy), (-dx, -dy), after, text, char_width, free)[:2]
+                way, after = named[name]
+                found = _slide((vx, vy), way, after, text, char_width, free)[:2]
             boxes.append(found[1])
             out["angle_labels"].append((name, text, *found))
 
@@ -519,6 +569,7 @@ def triangle_layout(triangles: list[dict[str, Any]], longest: float, char_width:
         "shapes": [
             {
                 "corners": path(out["corners"]),
+                "outline": [path(line) for line in out["outline"]],
                 "squares": [path(square) for square in out["squares"]],
                 "arcs": [(vertex, path(points)) for vertex, points in out["arcs"]],
                 "ticks": [path(tick) for tick in out["ticks"]],
@@ -547,8 +598,8 @@ def render_triangle(graph: dict[str, Any], compact: bool = False) -> tuple[bytes
 
     texts: list[tuple[str, Point]] = []
     for shape in layout["shapes"]:
-        corners = [scaled(point) for point in shape["corners"]]
-        canvas.polyline([*corners, corners[0]], 1.8 * K)
+        for line in shape["outline"]:
+            canvas.polyline([scaled(point) for point in line], 1.8 * K)
         for path in shape["squares"] + [points for _, points in shape["arcs"]] + shape["parallels"]:
             canvas.polyline([scaled(point) for point in path], 1.3 * K)
         for start, end in shape["ticks"]:

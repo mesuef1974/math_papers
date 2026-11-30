@@ -34,6 +34,7 @@ export interface Triangle {
   ticks: { side: [string, string]; count: number }[];
   arcs?: { vertex: string; count: number; text: string }[]; // غائبان في المثلث المحفوظ قبلهما
   parallels?: { side: [string, string]; count: number }[];
+  part_labels?: { side: [string, string]; text: string }[]; // أجزاء من أضلاع في المتداخلين
 }
 
 export interface Graph {

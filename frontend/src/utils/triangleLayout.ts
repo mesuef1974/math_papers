@@ -11,6 +11,7 @@ const BOX_HEIGHT = 18; // يتسع للحرف ذي الذيل حول مركزه
 const BOX_PAD = 2; // هامش أفقي من كل جهة داخل الصندوق
 const GAP = 2; // أقل فراغ بين صندوق النص وما حوله
 const EDGE = 4; // هامش الرسم حول أبعد عنصر
+const TOLERANCE = 1e-3; // كما في graphs.py
 
 const unit = (dx: number, dy: number): Point => [dx / Math.hypot(dx, dy), dy / Math.hypot(dx, dy)];
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -49,6 +50,25 @@ const inside = ([x, y]: Point, corners: Point[]) => {
   return turns.every((t) => t >= 0) || turns.every((t) => t <= 0);
 };
 
+/** هل القطعة part كلها فوق side، بالسماحية نفسها في الباني. */
+function covers([[ax, ay], [bx, by]]: [Point, Point], part: Point[]): boolean {
+  const [dx, dy] = [bx - ax, by - ay];
+  const square = dx * dx + dy * dy;
+  return part.every(([px, py]) => {
+    const t = ((px - ax) * dx + (py - ay) * dy) / square;
+    return Math.abs(dx * (py - ay) - dy * (px - ax)) <= TOLERANCE * square && t >= -TOLERANCE && t <= 1 + TOLERANCE;
+  });
+}
+
+/** عمود الضلع الخارج من المثلث ذي الرؤوس corners. */
+function away([ax, ay]: Point, [bx, by]: Point, corners: Point[]): Point {
+  const [nx, ny] = unit(ay - by, bx - ax);
+  const cx = corners.reduce((sum, p) => sum + p[0], 0) / 3;
+  const cy = corners.reduce((sum, p) => sum + p[1], 0) / 3;
+  const sign = nx * (ax - cx) + ny * (ay - cy) > 0 ? 1 : -1;
+  return [nx * sign, ny * sign];
+}
+
 /** أقرب موضع على الشعاع من start يكون صندوق النص فيه خاليًا. */
 function slide(origin: Point, way: Point, start: number, text: string, charWidth: number, free: (box: Box) => boolean) {
   for (let reach = start; ; reach += 0.5) {
@@ -65,6 +85,8 @@ function slide(origin: Point, way: Point, start: number, text: string, charWidth
  * حول منتصفه، وأسهم التوازي باتجاهه؛ وإن اجتمعا على ضلع أزيحت الأسهم باتجاهه والشرطات بعكسه.
  * تسمية الزاوية على منصفها داخل المثلث في أقرب موضع يتسع لصندوقها بعد القوس، وإلا فخارجه بعد اسم الرأس.
  * صناديق النصوص لا تتقاطع ولا يقطعها خط مرسوم، والرسم يحيط بكل العناصر.
+ * في المثلثين: اسم الرأس المشترك مرة واحدة (وفي المتقاطعين بين الضلعين خارج المثلثين)، وضلع المثلث الثاني
+ * الواقع فوق ضلع الأول لا يُرسم ثانية، وتسمية جزء من ضلع عند منتصف الجزء.
  */
 export function triangleLayout(triangles: Triangle[], longest: number, charWidth: number) {
   const vertices = triangles.flatMap((shape) => shape.vertices);
@@ -77,18 +99,22 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
   const segments: [Point, Point][] = []; // كل خط مرسوم
   const strokes = (points: Point[]) => points.slice(1).forEach((point, i) => segments.push([points[i], point]));
 
+  const points = new Map<string, Point>(); // مواضع رؤوس المثلثين معًا
+  const earlier: [Point, Point][] = []; // أضلاع ما رُسم قبل المثلث
+
   const drawn = triangles.map((shape) => {
     const place = new Map<string, Point>(
       shape.vertices.map((v) => [v.name, [round3((v.x - left) * scale), round3((top - v.y) * scale)]]),
     );
     const corners = [...place.values()];
+    place.forEach((point, name) => points.set(name, point));
     const cx = corners.reduce((sum, p) => sum + p[0], 0) / 3;
     const cy = corners.reduce((sum, p) => sum + p[1], 0) / 3;
 
-    // منتصف الضلع واتجاهه وعموده الخارج من المثلث
-    const sideFrame = ([a, b]: [string, string]) => {
-      const [ax, ay] = place.get(a)!;
-      const [bx, by] = place.get(b)!;
+    // منتصف الضلع (أو جزئه) واتجاهه وعموده الخارج من المثلث
+    const sideFrame = ([a, b]: [string, string], at: Map<string, Point> = place) => {
+      const [ax, ay] = at.get(a)!;
+      const [bx, by] = at.get(b)!;
       const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
       const [ux, uy] = unit(bx - ax, by - ay);
       const sign = -uy * (mx - cx) + ux * (my - cy) > 0 ? 1 : -1;
@@ -172,10 +198,15 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
       });
     });
 
-    strokes([...corners, corners[0]]);
+    const sides = corners.map((p, i): [Point, Point] => [p, corners[(i + 1) % corners.length]]);
+    const uncovered = sides.filter((side) => !earlier.some((prev) => covers(prev, side)));
+    const outline: Point[][] = uncovered.length === 3 ? [[...corners, corners[0]]] : uncovered;
+    earlier.push(...sides);
+
+    outline.forEach(strokes);
     [...squares, ...arcs, ...parallels, ...ticks].forEach(({ points }) => strokes(points));
     const wanted = angles.flatMap((angle) => (angle.label ? [angle.label] : []));
-    return { shape, place, corners, sideFrame, corner, squares, arcs, parallels, ticks, wanted };
+    return { shape, place, corners, outline, sideFrame, corner, squares, arcs, parallels, ticks, wanted };
   });
 
   const boxes: Box[] = [];
@@ -189,21 +220,44 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
   };
 
   // تسميات الأضلاع ثم أسماء الرؤوس ثم تسميات الزوايا: كلٌّ يتجنب ما سبقه
-  const sideLabels = drawn.map(({ shape, sideFrame }) =>
-    shape.labels.map(({ side, text }) => {
-      const { mx, my, nx, ny } = sideFrame(side);
+  const sideLabels = drawn.map(({ shape, place, sideFrame }) =>
+    [...shape.labels, ...(shape.part_labels ?? [])].map(({ side, text }) => {
+      const { mx, my, nx, ny } = sideFrame(side, new Map([...points, ...place]));
       const start = 8 + (Math.abs(nx) * text.length * charWidth) / 2 + (Math.abs(ny) * BOX_HEIGHT) / 2;
       const { center, box } = slide([mx, my], [nx, ny], start, text, charWidth, free);
       return keep({ text, center, box });
     }),
   );
-  const names = drawn.map(({ place, corner }) =>
-    [...place.keys()].map((name) => {
-      const { vx, vy, bisector } = corner(name);
-      return keep({ name, ...slide([vx, vy], [-bisector[0], -bisector[1]], 12, name, charWidth, free) });
-    }),
+  const named = new Map<string, { way: Point; reach: number }>(); // اتجاه اسم الرأس وبُعده
+  const names = drawn.map(({ place, corner }, index) =>
+    [...place.keys()]
+      .filter((name) => !named.has(name))
+      .map((name) => {
+        const { vx, vy, ax, ay, bx, by, bisector } = corner(name);
+        // متقابلتان بالرأس: الاسم بين الضلعين خارج المثلثين
+        const opposite = drawn.slice(index + 1).some((other) => {
+          if (!other.place.has(name)) return false;
+          const [ox, oy] = other.corner(name).bisector;
+          return bisector[0] * ox + bisector[1] * oy < -0.99;
+        });
+        let ways: Point[] = opposite
+          ? [unit(ax - bx, ay - by), unit(bx - ax, by - ay)]
+          : [[-bisector[0], -bisector[1]]];
+        // رأس على ضلع المثلث الأول: اسمه على عمود ذلك الضلع خارجًا، لصيقًا بنقطته
+        for (const other of drawn.slice(0, index).filter((o) => !o.place.has(name))) {
+          other.corners.forEach((start, i) => {
+            const end = other.corners[(i + 1) % 3];
+            if (covers([start, end], [[vx, vy]])) ways = [away(start, end, other.corners)];
+          });
+        }
+        const best = ways
+          .map((way) => ({ way, ...slide([vx, vy], way, 12, name, charWidth, free) }))
+          .reduce((a, b) => (b.reach < a.reach ? b : a));
+        named.set(name, best);
+        return keep({ name, center: best.center, box: best.box });
+      }),
   );
-  const angleLabels = drawn.map(({ corners, wanted }, i) =>
+  const angleLabels = drawn.map(({ corners, wanted }) =>
     wanted.map(({ vertex, text, origin, bisector: [dx, dy], outer, toOpposite }) => {
       for (let step = 0; step < Math.floor((toOpposite - outer) * 2); step++) {
         const reach = outer + step / 2;
@@ -213,8 +267,8 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
         const around: Point[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
         if (around.every((p) => inside(p, corners)) && free(box)) return keep({ vertex, text, center, box });
       }
-      const after = names[i].find((n) => n.name === vertex)!.reach;
-      const { center, box } = slide(origin, [-dx, -dy], after, text, charWidth, free);
+      const { way, reach: after } = named.get(vertex)!;
+      const { center, box } = slide(origin, way, after, text, charWidth, free);
       return keep({ vertex, text, center, box });
     }),
   );
@@ -237,9 +291,10 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
   return {
     width: Math.ceil(Math.max(...xs) + ox + EDGE),
     height: Math.ceil(Math.max(...ys) + oy + EDGE),
-    shapes: drawn.map(({ corners, squares, arcs, parallels, ticks }, i) => ({
+    shapes: drawn.map(({ corners, outline, squares, arcs, parallels, ticks }, i) => ({
       corners: corners.map(at),
-      outline: `${path(corners)}Z`,
+      // مغلق حين تُرسم أضلاعه الثلاثة، وإلا فالأضلاع غير المغطاة وحدها
+      outline: outline[0].length === 4 ? `${path(corners)}Z` : outline.map(path).join(""),
       squares: squares.map(({ vertex, points }) => ({ vertex, d: path(points) })),
       arcs: arcs.map(({ vertex, points }) => ({ vertex, d: path(points) })),
       parallels: parallels.map(({ side, points }) => ({ side, d: path(points) })),

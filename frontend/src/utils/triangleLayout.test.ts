@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Triangle } from "@/stores/papers";
 import { boxesOverlap, segmentHitsBox, TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "./triangleLayout";
+import { type Mode, PAIR_LAYOUTS, PAIRS } from "./trianglePairs.fixture";
 
 type Vertex = [string, number, number];
 
@@ -61,6 +62,32 @@ describe("triangleLayout", () => {
     it(`${name}: مثلثان متشابهان بمقياسين يعطيان الإحداثيات البكسلية نفسها`, () => {
       expect(triangleLayout([build(10)], TRIANGLE_SIDE, 9)).toEqual(triangleLayout([build(1)], TRIANGLE_SIDE, 9));
     });
+  }
+
+  for (const [mode, expected] of Object.entries(PAIR_LAYOUTS)) {
+    it(`${mode}: الناتج مطابق لـ triangle_layout في بايثون`, () => {
+      const { width, height, shapes } = triangleLayout(PAIRS[mode as Mode], TRIANGLE_SIDE, 9);
+      expect([width, height]).toEqual(expected.size);
+      shapes.forEach((shape, i) => {
+        const texts = [...shape.names.map((n) => ({ ...n, text: n.name })), ...shape.labels, ...shape.angleLabels];
+        expect(texts.map((t) => t.text)).toEqual(expected.shapes[i].map(([text]) => text));
+        texts.forEach((t, j) => {
+          expect(t.x).toBeCloseTo(expected.shapes[i][j][1], 1);
+          expect(t.y).toBeCloseTo(expected.shapes[i][j][2], 1);
+        });
+      });
+    });
+
+    for (const side of [TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT]) {
+      it(`${mode} بضلع ${side}: أطول ضلع ${side} ولا يتقاطع صندوقان ولا يقطع صندوق خط الأضلاع`, () => {
+        const { shapes } = triangleLayout(PAIRS[mode as Mode], side, 9);
+        const sides = shapes.flatMap(({ corners: [a, b, c] }): [Point, Point][] => [[a, b], [b, c], [c, a]]);
+        expect(Math.max(...sides.map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1])))).toBeCloseTo(side, 2);
+        const boxes = shapes.flatMap((s) => [...s.names, ...s.labels, ...s.angleLabels].map((t) => t.box));
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(boxesOverlap(a, b)).toBe(false)));
+        for (const box of boxes) for (const [p, q] of sides) expect(segmentHitsBox(p, q, box)).toBe(false);
+      });
+    }
   }
 
   it("تسمية 6° خارج المثلث الحاد، وتسمية 40° داخل العادي", () => {

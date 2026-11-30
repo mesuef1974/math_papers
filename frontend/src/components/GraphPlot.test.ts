@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
+import { PAIRS } from "@/utils/trianglePairs.fixture";
 import GraphPlot from "./GraphPlot.vue";
 
 const graph = {
@@ -233,6 +234,20 @@ describe("GraphPlot المثلث", () => {
     expect(xs[0]).toBeCloseTo(-2);
     expect(xs[1]).toBeCloseTo(2);
   });
+
+  for (const [mode, triangles] of Object.entries(PAIRS)) {
+    it(`${mode}: مثلثان، واسم الرأس المشترك عنصر نص واحد`, () => {
+      const wrapper = mount(GraphPlot, { props: { graph: { ...triangle, figure: { triangles } } } });
+      expect(wrapper.findAll("path.shape")).toHaveLength(2);
+      const names = wrapper.findAll("text.vertex-name").map((t) => t.text());
+      expect(names).toHaveLength(mode === "separate" ? 6 : 5);
+      expect(new Set(names).size).toBe(names.length);
+      const [, small] = wrapper.findAll("path.shape").map((p) => p.attributes("d")!);
+      // المتداخلان: لا يُرسم من الصغير إلا ضلعه الثالث
+      expect(small.match(/[ML]/g)).toHaveLength(mode === "nested" ? 2 : 3);
+      expect(wrapper.findAll("text.side-label")).toHaveLength(mode === "nested" ? 5 : 2);
+    });
+  }
 
   it("رسم المستوى بلا عناصر المثلث", () => {
     const plane = mount(GraphPlot, { props: { graph } });
