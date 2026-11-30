@@ -20,6 +20,7 @@ from .generators import (
     skill_example,
     variant_profile,
 )
+from .graphs import is_triangle
 from .prerequisites import LESSON as PREREQUISITE_LESSON
 from .prerequisites import PREREQUISITES
 
@@ -64,9 +65,12 @@ class Item:
 
 
 def usable(fn: Generator) -> bool:
-    """صيغة تعطي بندًا موضوعيًا نصّي الخيارات (الرسوم الخيارية خارج هذه المرحلة)."""
+    """صيغة تعطي بندًا موضوعيًا نصّي الخيارات (الرسوم الخيارية والأشكال الهندسية خارج هذه المرحلة)."""
     _, mcq_ok, _, _ = variant_profile(fn)
-    return mcq_ok and not fn(random.Random(0)).option_graphs  # noqa: S311 — عينة ثابتة لا أمنية
+    if not mcq_ok:
+        return False
+    sample = fn(random.Random(0))  # noqa: S311 — عينة ثابتة لا أمنية
+    return not sample.option_graphs and not is_triangle(sample.graph)
 
 
 def _rng(course: str, lesson: str, name: str, seed: int, index: int) -> random.Random:

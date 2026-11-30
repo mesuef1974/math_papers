@@ -75,11 +75,11 @@ class Problem:
     @property
     def key(self) -> str:
         """هوية المسألة لمنع التكرار في الورقة: النص، ومعه الرسم لأن أسئلة الرسوم تتشابه نصًا."""
-        return (
-            self.stem
-            if self.graph is None
-            else f"{self.stem}|{self.graph['curves'][:1]}|{self.graph['dots']}"
-        )
+        if self.graph is None:
+            return self.stem
+        key = f"{self.stem}|{self.graph['curves'][:1]}|{self.graph['dots']}"
+        # الأشكال الهندسية محتواها كله في figure (المثلثات والقطع وتسمياتها)، ومنحنياتها ونقاطها فارغة
+        return f"{key}|{self.graph['figure']}" if self.graph.get("figure") else key
 
     @property
     def fingerprint(self) -> str:

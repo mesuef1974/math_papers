@@ -472,6 +472,7 @@ class TriangleFigure:
             raise ValueError("القطع الداخلية للمثلث الواحد وحده")
         self.triangles = (first, second)
         self.part_labels: tuple[dict, dict] = ({}, {})
+        self.part_ticks: dict[frozenset[str], tuple[str, str, int]] = {}
 
     @classmethod
     def separate(cls, first: Triangle, second: Triangle) -> TriangleFigure:
@@ -513,15 +514,27 @@ class TriangleFigure:
     def label_part(self, start: str, end: str, text: str) -> TriangleFigure:
         """تسمية جزء من ضلع بين نقطتين مسمّاتين عليه، كالباقي من ضلع الكبير بعد رأس الصغير."""
         Triangle._check_text(text)
+        self.part_labels[self._part_owner(start, end)][frozenset((start, end))] = (start, end, text)
+        return self
+
+    def mark_part_congruent(self, start: str, end: str, count: int = 1) -> TriangleFigure:
+        """شرطات التطابق على جزء من ضلع، كنصف ضلع الكبير بعد رأس الصغير؛ تُحفظ في figure.cuts.ticks."""
+        if count not in (1, 2, 3):
+            raise ValueError("علامة التطابق شرطة أو اثنتان أو ثلاث")
+        self._part_owner(start, end)
+        self.part_ticks[frozenset((start, end))] = (start, end, count)
+        return self
+
+    def _part_owner(self, start: str, end: str) -> int:
+        """رقم المثلث الذي يقع الجزء على ضلع من أضلاعه."""
         points = {**self.triangles[1].points, **self.triangles[0].points}
         if start == end or start not in points or end not in points:
             raise ValueError(f"لا جزء باسم {start}{end}")
         if any({start, end} <= t.points.keys() for t in self.triangles):
             raise ValueError(f"{start}{end} ضلع كامل وتسميته بـ label_side")
-        for triangle, parts in zip(self.triangles, self.part_labels, strict=True):
+        for index, triangle in enumerate(self.triangles):
             if any(_on_segment(points[start], *s) and _on_segment(points[end], *s) for s in _sides(triangle)):
-                parts[frozenset((start, end))] = (start, end, text)
-                return self
+                return index
         raise ValueError(f"{start}{end} ليس جزءًا من ضلع")
 
     def as_dict(self) -> dict[str, Any]:
@@ -530,7 +543,9 @@ class TriangleFigure:
             element = triangle.element()
             element["part_labels"] = [{"side": [a, b], "text": t} for a, b, t in parts.values()]
             elements.append(element)
-        return _figure_dict(elements)
+        cuts = _empty_cuts()
+        cuts["ticks"] = [{"side": [a, b], "count": n} for a, b, n in self.part_ticks.values()]
+        return _figure_dict(elements, cuts)
 
 
 EXTENSION = 0.15  # امتداد المتوازيات والقاطعين بعد نقاط التقاطع، نسبةً إلى بُعد الشكل

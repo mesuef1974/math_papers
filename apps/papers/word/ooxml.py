@@ -306,6 +306,19 @@ def box(sz: int = 6, color: str = INK, inside: bool = True) -> dict:
     return spec
 
 
+NESTED_TAIL = '<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>'
+
+
+def _one_point_tail(table) -> None:
+    """python-docx يضيف بعد الجدول المتداخل الفقرة التي يشترطها Word في آخر الخلية، بارتفاع سطر: تصير نقطة واحدة
+    لكل جدول في خلية (بدائل قالب المدرسة ومستطيل الحل وجدول القيم في نص السؤال)، فلا سطر فارغ بعده."""
+    after = table._tbl.getnext()
+    if after is not None and after.tag == qn("w:p"):
+        for ppr in after.findall(qn("w:pPr")):
+            after.remove(ppr)
+        after.insert(0, parse_xml(f"<w:pPr {W}>{NESTED_TAIL}</w:pPr>"))
+
+
 def make_table(
     container,
     rows: int,
@@ -321,6 +334,8 @@ def make_table(
         table = container.add_table(rows, len(widths_cm), Cm(sum(widths_cm)))
     else:
         table = container.add_table(rows=rows, cols=len(widths_cm))
+        if isinstance(container, _Cell):
+            _one_point_tail(table)
     total = sum(twips(w) for w in widths_cm)
     margin = twips(cell_margin_cm)
     tbl_pr = (

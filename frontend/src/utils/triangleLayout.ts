@@ -3,6 +3,7 @@ import type { Cuts, Triangle } from "@/stores/papers";
 type Point = [number, number];
 export type Box = [number, number, number, number]; // يسار، أعلى، يمين، أسفل
 
+// توأم apps/papers/domain/figure_layout.py: الثوابت والخطوات نفسها، ويثبت التطابق اختبار المخططات المثبتة.
 // طول أطول ضلع (بكسل) مهما كانت وحدة الإحداثيات؛ نظيراهما في apps/papers/domain/graphs.py
 export const TRIANGLE_SIDE = 180;
 export const TRIANGLE_SIDE_COMPACT = 120;
@@ -69,14 +70,90 @@ function away([ax, ay]: Point, [bx, by]: Point, corners: Point[]): Point {
   return [nx * sign, ny * sign];
 }
 
-/** أقرب موضع على الشعاع من start يكون صندوق النص فيه خاليًا. */
-function slide(origin: Point, way: Point, start: number, text: string, charWidth: number, free: (box: Box) => boolean) {
-  for (let reach = start; ; reach += 0.5) {
+const NAME_REACH = 12; // أول بُعد لمركز اسم النقطة عنها
+const SLIDE_LIMIT = 10; // أبعد ما ينزلق النص على شعاعه عن أول موضع؛ بعده يُجرَّب شعاع مائل
+const NAME_TURNS = [15, 30, 45, 60, 75, 90].map((degrees) => (degrees * Math.PI) / 180); // الاسم يدور حول نقطته
+const LABEL_TURNS = NAME_TURNS.slice(0, 2); // والتسمية تبقى بمحاذاة قطعتها، خارجها ثم على جانبها الآخر
+const ON_LINE = 0.01; // طرف أقرب من ذلك إلى القطعة واقع عليها: الإحداثيات مقرّبة إلى ثلاث منازل
+
+type Free = (box: Box) => boolean;
+type Slid = { center: Point; box: Box; reach: number };
+type Settled = Slid & { way: Point };
+
+/** أقرب موضع على الشعاع من start يكون صندوق النص فيه خاليًا، ولا شيء إن لم يوجد قبل start + limit. */
+function slide(
+  origin: Point,
+  way: Point,
+  start: number,
+  text: string,
+  charWidth: number,
+  free: Free,
+  limit = Infinity,
+): Slid | null {
+  for (let reach = start; reach <= start + limit; reach += 0.5) {
     const center: Point = [origin[0] + way[0] * reach, origin[1] + way[1] * reach];
     const box = boxAt(center, text, charWidth);
     if (free(box)) return { center, box, reach };
   }
+  return null;
 }
+
+const turned = ([x, y]: Point, angle: number): Point => [
+  x * Math.cos(angle) - y * Math.sin(angle),
+  x * Math.sin(angle) + y * Math.cos(angle),
+];
+
+/** هل تقطع القطعة ab القطعة cd في نقطة داخل كلتيهما؛ طرف واقع على الأخرى ليس قطعًا. */
+function crosses(a: Point, b: Point, c: Point, d: Point): boolean {
+  // r وs على جانبين مختلفين من المستقيم pq
+  const apart = (p: Point, q: Point, r: Point, s: Point) => {
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const [one, two] = [r, s].map((t) => ((q[0] - p[0]) * (t[1] - p[1]) - (q[1] - p[1]) * (t[0] - p[0])) / length);
+    return Math.min(Math.abs(one), Math.abs(two)) > ON_LINE && one * two < 0;
+  };
+  return apart(a, b, c, d) && apart(c, d, a, b);
+}
+
+/**
+ * موضع النص قرب origin واتجاهه: على أحد الاتجاهات ways، وإن ضاقت فعلى أقل ميل عنها (من turns) يتسع له.
+ *
+ * first يعطي أول بُعد على الاتجاه، والنص لا ينزلق بعده أكثر من limit، فلا يعبر شكلًا مجاورًا إلى ما وراءه حيث
+ * يُنسب إلى غير قطعته. near شرط تسمية القطعة فوق خلوّ صندوقها (free)، ومعه يُجرَّب عكس الاتجاهات بالميل نفسه:
+ * التسمية على الجانب الآخر من قطعتها. وما لا يتسع له موضع (شكل يرفضه المولّد قبل أن يُرسم) يأخذ أقرب موضع خالٍ
+ * على اتجاهاته الأولى مهما بعُد. نظيرها _settle في apps/papers/domain/figure_layout.py.
+ */
+function settle(
+  origin: Point,
+  ways: Point[],
+  first: (way: Point) => number,
+  text: string,
+  charWidth: number,
+  free: Free,
+  turns: number[],
+  limit: number,
+  near?: Free,
+): Settled {
+  const sides = near ? [ways, ways.map(([x, y]): Point => [-x, -y])] : [ways];
+  const nearest = (found: Settled[]) => found.reduce((a, b) => (b.reach < a.reach ? b : a));
+  for (const side of sides) {
+    for (const turn of [0, ...turns]) {
+      const tilted = side.flatMap((way) => (turn ? [turned(way, turn), turned(way, -turn)] : [way]));
+      const found = tilted.flatMap((way) => {
+        const slid = slide(origin, way, first(way), text, charWidth, near ?? free, limit);
+        return slid ? [{ ...slid, way }] : [];
+      });
+      if (found.length) return nearest(found);
+    }
+  }
+  return nearest(ways.map((way) => ({ ...slide(origin, way, first(way), text, charWidth, free)!, way })));
+}
+
+/** ما يقطعه صندوق text على الشعاع way ليتجاوز صندوق الاسم name المتمركز على الشعاع نفسه. */
+const past = ([wx, wy]: Point, name: string, text: string, charWidth: number) =>
+  Math.min(
+    wx ? (((name.length + text.length) * charWidth) / 2 + 2 * BOX_PAD + GAP) / Math.abs(wx) : Infinity,
+    wy ? (BOX_HEIGHT + GAP) / Math.abs(wy) : Infinity,
+  );
 
 /** مربع القائمة بين ذراعين اتجاهاهما a وb وطولاهما p وq. */
 function squareAt([vx, vy]: Point, [ax, ay]: Point, [bx, by]: Point, p: number, q: number): Point[] {
@@ -172,6 +249,7 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
 
   const points = new Map<string, Point>(); // مواضع رؤوس المثلثين معًا
   const earlier: [Point, Point][] = []; // أضلاع ما رُسم قبل المثلث
+  const borders: [Point, Point][] = []; // الأضلاع والقطع بلا علاماتها
 
   const drawn = triangles.map((shape) => {
     const place = new Map<string, Point>(shape.vertices.map((v) => [v.name, pixel(v.x, v.y)]));
@@ -242,6 +320,7 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     const uncovered = sides.filter((side) => !earlier.some((prev) => covers(prev, side)));
     const outline: Point[][] = uncovered.length === 3 ? [[...corners, corners[0]]] : uncovered;
     earlier.push(...sides);
+    borders.push(...sides);
 
     outline.forEach(strokes);
     [...squares, ...arcs, ...parallels, ...ticks].forEach(({ points }) => strokes(points));
@@ -257,6 +336,7 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     added.reduce((sum, p) => sum + p[1], 0) / added.length,
   ];
   const lines = cutSegments.map(({ ends: [a, b] }): [Point, Point] => [pixel(...a), pixel(...b)]);
+  borders.push(...lines);
   const angleAt = ({ vertex, arms }: { vertex: string; arms: [string, string] }) => {
     const [vx, vy] = spots.get(vertex)!;
     const [first, second] = arms.map((name) => {
@@ -289,6 +369,19 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     boxes.push(item.box);
     return item;
   };
+  // اسم نقطة (أو تسمية زاويتها خارج المثلث) حولها
+  const nameAt = (point: Point, ways: Point[], text: string, start = NAME_REACH, limit = SLIDE_LIMIT) =>
+    settle(point, ways, () => start, text, charWidth, free, NAME_TURNS, limit);
+  // تسمية قطعة عند منتصفها، لا يفصلها عنها ضلع ولا قطعة
+  const labelAt = (middle: Point, ways: Point[], text: string) => {
+    const first = ([wx, wy]: Point) =>
+      8 + (Math.abs(wx) * text.length * charWidth) / 2 + (Math.abs(wy) * BOX_HEIGHT) / 2;
+    const beside = (box: Box) => {
+      const center: Point = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+      return free(box) && !borders.some(([a, b]) => crosses(middle, center, a, b));
+    };
+    return settle(middle, ways, first, text, charWidth, free, LABEL_TURNS, SLIDE_LIMIT, beside);
+  };
 
   // عمود الخارج إن كانت القطعة على ضلع مثلث
   const outside = (start: Point, end: Point): Point | null => {
@@ -300,7 +393,6 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     }
     return null;
   };
-  const nearest = <T extends { reach: number }>(found: T[]) => found.reduce((a, b) => (b.reach < a.reach ? b : a));
 
   // أسماء نقاط القطع أولًا فتلاصق نقاطها
   const cutNames = cutPoints.map(({ name }) => {
@@ -318,7 +410,7 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
       const sign = px * nx + py * ny < 0 ? -1 : 1;
       ways = [unit(sign * px + tx, sign * py + ty), unit(sign * px - tx, sign * py - ty)];
     }
-    const { center: at, box } = nearest(ways.map((w) => slide(point, w, 12, name, charWidth, free)));
+    const { center: at, box } = nameAt(point, ways, name);
     return keep({ name, center: at, box });
   });
 
@@ -330,18 +422,13 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     const way = outside(start, end);
     // قطعة داخلية: أقرب الجانبين
     const ways: Point[] = way ? [way] : triangles.length ? [[-uy, ux], [uy, -ux]] : [outward(middle, along, center)];
-    const found = ways.map(([nx, ny]) => {
-      const from = 8 + (Math.abs(nx) * text.length * charWidth) / 2 + (Math.abs(ny) * BOX_HEIGHT) / 2;
-      return slide(middle, [nx, ny], from, text, charWidth, free);
-    });
-    const { center: at, box } = nearest(found);
+    const { center: at, box } = labelAt(middle, ways, text);
     return keep({ text, center: at, box });
   });
   const sideLabels = drawn.map(({ shape, place, sideFrame }) =>
     [...shape.labels, ...(shape.part_labels ?? [])].map(({ side, text }) => {
       const { mx, my, nx, ny } = sideFrame(side, new Map([...points, ...place]));
-      const start = 8 + (Math.abs(nx) * text.length * charWidth) / 2 + (Math.abs(ny) * BOX_HEIGHT) / 2;
-      const { center, box } = slide([mx, my], [nx, ny], start, text, charWidth, free);
+      const { center, box } = labelAt([mx, my], [[nx, ny]], text);
       return keep({ text, center, box });
     }),
   );
@@ -367,9 +454,7 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
             if (covers([start, end], [[vx, vy]])) ways = [away(start, end, other.corners)];
           });
         }
-        const best = ways
-          .map((way) => ({ way, ...slide([vx, vy], way, 12, name, charWidth, free) }))
-          .reduce((a, b) => (b.reach < a.reach ? b : a));
+        const best = nameAt([vx, vy], ways, name);
         named.set(name, best);
         return keep({ name, center: best.center, box: best.box });
       }),
@@ -384,8 +469,10 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
         const around: Point[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
         if (around.every((p) => inside(p, corners)) && free(box)) return keep({ vertex, text, center, box });
       }
+      // يبدأ من موضع الاسم نفسه، فيتجاوز صندوقه أولًا
       const { way, reach: after } = named.get(vertex)!;
-      const { center, box } = slide(origin, way, after, text, charWidth, free);
+      const limit = SLIDE_LIMIT + past(way, vertex, text, charWidth);
+      const { center, box } = nameAt(origin, [way], text, after, limit);
       return keep({ vertex, text, center, box });
     }),
   );
