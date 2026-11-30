@@ -64,3 +64,47 @@ describe("GraphPlot compact", () => {
     expect(plain.text().replace(/\s/g, "")).toBe("y=f(x)");
   });
 });
+
+describe("GraphPlot خط الأعداد", () => {
+  type Interval = [number | null, number | null, boolean, boolean];
+  const line = {
+    kind: "number_line" as const,
+    window: [-7, 7, -1, 1] as [number, number, number, number],
+    label: "",
+    curves: [],
+    dots: [],
+    asymptotes: [],
+    lines: [],
+    intervals: [[-2, 3, true, false]] as Interval[],
+  };
+
+  it("طرف مغلق مصمت وطرف مفتوح مفرغ بلا شبكة المستوى، والموجب يمينًا", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: line } });
+    expect(wrapper.findAll("line.interval")).toHaveLength(1);
+    const closed = wrapper.findAll("circle.closed");
+    const open = wrapper.findAll("circle.open");
+    expect([closed.length, open.length]).toEqual([1, 1]);
+    expect(Number(closed[0].attributes("cx"))).toBeLessThan(Number(open[0].attributes("cx")));
+    expect(wrapper.findAll("path.ray")).toHaveLength(0);
+    expect(wrapper.find(".grid").exists()).toBe(false);
+    expect(wrapper.find("figure").attributes("dir")).toBe("ltr");
+    expect(wrapper.findAll(".ticks text")).toHaveLength(15);
+  });
+
+  it("الطرف غير المحدود سهم بلا دائرة", () => {
+    const intervals: Interval[] = [
+      [null, -2, false, true],
+      [3, null, false, false],
+    ];
+    const wrapper = mount(GraphPlot, { props: { graph: { ...line, intervals } } });
+    expect(wrapper.findAll("path.ray")).toHaveLength(2);
+    expect(wrapper.findAll("circle")).toHaveLength(2);
+  });
+
+  it("بلا فترات خط فارغ يرسم عليه الطالب", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: { ...line, intervals: [] } } });
+    expect(wrapper.find("line.interval").exists()).toBe(false);
+    expect(wrapper.find("circle").exists()).toBe(false);
+    expect(wrapper.findAll(".ticks text")).toHaveLength(15);
+  });
+});

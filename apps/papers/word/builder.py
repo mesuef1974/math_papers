@@ -21,6 +21,7 @@ from docx.shared import Cm, Pt
 from ..domain.bidi import isolate_number_ranges
 from ..domain.book_source import source_cells
 from ..domain.generators import ERROR_KINDS
+from ..domain.graphs import is_number_line
 from . import ooxml as x
 from . import school
 from .graph_png import render_graph
@@ -596,7 +597,12 @@ def work_lines(part: dict) -> int:
     """أسطر الحل كما في PDF: سطر لكل درجة وسطر زائد (3 إلى 6)، وأربعة حين لا درجات، وستة على الأقل بجوار رسم.
     السطر الأخير بلا خط منقّط: يغلقه فاصل السؤال فلا يتجاور خطان."""
     lines = min(max((part["marks"] or 3) + 1, 3), 6)
-    return max(lines, 6) if part.get("graph") else lines
+    return max(lines, 6) if beside_graph(part) else lines
+
+
+def beside_graph(part: dict) -> bool:
+    """رسم يوضع بجانب أسطر الحل. خط الأعداد عريض قصير فيبقى فوقها بعرضه."""
+    return bool(part.get("graph")) and not is_number_line(part["graph"])
 
 
 DOTTED = {"bottom": {"val": "dotted", "sz": 6, "color": x.RULE}}
@@ -630,7 +636,7 @@ def work_box(doc, part: dict, booklet: bool, *, keep: bool = False) -> None:
         return
     lines = work_lines(part)
     graph = part.get("graph")
-    if not graph:
+    if not beside_graph(part):
         table = x.make_table(doc, lines, [CONTENT_CM], borders=None)
         for r in range(lines):
             x.set_row(table.rows[r], height_cm=LINE_CM, exact=True)
@@ -676,7 +682,7 @@ def question_block(
     parts = question["parts"]
     for position, part in enumerate(parts):
         bind = keep and position == len(parts) - 1
-        side = not booklet and bool(part.get("graph")) and not part["options"]
+        side = not booklet and beside_graph(part) and not part["options"]
         stem = x.new_paragraph(doc, before=2, after=3, keep_next=True)
         label = part.get("label") or ""
         if label:

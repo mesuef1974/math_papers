@@ -10,6 +10,11 @@ from fractions import Fraction
 import mpmath
 import pytest
 import sympy as sp
+from sympy.parsing.sympy_parser import (
+    implicit_multiplication_application,
+    parse_expr,
+    standard_transformations,
+)
 
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers.domain.generators import (
@@ -1221,7 +1226,60 @@ def assert_g10_graph_inequality(c):
         assert holds(py, 0) == inside, (px, py, c["pieces"])
 
 
+def written_inequality(text):
+    """(العبارة، المقارنة) من نص المتباينة المكتوب في السؤال."""
+    left, op = re.fullmatch(r"\$(.*?)(\\le|\\ge|<|>) 0\$", text).groups()
+    rules = (*standard_transformations, implicit_multiplication_application)
+    expr = parse_expr(
+        left.replace("^{2}", "**2").replace("^2", "**2"), local_dict={"x": x}, transformations=rules
+    )
+    return expr, {"<": operator.lt, ">": operator.gt, "\\le": operator.le, "\\ge": operator.ge}[op]
+
+
+def line_matches(graph, inequality):
+    """كل نقطة اختبار داخل فترات الرسم تحقق المتباينة وكل نقطة خارجها لا تحققها، والأطراف بحسب الإغلاق."""
+    expr, holds = written_inequality(inequality)
+    points = [i / 4 for i in range(-28, 29)] + [-100, 100]
+    return all(
+        holds(float(expr.subs(x, px)), 0)
+        == any(
+            (low is None or px > low or (closed_low and px == low))
+            and (high is None or px < high or (closed_high and px == high))
+            for low, high, closed_low, closed_high in graph["intervals"]
+        )
+        for px in points
+    )
+
+
+def written_intervals(graph):
+    """ترميز الفترات كما يُقرأ من الرسم."""
+    texts = []
+    for low, high, closed_low, closed_high in graph["intervals"]:
+        start = "-\\infty" if low is None else int(low)
+        end = "\\infty" if high is None else int(high)
+        texts.append(f"الفترة ${'[' if closed_low else ']'}{start},{end}{']' if closed_high else '['}$")
+    return " أو ".join(texts)
+
+
+def assert_g10_line_read(c):
+    assert line_matches(c["graph"], c["inequality"])
+    assert c["answer"] == written_intervals(c["graph"])
+
+
+def assert_g10_line_choice(c):
+    options = c["options"]
+    assert len({str(option["intervals"]) for option in options}) == 4
+    assert [line_matches(option, c["inequality"]) for option in options] == [True, False, False, False]
+
+
+def assert_g10_line_draw(c):
+    assert line_matches(c["graph"], c["inequality"])
+
+
 CHECKS = {
+    "g10_line_read": assert_g10_line_read,
+    "g10_line_choice": assert_g10_line_choice,
+    "g10_line_draw": assert_g10_line_draw,
     "rational_equation": assert_rational_equation,
     "excluded_values": assert_excluded_values,
     "work_rate": assert_work_rate,
@@ -1352,6 +1410,7 @@ def test_problem_shape(lesson, generator):
         if problem.answer_graph is not None:  # «مثّل بيانيًا»: شبكة فارغة للطالب، والمنحنى في رسم الإجابة وحده
             assert problem.graph is not None and not problem.graph["curves"] and not problem.graph["dots"]
             assert problem.graph["window"] == problem.answer_graph["window"]
+            assert not problem.graph.get("intervals")
             assert_graph_in_window(problem.answer_graph)
         elif problem.graph is not None:
             assert_graph_in_window(problem.graph)
@@ -1571,6 +1630,11 @@ def test_error_spotting_rejects_a_malformed_item():
 
 def assert_graph_in_window(graph):
     x_min, x_max, y_min, y_max = graph["window"]
+    if graph.get("kind") == "number_line":
+        assert graph["intervals"], "خط أعداد بلا فترات"
+        for low, high, _, _ in graph["intervals"]:
+            assert all(v is None or x_min < v < x_max for v in (low, high))
+        return
     margin = (y_max - y_min) * 0.021
     assert graph["curves"], "رسم بلا منحنى"
     for curve in graph["curves"]:
@@ -1578,6 +1642,21 @@ def assert_graph_in_window(graph):
             assert x_min <= px <= x_max and y_min - margin <= py <= y_max + margin
     for px, py, _ in graph["dots"]:
         assert x_min <= px <= x_max and y_min <= py <= y_max
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "inequality_interval_from_number_line",
+        "number_line_of_quadratic_inequality",
+        "draw_solution_on_number_line",
+    ],
+)
+def test_number_line_check_reads_the_inequality_written_in_the_question(name):
+    (generator,) = [fn for _, fn in ALL if fn.__name__ == name]
+    for seed in SEEDS:
+        problem = generator(random.Random(seed))
+        assert problem.check["inequality"] in problem.stem
 
 
 def test_every_lesson_has_easy_and_higher_order_variants():

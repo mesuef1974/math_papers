@@ -1,5 +1,6 @@
 """صيغ العاشر ذات الرسم: قراءة القطع المكافئ (ومعه المستقيم) والدائرة من تمثيلها البياني، واختيار الرسم الصحيح،
 و«مثّل بيانيًا» (السؤال بشبكة إحداثية فارغة يرسم عليها الطالب، ورسم الإجابة answer_graph في مفتاح الحل وحده).
+ومعها خط الأعداد لمجموعات حل المتباينات التربيعية (2.9) بالأنماط الثلاثة نفسها.
 
 الأعداد تُختار بحيث تقع النقاط المقروءة (الرأس، المقطعان، نقاط التقاطع) على خطوط الشبكة. الحقل check يحمل
 الرسم نفسه، فالاختبار يقرأ الجواب من النقاط المرسومة لا من معادلة البناء. الخيار الأول من option_graphs هو الصحيح.
@@ -21,15 +22,19 @@ from .grade10_problems import (
     OTHERS_KINDS,
     center_and_radius,
     circle,
+    inequality_solution,
     lead,
     opening,
+    other_flags,
     product,
+    solution_flags,
     solution_wrongs,
     solutions,
     solved_inequality,
+    two_roots,
     vertex_form,
 )
-from .graphs import Graph, Window
+from .graphs import Graph, NumberLine, Window
 
 WINDOW = Window(-7, 7, -7, 7)
 LOW, HIGH = WINDOW.x_min, WINDOW.x_max
@@ -446,8 +451,10 @@ def drawing(
     steps: tuple[str, ...],
     check: dict[str, Any],
     graph: dict[str, Any],
+    blank: dict[str, Any] | None = None,
 ) -> Problem:
-    """سؤال مقالي يُطلب فيه الرسم على شبكة فارغة: لا خيارات، ورسم الإجابة يحمله check كذلك فيُفحص عدديًا."""
+    """سؤال مقالي يُطلب فيه الرسم على blank (الشبكة الإحداثية الفارغة إن لم يُعطَ): لا خيارات، ورسم الإجابة
+    يحمله check كذلك فيُفحص عدديًا."""
     return Problem(
         lesson,
         stem,
@@ -457,7 +464,7 @@ def drawing(
         "A",
         check | {"graph": graph},
         mcq_ok=False,
-        graph=grid(),
+        graph=blank or grid(),
         answer_graph=graph,
     )
 
@@ -686,4 +693,97 @@ def draw_circle_from_equation(rng: random.Random) -> Problem:
         ),
         {"type": "g10_draw_circle", "equation": shown},
         circle_plot(h, k, r, ends),
+    )
+
+
+# ---- 2.9: مجموعة حل المتباينة التربيعية على خط الأعداد (طرفا الخط كطرفي الشبكة، والجذران صحيحان داخله) ----
+
+ROOT_LIMIT = 5
+
+
+def number_line(pieces: tuple[tuple[Any, Any, bool, bool], ...] = ()) -> dict[str, Any]:
+    """خط الأعداد بقطع مجموعة الحل كما تعيدها inequality_solution؛ بلا قطع خط فارغ."""
+    line = NumberLine(LOW, HIGH)
+    for piece in pieces:
+        line.add_interval(*piece)
+    return line.as_dict()
+
+
+def line_inequality(rng: random.Random) -> tuple[str, int, int, int, str]:
+    """(نص المتباينة، المعامل، r₁، r₂، رمزها)."""
+    r1, r2 = two_roots(rng, -ROOT_LIMIT, ROOT_LIMIT)
+    leading, op = rng.choice([-1, 1]), rng.choice(list(OP_TEX))
+    f = sp.expand(leading * (x - r1) * (x - r2))
+    return f"${tex(f)}{OP_TEX[op]} 0$", leading, r1, r2, op
+
+
+def line_steps(r1: int, r2: int, op: str, intervals: str) -> tuple[str, ...]:
+    ends = "مفتوحتين لأنهما لا ينتميان" if op in ("<", ">") else "مصمتتين لأنهما ينتميان"
+    return (
+        f"حلّا المعادلة المرتبطة بالمتباينة: {solutions(r1, r2)}",
+        f"نختبر قيمة من كل فترة يحددها الحلّان، فتكون مجموعة الحل {intervals}.",
+        f"يُمثَّل الطرفان ${r1}$ و${r2}$ بدائرتين {ends} إلى مجموعة الحل.",
+    )
+
+
+@variant("2.9", G10, example=1)
+def inequality_interval_from_number_line(rng: random.Random) -> Problem:
+    shown, leading, r1, r2, op = line_inequality(rng)
+    inside, strict = solution_flags(leading, op)
+    _, answer, pieces = inequality_solution(r1, r2, inside, strict)
+    wrong = tuple(inequality_solution(r1, r2, *flags)[1] for flags in other_flags(inside, strict))
+    graph = number_line(pieces)
+    where = "الجزء المظلَّل يقع بين الطرفين" if inside else "الجزءان المظلَّلان يمتدان من الطرفين بلا حد"
+    ends = "الدائرة المفرغة طرف مفتوح" if strict else "الدائرة المصمتة طرف مغلق"
+    return Problem(
+        "2.9",
+        f"يبيّن خط الأعداد في الشكل مجموعة حل المتباينة {shown}. اكتب مجموعة الحل بترميز الفترات.",
+        answer,
+        wrong,
+        (f"{where}، وطرفا التمثيل ${r1}$ و${r2}$.", f"{ends}.", f"إذن مجموعة الحل {answer}."),
+        "K",
+        {"type": "g10_line_read", "inequality": shown, "graph": graph, "answer": answer},
+        graph=graph,
+        wrong_kinds=OTHERS_KINDS,
+    )
+
+
+@variant("2.9", G10, example=3)
+def number_line_of_quadratic_inequality(rng: random.Random) -> Problem:
+    while True:
+        shown, leading, r1, r2, op = line_inequality(rng)
+        if r1 + r2:  # جذران متعاكسان: عكس إشارتيهما يعيد الرسم الصحيح نفسه
+            break
+    inside, strict = solution_flags(leading, op)
+    _, intervals, pieces = inequality_solution(r1, r2, inside, strict)
+    direction, partial, _ = other_flags(inside, strict)
+    graphs = (
+        number_line(pieces),
+        number_line(inequality_solution(r1, r2, *direction)[2]),
+        number_line(inequality_solution(r1, r2, *partial)[2]),
+        number_line(inequality_solution(-r2, -r1, inside, strict)[2]),
+    )
+    return graph_choice(
+        "2.9",
+        f"أي خطوط الأعداد الآتية يمثّل مجموعة حل المتباينة {shown}؟",
+        graphs,
+        {"type": "g10_line_choice", "inequality": shown},
+        ("direction", "partial", "sign"),
+        line_steps(r1, r2, op, intervals),
+        "A",
+    )
+
+
+@variant("2.9", G10, example=3)
+def draw_solution_on_number_line(rng: random.Random) -> Problem:
+    shown, leading, r1, r2, op = line_inequality(rng)
+    _, intervals, pieces, _ = solved_inequality(leading, r1, r2, op)
+    return drawing(
+        "2.9",
+        f"مثّل مجموعة حل المتباينة {shown} على خط الأعداد.",
+        intervals,
+        line_steps(r1, r2, op, intervals),
+        {"type": "g10_line_draw", "inequality": shown},
+        number_line(pieces),
+        blank=number_line(),
     )

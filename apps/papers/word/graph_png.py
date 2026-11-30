@@ -11,8 +11,12 @@ import struct
 import zlib
 from typing import Any
 
+from ..domain.graphs import is_number_line
+
 K = 3  # بكسل صورة لكل بكسل CSS
 PAD = 22
+LINE_HEIGHT = 48  # ارتفاع رسم خط الأعداد
+LINE_AXIS = 18  # موضع الخط من أعلى الرسم؛ الأعداد تحته
 INK = 0  # أسود
 GRID = 153  # رمادي الشبكة
 SOFT = 85  # رمادي أرقام المحاور
@@ -180,6 +184,8 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
     """يعيد (PNG، العرض، الارتفاع) بوحدة بكسل CSS، أي 96 بكسلًا للبوصة عند الحجم الطبيعي."""
     x_min, x_max, y_min, y_max = graph["window"]
     unit = 17 if compact else 26
+    if is_number_line(graph):
+        return render_number_line(graph, unit)
     width, height = (x_max - x_min) * unit + PAD * 2, (y_max - y_min) * unit + PAD * 2
     canvas = Canvas(round(width * K), round(height * K))
 
@@ -232,4 +238,47 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
             canvas.disc(sx(px), sy(py), 4.2 * K + 0.9 * K, INK)
         else:
             canvas.ring(sx(px), sy(py), 4.2 * K, 1.8 * K)
+    return canvas.png(), width, height
+
+
+def render_number_line(graph: dict[str, Any], unit: int) -> tuple[bytes, float, float]:
+    """خط أفقي بتدريج وأعداد وسهمين، وكل فترة شريط سميك فوقه: طرف مصمت أو مفرغ، وغير المحدود سهم."""
+    low, high = graph["window"][:2]
+    width, height = (high - low) * unit + PAD * 2, LINE_HEIGHT
+    canvas = Canvas(round(width * K), round(height * K))
+    y = LINE_AXIS * K
+
+    def sx(v: float) -> float:
+        return (PAD + (v - low) * unit) * K
+
+    def arrow(tip: float, side: int, length: float, half: float) -> None:
+        """رأس سهم طرفه tip ويشير يمينًا (side=1) أو يسارًا (side=-1)."""
+        back = tip - side * length
+        canvas.triangle((tip, y), (back, y - half), (back, y + half))
+
+    head = 9 * K
+    left, right = sx(low) - 14 * K, sx(high) + 14 * K
+    canvas.line((left + head * 0.6, y), (right - head * 0.6, y), 1.3 * K)
+    arrow(left, -1, head, head / 2)
+    arrow(right, 1, head, head / 2)
+    for v in range(low, high + 1):
+        canvas.line((sx(v), y - 4 * K), (sx(v), y + 4 * K), 1.0 * K)
+        canvas.text(str(v), sx(v), y + 20 * K, 8.6 * K, SOFT, "middle")
+
+    big = 13 * K
+    for start, end, closed_start, closed_end in graph.get("intervals", []):
+        first = left + big * 0.6 if start is None else sx(start)
+        last = right - big * 0.6 if end is None else sx(end)
+        canvas.line((first, y), (last, y), 5 * K)
+        if start is None:
+            arrow(left, -1, big, big * 0.6)
+        if end is None:
+            arrow(right, 1, big, big * 0.6)
+        for value, closed in ((start, closed_start), (end, closed_end)):
+            if value is None:
+                continue
+            if closed:
+                canvas.disc(sx(value), y, 5.5 * K, INK)
+            else:
+                canvas.ring(sx(value), y, 4.8 * K, 1.8 * K)
     return canvas.png(), width, height
