@@ -5,7 +5,7 @@ import zlib
 import pytest
 import sympy as sp
 
-from apps.papers.domain.graphs import Graph, Window, value_at
+from apps.papers.domain.graphs import Graph, NumberLine, Window, value_at
 from apps.papers.word.graph_png import K, render_graph
 
 x = sp.Symbol("x", real=True)
@@ -92,3 +92,25 @@ def test_serialized_graph_is_plain_numbers():
     assert data["dots"] == [[0.0, 0.0, False]]
     assert data["label"] == "f′"
     assert all(isinstance(v, float) for curve in data["curves"] for point in curve for v in point)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_number_line_picture_is_much_wider_than_tall(compact):
+    line = NumberLine(-7, 7).add_interval(None, -2, closed_end=True).add_interval(3, None)
+    png, width, height = render_graph(line.as_dict(), compact=compact)
+    assert png.startswith(b"\x89PNG") and width > 4 * height
+    empty, _, _ = render_graph(NumberLine(-7, 7).as_dict(), compact=compact)
+    assert empty != png
+
+
+def test_number_line_keeps_graph_keys_and_opens_infinite_ends():
+    plane = Graph(Window(-5, 5, -5, 5)).as_dict()
+    line = NumberLine(-7, 7).add_interval(None, 2, True, True).as_dict()
+    assert set(line) == set(plane) | {"kind", "intervals"}
+    assert line["intervals"] == [[None, 2.0, False, True]]
+
+
+@pytest.mark.parametrize(("start", "end"), [(-7, 0), (0, 8), (3, 3), (4, 1)])
+def test_number_line_rejects_an_interval_outside_or_empty(start, end):
+    with pytest.raises(ValueError):
+        NumberLine(-7, 7).add_interval(start, end)

@@ -65,6 +65,8 @@ class BlueprintOut(Schema):
 
 
 class GraphOut(Schema):
+    kind: str = "plane"  # أو number_line؛ الرسوم المحفوظة قبل الحقل رسوم مستوى
+    intervals: list[tuple[float | None, float | None, bool, bool]] = []  # فترات خط الأعداد
     window: list[int]
     label: str
     curves: list[list[list[float]]]

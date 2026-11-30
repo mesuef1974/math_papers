@@ -28,6 +28,8 @@ export interface Blueprint {
 }
 
 export interface Graph {
+  kind?: "plane" | "number_line"; // الغائب رسم مستوى (الأوراق المحفوظة قبله)
+  intervals?: [number | null, number | null, boolean, boolean][]; // فترات خط الأعداد، null طرف غير محدود
   window: [number, number, number, number];
   label: string;
   curves: number[][][];

@@ -7,6 +7,9 @@ import type { Graph } from "@/stores/papers";
 const props = withDefaults(defineProps<{ graph: Graph; compact?: boolean }>(), { compact: false });
 
 const PAD = 22;
+const LINE_HEIGHT = 48; // ارتفاع رسم خط الأعداد
+const LINE_AXIS = 18; // موضع الخط من أعلى الرسم؛ الأعداد تحته
+const isLine = computed(() => props.graph.kind === "number_line");
 // معرّف السهم فريد لكل رسم؛ الصفحة تحمل رسومًا كثيرة والمعرّف المكرر HTML غير صالح.
 const arrowId = `axis-arrow-${useId()}`;
 
@@ -43,6 +46,35 @@ const view = computed(() => {
   };
 });
 
+// خط الأعداد: الفترة شريط من طرف إلى طرف، وغير المحدود يبلغ رأس الخط بسهم. الموجب يمينًا دائمًا (dir="ltr").
+const line = computed(() => {
+  const [low, high] = props.graph.window;
+  const UNIT = props.compact ? 17 : 26;
+  const sx = (v: number) => PAD + (v - low) * UNIT;
+  const left = sx(low) - 14;
+  const right = sx(high) + 14;
+  const intervals = props.graph.intervals ?? [];
+  return {
+    width: (high - low) * UNIT + PAD * 2,
+    left,
+    right,
+    ticks: Array.from({ length: high - low + 1 }, (_, i) => ({ value: low + i, x: sx(low + i) })),
+    bars: intervals.map(([start, end]) => ({
+      x1: start === null ? left + 8 : sx(start),
+      x2: end === null ? right - 8 : sx(end),
+      rays: [...(start === null ? [{ tip: left, side: -1 }] : []), ...(end === null ? [{ tip: right, side: 1 }] : [])],
+    })),
+    ends: intervals.flatMap(([start, end, closedStart, closedEnd]) =>
+      [
+        { value: start, closed: closedStart },
+        { value: end, closed: closedEnd },
+      ].flatMap(({ value, closed }) => (value === null ? [] : [{ x: sx(value), closed }])),
+    ),
+  };
+});
+const arrowHead = (tip: number, side: number, length: number, half: number) =>
+  `M${tip},${LINE_AXIS} L${tip - side * length},${LINE_AXIS - half} L${tip - side * length},${LINE_AXIS + half} z`;
+
 // رسم بلا اسم دالة (مستقيم وقطع معًا): لا تسمية تحته
 const title = computed(() => (props.graph.label ? `تمثيل بياني للدالة ${props.graph.label}` : "تمثيل بياني"));
 </script>
@@ -50,6 +82,30 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
 <template>
   <figure class="graph" dir="ltr">
     <svg
+      v-if="isLine"
+      :viewBox="`0 0 ${line.width} ${LINE_HEIGHT}`"
+      :width="line.width"
+      :height="LINE_HEIGHT"
+      role="img"
+      aria-label="خط أعداد"
+    >
+      <g class="axes">
+        <line :x1="line.left + 6" :x2="line.right - 6" :y1="LINE_AXIS" :y2="LINE_AXIS" />
+        <path :d="arrowHead(line.left, -1, 9, 4.5)" class="axis-head" />
+        <path :d="arrowHead(line.right, 1, 9, 4.5)" class="axis-head" />
+        <line v-for="tick in line.ticks" :key="`m${tick.value}`" :x1="tick.x" :x2="tick.x" :y1="LINE_AXIS - 4" :y2="LINE_AXIS + 4" />
+      </g>
+      <g class="ticks">
+        <text v-for="tick in line.ticks" :key="`t${tick.value}`" :x="tick.x" :y="LINE_AXIS + 20" text-anchor="middle">{{ tick.value }}</text>
+      </g>
+      <g v-for="(bar, i) in line.bars" :key="`b${i}`">
+        <line class="interval" :x1="bar.x1" :x2="bar.x2" :y1="LINE_AXIS" :y2="LINE_AXIS" />
+        <path v-for="ray in bar.rays" :key="ray.side" class="ray axis-head" :d="arrowHead(ray.tip, ray.side, 13, 8)" />
+      </g>
+      <circle v-for="(end, i) in line.ends" :key="`e${i}`" :cx="end.x" :cy="LINE_AXIS" r="5" :class="end.closed ? 'dot closed' : 'dot open'" />
+    </svg>
+    <svg
+      v-else
       :viewBox="`0 0 ${view.width} ${view.height}`"
       :width="view.width"
       :height="view.height"
@@ -150,6 +206,10 @@ svg {
   stroke-width: 2.2;
   stroke-linejoin: round;
   stroke-linecap: round;
+}
+.interval {
+  stroke: currentColor;
+  stroke-width: 5;
 }
 .asymptote,
 .helper {

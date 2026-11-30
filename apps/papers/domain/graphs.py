@@ -108,6 +108,55 @@ class Graph:
         }
 
 
+NUMBER_LINE = "number_line"
+
+
+class NumberLine:
+    """خط أعداد لمجموعات الحل: فترات على [low, high]، وNone طرف غير محدود. بلا فترات هو خط فارغ يرسم عليه الطالب."""
+
+    def __init__(self, low: int, high: int) -> None:
+        if not low < high:
+            raise ValueError("طرفا خط الأعداد غير مرتبين")
+        self.low, self.high = low, high
+        self.intervals: list[tuple[float | None, float | None, bool, bool]] = []
+
+    def add_interval(
+        self, start: float | None, end: float | None, closed_start: bool = False, closed_end: bool = False
+    ) -> NumberLine:
+        """الأطراف المحدودة داخل الخط تمامًا (فلا يلتبس طرف بسهم)، وغير المحدود مفتوح دائمًا."""
+        if any(v is not None and not self.low < v < self.high for v in (start, end)):
+            raise ValueError(f"الفترة ({start}, {end}) خارج خط الأعداد")
+        if start is not None and end is not None and not start < end:
+            raise ValueError(f"الفترة ({start}, {end}) فارغة")
+        self.intervals.append(
+            (
+                None if start is None else float(start),
+                None if end is None else float(end),
+                closed_start and start is not None,
+                closed_end and end is not None,
+            )
+        )
+        return self
+
+    def as_dict(self) -> dict[str, Any]:
+        """مفاتيح Graph نفسها (الفارغ منها فارغ) فتمر في المسار نفسه، ومعها kind وintervals."""
+        return {
+            "kind": NUMBER_LINE,
+            "window": [self.low, self.high, -1, 1],
+            "label": "",
+            "curves": [],
+            "dots": [],
+            "asymptotes": [],
+            "lines": [],
+            "intervals": [list(interval) for interval in self.intervals],
+        }
+
+
+def is_number_line(graph: dict[str, Any] | None) -> bool:
+    """رسم المستوى بلا kind (ومنه المحفوظ قبله) ليس خط أعداد."""
+    return bool(graph) and graph.get("kind") == NUMBER_LINE
+
+
 def value_at(graph: dict[str, Any], px: float) -> list[float]:
     """قيم المنحنيات المرسومة عند px (للاختبارات: الجواب يُقرأ من الرسم نفسه)."""
     found = []

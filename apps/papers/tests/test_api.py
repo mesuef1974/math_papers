@@ -104,7 +104,9 @@ def test_graph_is_served_with_the_part(client):
         data = client.get("/api/v1/papers/worksheet", {"lesson": "1.1", "count": 6, "seed": seed}).json()
         graphs = [p["graph"] for q in data["questions"] for p in q["parts"] if p["graph"]]
         if graphs:
-            assert set(graphs[0]) == {"window", "label", "curves", "dots", "asymptotes", "lines"}
+            plane = {"window", "label", "curves", "dots", "asymptotes", "lines"}
+            assert set(graphs[0]) == plane | {"kind", "intervals"}
+            assert graphs[0]["kind"] == "plane" and graphs[0]["intervals"] == []
             return
     pytest.fail("لم يظهر رسم في 30 ورقة لدرس 1.1")
 

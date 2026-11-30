@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import GraphPlot from "./GraphPlot.vue";
@@ -62,5 +64,66 @@ describe("GraphPlot compact", () => {
     }
     const plain = mount(GraphPlot, { props: { graph } }).find("figcaption");
     expect(plain.text().replace(/\s/g, "")).toBe("y=f(x)");
+  });
+});
+
+describe("GraphPlot خط الأعداد", () => {
+  type Interval = [number | null, number | null, boolean, boolean];
+  const line = {
+    kind: "number_line" as const,
+    window: [-7, 7, -1, 1] as [number, number, number, number],
+    label: "",
+    curves: [],
+    dots: [],
+    asymptotes: [],
+    lines: [],
+    intervals: [[-2, 3, true, false]] as Interval[],
+  };
+
+  it("طرف مغلق مصمت وطرف مفتوح مفرغ بلا شبكة المستوى، والموجب يمينًا", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: line } });
+    expect(wrapper.findAll("line.interval")).toHaveLength(1);
+    const closed = wrapper.findAll("circle.closed");
+    const open = wrapper.findAll("circle.open");
+    expect([closed.length, open.length]).toEqual([1, 1]);
+    expect(Number(closed[0].attributes("cx"))).toBeLessThan(Number(open[0].attributes("cx")));
+    expect(wrapper.findAll("path.ray")).toHaveLength(0);
+    expect(wrapper.find(".grid").exists()).toBe(false);
+    expect(wrapper.find("figure").attributes("dir")).toBe("ltr");
+    expect(wrapper.findAll(".ticks text")).toHaveLength(15);
+  });
+
+  it("الصنف closed يملأ النقطة بلون الحبر والصنف open بلون الورقة فتظهر مفرغة", () => {
+    // jsdom لا يطبّق الأنماط، فتُقرأ قاعدتا التعبئة من مصدر المكوّن: مصدر واحد لنقاط المستوى وأطراف خط الأعداد
+    const source = readFileSync(join(process.cwd(), "src", "components", "GraphPlot.vue"), "utf-8");
+    const rule = (selector: string) => {
+      const start = source.indexOf(`${selector} {`);
+      expect(start).toBeGreaterThan(-1);
+      return source.slice(start, source.indexOf("}", start));
+    };
+    expect(rule(".dot.closed")).toContain("fill: currentColor;");
+    expect(rule(".dot.open")).toContain("fill: var(--color-sheet);");
+    const wrapper = mount(GraphPlot, { props: { graph: line } });
+    for (const end of wrapper.findAll("circle")) {
+      expect(end.classes()).toContain("dot");
+      expect(end.attributes("fill")).toBeUndefined(); // لا تعبئة مضمّنة تغلب القاعدة
+    }
+  });
+
+  it("الطرف غير المحدود سهم بلا دائرة", () => {
+    const intervals: Interval[] = [
+      [null, -2, false, true],
+      [3, null, false, false],
+    ];
+    const wrapper = mount(GraphPlot, { props: { graph: { ...line, intervals } } });
+    expect(wrapper.findAll("path.ray")).toHaveLength(2);
+    expect(wrapper.findAll("circle")).toHaveLength(2);
+  });
+
+  it("بلا فترات خط فارغ يرسم عليه الطالب", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: { ...line, intervals: [] } } });
+    expect(wrapper.find("line.interval").exists()).toBe(false);
+    expect(wrapper.find("circle").exists()).toBe(false);
+    expect(wrapper.findAll(".ticks text")).toHaveLength(15);
   });
 });

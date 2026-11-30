@@ -15,6 +15,7 @@ from apps.papers import services
 from apps.papers.api import PartOut
 from apps.papers.domain import grade10_graph_problems as drawn
 from apps.papers.domain.generators import REGISTRY, skill_example
+from apps.papers.domain.graphs import is_number_line
 from apps.papers.domain.item_bank import open_problems
 from apps.papers.tests.test_docx import M, W, sample_payload
 from apps.papers.word.builder import build_docx
@@ -26,6 +27,7 @@ DRAWINGS = (
     ("2.1", drawn.solve_equation_by_graphing),
     ("2.2", drawn.draw_factored_form),
     ("2.8", drawn.solve_system_by_graphing),
+    ("2.9", drawn.draw_solution_on_number_line),
     ("2.10", drawn.draw_circle_from_equation),
 )
 
@@ -43,7 +45,11 @@ def test_drawing_variant_is_registered_asks_on_an_empty_grid_and_answers_with_a_
         grid = problem.graph
         assert grid["window"] == problem.answer_graph["window"] and not grid["curves"] and not grid["dots"]
         assert not problem.option_graphs and not problem.wrong
-        assert problem.answer_graph["curves"] and problem.answer_graph["dots"]
+        assert grid.get("kind") == problem.answer_graph.get("kind") and not grid.get("intervals")
+        if is_number_line(problem.answer_graph):
+            assert problem.answer_graph["intervals"]
+        else:
+            assert problem.answer_graph["curves"] and problem.answer_graph["dots"]
         assert not problem.mcq_ok and problem.essay_ok
 
 
@@ -136,3 +142,36 @@ def test_word_question_with_an_empty_grid_has_no_function_caption(client):
     assert "y=g(x)" in math_text(named)
     assert "y=(x)" not in math_text(blank)
     assert len(blank.findall(f".//{W}drawing")) == len(named.findall(f".//{W}drawing"))
+
+
+@pytest.mark.django_db
+def test_part_schema_reads_a_graph_saved_before_number_lines_as_a_plane_graph(loaded_courses):
+    part = essay_part(drawn.vertex_and_axis_from_graph(random.Random(4)), "1.3")
+    assert "kind" not in part["graph"] and "intervals" not in part["graph"]
+    out = PartOut.model_validate(part).dict()["graph"]
+    assert out["kind"] == "plane" and out["intervals"] == []
+
+
+@pytest.mark.django_db
+def test_number_line_keys_survive_rendering_and_the_part_schema(loaded_courses):
+    problem = drawn.draw_solution_on_number_line(random.Random(2))
+    out = PartOut.model_validate(essay_part(problem, "2.9")).dict()
+    assert out["graph"]["kind"] == out["answer_graph"]["kind"] == "number_line"
+    assert out["graph"]["intervals"] == []
+    assert [list(i) for i in out["answer_graph"]["intervals"]] == problem.answer_graph["intervals"]
+    choice = drawn.number_line_of_quadratic_inequality(random.Random(2))
+    slot = services.PartSlot("", "2.9", "درس", BlueprintItem.Kind.MCQ, 1, choice.level)
+    shown = PartOut.model_validate(services.render_part(choice, slot, random.Random(1))).dict()
+    assert {option["kind"] for option in shown["option_graphs"]} == {"number_line"}
+
+
+def test_word_key_draws_the_number_line_answer_and_the_student_sheet_does_not(client):
+    problem = drawn.draw_solution_on_number_line(random.Random(4))
+    payload = sample_payload(client, "worksheet", show_key=True)
+    part = payload["papers"][0]["questions"][0]["parts"][0]
+    part["graph"], part["options"] = problem.graph, []
+    sheet_only = drawings(build_docx({**payload, "show_key": False}))
+    without_answer = drawings(build_docx(payload))
+    part["answer_graph"] = problem.answer_graph
+    assert drawings(build_docx(payload)) == without_answer + 1
+    assert drawings(build_docx({**payload, "show_key": False})) == sheet_only

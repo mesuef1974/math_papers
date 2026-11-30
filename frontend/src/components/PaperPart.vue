@@ -33,12 +33,17 @@ function workHeight(marks: number): string {
 // وستة على الأقل بجانب الرسم ليملأ ارتفاعه. السطر الأخير بلا خط: يغلقه فاصل السؤال فلا يتجاور خطان.
 function workLines(): number {
   const lines = Math.min(Math.max((props.part.marks || 3) + 1, 3), 6);
-  return props.part.graph ? Math.max(lines, 6) : lines;
+  return besideGraph() ? Math.max(lines, 6) : lines;
+}
+
+// رسم يوضع بجانب أسطر الحل. خط الأعداد عريض قصير فيبقى فوقها بعرضه.
+function besideGraph(): boolean {
+  return !!props.part.graph && props.part.graph.kind !== "number_line";
 }
 </script>
 
 <template>
-  <div class="part" :class="{ side: !booklet && part.graph && !part.options.length }">
+  <div class="part" :class="{ side: !booklet && besideGraph() && !part.options.length }">
     <p class="stem">
       <bdi v-if="part.label" class="part-label" dir="rtl">{{ part.label }}.</bdi>
       <MathText :text="part.stem" />

@@ -2926,16 +2926,23 @@ def inequality_solution(r1: int, r2: int, inside: bool, strict: bool) -> tuple[s
 OTHERS_KINDS = ("direction", "partial", "concept")
 
 
+def solution_flags(leading: int, op: str) -> tuple[bool, bool]:
+    """(بين الجذرين؟، صارمة؟) للمتباينة leading(x-r₁)(x-r₂) op 0."""
+    return (leading > 0) != (op in (">", ">=")), op in ("<", ">")
+
+
+def other_flags(inside: bool, strict: bool) -> tuple[tuple[bool, bool], ...]:
+    """قيم البدائل الثلاثة بترتيب OTHERS_KINDS."""
+    return (not inside, strict), (inside, not strict), (not inside, not strict)
+
+
 def solved_inequality(
     leading: int, r1: int, r2: int, op: str
 ) -> tuple[str, str, tuple[Piece, ...], tuple[str, ...]]:
     """(الحل، الحل بالفترات، القطع، البدائل الثلاثة) للمتباينة leading(x-r₁)(x-r₂) op 0."""
-    inside, strict = (leading > 0) != (op in (">", ">=")), op in ("<", ">")
+    inside, strict = solution_flags(leading, op)
     answer, intervals, pieces = inequality_solution(r1, r2, inside, strict)
-    others = tuple(
-        inequality_solution(r1, r2, *flags)[0]
-        for flags in ((not inside, strict), (inside, not strict), (not inside, not strict))
-    )
+    others = tuple(inequality_solution(r1, r2, *flags)[0] for flags in other_flags(inside, strict))
     return answer, intervals, pieces, others
 
 
