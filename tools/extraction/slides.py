@@ -1,0 +1,558 @@
+"""مستخرج الشرائح النصية: PDF شرائح بطبقة نص إلى `<اسم الملف>.slides.json` خارج المستودع، بلا OCR ولا رؤية ولا شبكة.
+
+    python -m tools.extraction.slides <ملف PDF أو مجلد ملفات PDF> --out <مجلد خارج المستودع> [--check] [--force]
+
+طبقتان: قارئ PDF (`read_pdf`، pymupdf باستيراد كسول) يعيد لكل صفحة قواميس وقوائم بسيطة، ومحلّل نقي (`parse`) يحوّلها إلى
+شرائح بعنوان وبنود. المنطق لا يفترض لغة. نص الشرائح لا يُطبع ولا يدخل المستودع: الملخص والأخطاء أعداد ومواضع (ملف وشريحة).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import unicodedata
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from .text import norm
+
+SCHEMA_VERSION = 1
+DEFAULTS: dict[str, Any] = {
+    "title_band": 0.35,  # الشريط العلوي للعنوان، كسر من ارتفاع الصفحة
+    "wrap_gap": 0.5,  # أقصى فجوة رأسية للسطر الملتفّ، من ارتفاع السطر
+    "repeat_share": 0.6,  # حصة الصفحات التي يصير بها السطر المتكرر أثاثًا
+    "figure_cover": 0.3,  # حصة الصورة من الصفحة لتصير الشريحة رسمًا
+    "min_coverage": 0.98,
+    "direction": "auto",
+}
+CONFIG_NAME = "slides.yaml"
+INDEX_NAME = "slides_index.json"
+SUFFIX = ".slides.json"
+FOOTER_BAND = 0.12  # شريط التذييل الذي يُقرأ فيه رقم الشريحة
+_SAME_X = 0.01  # تفاوت إزاحة البدء، من عرض الصفحة
+_SAME_SIZE = 0.5  # تفاوت حجم الخط بالنقاط
+_REPEAT_DX, _REPEAT_DY = 0.03, 0.01  # «الموضع نفسه»، من عرض الصفحة وارتفاعها
+
+# الرموز التي لا تلتبس بمتن تُقبل ولو لاصقت النص، والملتبسة يلزمها فراغ بعدها. U+E000–U+F8FF رموز خطوط النقط (Wingdings)
+_BULLET = re.compile("^(?:[•▪◦‣●○■□◆◇➢➤►▶✓✔⁃∙-]|[–—§·»*\\-](?=\\s|$))\\s*")
+_NUMBER = re.compile(
+    r"^(?:\((?:\d{1,3}|[^\W\d_]|[ivxIVX]{2,4})\)|(?:\d{1,3}|[^\W\d_]|[ivxIVX]{2,4})[.)])(?=\s|$)\s*"
+)
+
+Page = dict[str, Any]
+Line = dict[str, Any]
+
+
+class SlidesError(ValueError):
+    """مدخل لا يُستخرج منه: يُذكر الملف والشريحة لا النص."""
+
+
+def _count(text: str) -> int:
+    return len("".join(text.split()))
+
+
+# ── القارئ ──
+
+
+def read_pdf(path: Path) -> list[Page]:
+    """صفحات الملف: المقاس والأسطر (نص وصندوق وحجم وغامق وموضع الكلمة الثانية) والصور ومرجع المحارف الخام."""
+    import pymupdf  # ليس في بيئة المشروع: المستخرج يُشغَّل ببايثون فيه pymupdf
+
+    pymupdf.TOOLS.mupdf_display_errors(False)  # رسائل المكتبة قد تقتبس من الملف
+    pages: list[Page] = []
+    number = 0
+    try:
+        with pymupdf.open(path) as document:
+            for number, page in enumerate(document, start=1):
+                pages.append(_read_page(pymupdf, page))
+    except Exception as error:  # رسالة المكتبة لا تُمرَّر
+        where = f"{path.name}، الشريحة {number}" if number else path.name
+        raise SlidesError(f"تعذّرت قراءة الملف ({where}: {type(error).__name__})") from None
+    return pages
+
+
+def _read_page(pymupdf: Any, page: Any) -> Page:
+    flags = pymupdf.TEXTFLAGS_TEXT  # خيارات واحدة للأسطر ولمرجع التغطية
+    lines: list[Line] = []
+    for block in page.get_text("rawdict", flags=flags)["blocks"]:
+        for line in block.get("lines", []):
+            spans = line["spans"]
+            chars = [char for span in spans for char in span["chars"]]
+            text = "".join(char["c"] for char in chars).strip()
+            if not text:
+                continue
+            inked = [span for span in spans if any(not c["c"].isspace() for c in span["chars"])]
+            lines.append(
+                {
+                    "text": text,
+                    "bbox": [round(v, 2) for v in line["bbox"]],
+                    "size": round(max(span["size"] for span in inked), 2),
+                    "bold": any(span["flags"] & 16 or "bold" in span["font"].lower() for span in inked),
+                    "word2": _second_word(chars),
+                }
+            )
+    rect = page.rect
+    covers = []
+    for image in page.get_image_info():
+        box = pymupdf.Rect(image["bbox"]) & rect
+        covers.append(0.0 if box.is_empty else box.get_area() / rect.get_area())
+    return {
+        "width": round(rect.width, 2),
+        "height": round(rect.height, 2),
+        "lines": lines,
+        "images": len(covers),
+        "cover": round(max(covers, default=0.0), 4),
+        "chars": _count(page.get_text("text", flags=flags)),
+    }
+
+
+def _second_word(chars: list[dict[str, Any]]) -> list[float] | None:
+    """[x0, x1] لأول محرف في الكلمة الثانية: بدء نص البند بعد رمز نقطته."""
+    seen = gap = False
+    for char in chars:
+        if char["c"].isspace():
+            gap = seen
+        elif gap:
+            return [round(char["bbox"][0], 2), round(char["bbox"][2], 2)]
+        else:
+            seen = True
+    return None
+
+
+# ── المحلّل النقي ──
+
+
+def _direction(pages: list[Page]) -> str:
+    kinds = [unicodedata.bidirectional(c) for page in pages for line in page["lines"] for c in line["text"]]
+    return "rtl" if sum(k in ("R", "AL") for k in kinds) > kinds.count("L") else "ltr"
+
+
+def _start(box: list[float], direction: str) -> float:
+    """إزاحة البدء: الأصغر أقرب إلى جهة بدء الاتجاه."""
+    return -box[2] if direction == "rtl" else box[0]
+
+
+def _height(line: Line) -> float:
+    return line["bbox"][3] - line["bbox"][1]
+
+
+def _gap(a: Line, b: Line) -> float:
+    return max(a["bbox"][1], b["bbox"][1]) - min(a["bbox"][3], b["bbox"][3])
+
+
+def _same_row(a: Line, b: Line) -> bool:
+    return -_gap(a, b) > 0.5 * min(_height(a), _height(b))
+
+
+def _ordered(lines: list[Line], direction: str) -> list[Line]:
+    """ترتيب القراءة: من الأعلى، وأسطر الصف الواحد من جهة البدء."""
+    rows: list[list[Line]] = []
+    for line in sorted(lines, key=lambda item: (item["bbox"][1], item["bbox"][0])):
+        if rows and _same_row(rows[-1][0], line):
+            rows[-1].append(line)
+        else:
+            rows.append([line])
+    return [line for row in rows for line in sorted(row, key=lambda item: _start(item["bbox"], direction))]
+
+
+def _split_marker(text: str) -> tuple[str, str]:
+    for marker, pattern in (("bullet", _BULLET), ("number", _NUMBER)):
+        found = pattern.match(text)
+        if found:
+            return marker, text[found.end() :]
+    return "none", text
+
+
+def _marker_only(line: Line) -> bool:
+    marker, rest = _split_marker(line["text"].strip())
+    return marker != "none" and not rest
+
+
+def _join_markers(lines: list[Line], direction: str) -> list[Line]:
+    """رمز نقطة خرج من القارئ سطرًا وحده يُضمّ إلى نص صفّه."""
+    out: list[Line] = []
+    pending: Line | None = None
+    for line in lines:
+        if pending is not None:
+            if _same_row(pending, line) and not _marker_only(line):
+                a, b = pending["bbox"], line["bbox"]
+                line = {
+                    **line,
+                    "text": f"{pending['text'].strip()} {line['text'].strip()}",
+                    "bbox": [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])],
+                    "word2": [b[0], b[2]],
+                }
+            else:
+                out.append(pending)
+            pending = None
+        if _marker_only(line):
+            pending = line
+        else:
+            out.append(line)
+    return out if pending is None else [*out, pending]
+
+
+def _repeated(pages: list[Page], share: float) -> set[tuple[int, int]]:
+    """(صفحة، سطر) لما تكرر نصه المطبَّع في الموضع نفسه في حصة `share` من الصفحات (وصفحتين على الأقل)."""
+    seen: dict[str, list[tuple[int, int, float, float]]] = {}
+    for p, page in enumerate(pages):
+        for i, line in enumerate(page["lines"]):
+            x0, y0, x1, y1 = line["bbox"]
+            key = re.sub(r"\d+", "#", norm(line["text"]).strip())
+            spot = (p, i, (x0 + x1) / 2 / page["width"], (y0 + y1) / 2 / page["height"])
+            seen.setdefault(key, []).append(spot)
+    needed = max(2, math.ceil(share * len(pages) - 1e-9))
+    found: set[tuple[int, int]] = set()
+    for spots in seen.values():
+        if len(spots) < needed:
+            continue
+        for p, i, x, y in spots:
+            near = {q for q, _, u, v in spots if abs(u - x) <= _REPEAT_DX and abs(v - y) <= _REPEAT_DY}
+            if len(near) >= needed:
+                found.add((p, i))
+    return found
+
+
+def _title(lines: list[Line], page: Page, options: dict[str, Any]) -> list[int]:
+    """فهارس أسطر العنوان: أكبر خط في الشريط العلوي مع ما يجاوره رأسيًا بالحجم نفسه."""
+    limit = options["title_band"] * page["height"]
+    candidates = [
+        i
+        for i, line in enumerate(lines)
+        if (line["bbox"][1] + line["bbox"][3]) / 2 <= limit and not _marker_only(line)
+    ]
+    if not candidates:
+        return []
+    seed = max(candidates, key=lambda i: (lines[i]["size"], -i))
+    chosen = {seed}
+    grown = True
+    while grown:
+        grown = False
+        for i, line in enumerate(lines):
+            if i in chosen or abs(line["size"] - lines[seed]["size"]) > _SAME_SIZE:
+                continue
+            if _BULLET.match(line["text"]):
+                continue
+            if any(_gap(line, lines[j]) <= options["wrap_gap"] * _height(line) for j in chosen):
+                chosen.add(i)
+                grown = True
+    return sorted(chosen)
+
+
+def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any]) -> list[dict[str, Any]]:
+    tolerance = _SAME_X * page["width"]
+    items: list[dict[str, Any]] = []
+    for line in lines:
+        text = line["text"].strip()
+        marker, rest = _split_marker(text)
+        start = _start(line["bbox"], direction)
+        if marker == "none":
+            # من الأحدث: عمود مجاور يتخلل ترتيب القراءة لا يقطع التفاف البند
+            owner = next(
+                (
+                    item
+                    for item in reversed(items)
+                    if abs(start - item["text_start"]) <= tolerance
+                    and not _same_row(item["last"], line)
+                    and line["bbox"][1] > item["last"]["bbox"][1]
+                    and _gap(item["last"], line) <= options["wrap_gap"] * _height(line)
+                ),
+                None,
+            )
+            if owner is not None:
+                owner["text"] = f"{owner['text']} {text}".strip()
+                owner["last"] = line
+                continue
+        text_start = start
+        word2 = line.get("word2")
+        if marker != "none" and word2 and text[: len(text) - len(rest)][-1:].isspace():
+            text_start = _start([word2[0], 0, word2[1], 0], direction)
+        items.append({"marker": marker, "text": rest, "start": start, "text_start": text_start, "last": line})
+
+    clusters: list[float] = []
+    previous = -math.inf
+    for start in sorted(item["start"] for item in items):
+        if start - previous > tolerance:
+            clusters.append(start)
+        previous = start
+    return [
+        {
+            "level": sum(first <= item["start"] for first in clusters),
+            "marker": item["marker"],
+            "text": item["text"],
+        }
+        for item in items
+    ]
+
+
+def _slide(n: int, page: Page, repeated: set[int], direction: str, options: dict[str, Any]) -> dict[str, Any]:
+    footer = (1 - FOOTER_BAND) * page["height"]
+    numbers = [
+        i
+        for i, line in enumerate(page["lines"])
+        if line["text"].strip().isdecimal() and (line["bbox"][1] + line["bbox"][3]) / 2 >= footer
+    ]
+    number = max(numbers, key=lambda i: page["lines"][i]["bbox"][1], default=None)
+    printed = None if number is None else int(page["lines"][number]["text"].strip())
+    dropped = repeated | ({number} if number is not None else set())
+    furniture = [line for i, line in enumerate(page["lines"]) if i in dropped]
+    body = [line for i, line in enumerate(page["lines"]) if i not in dropped and line["text"].strip()]
+    body = _join_markers(_ordered(body, direction), direction)
+    chosen = _title(body, page, options)
+    title = " ".join(body[i]["text"].strip() for i in chosen) or None
+    rest = [line for i, line in enumerate(body) if i not in chosen]
+    items = _items(rest, page, direction, options)
+
+    # التغطية من أسطر المصدر: رمز النقطة المنزوع من نص البند محسوب
+    accounted = sum(_count(line["text"]) for line in (*furniture, *body))
+    coverage = accounted / page["chars"] if page["chars"] else 1.0
+    if page["cover"] >= options["figure_cover"]:
+        kind = "figure"
+    else:
+        kind = "title" if title and not items else "content"
+    return {
+        "n": n,
+        "printed": printed,
+        "kind": kind,
+        "title": title,
+        "items": items,
+        "furniture": len(furniture),
+        "chars": page["chars"],
+        "images": page["images"],
+        "cover": page["cover"],
+        "coverage": round(coverage, 4),
+        "status": "ok" if coverage >= options["min_coverage"] else "review",
+    }
+
+
+def parse(pages: list[Page], options: dict[str, Any] | None = None) -> dict[str, Any]:
+    """المحلّل النقي: صفحات القارئ إلى `{direction, slides}`."""
+    options = {**DEFAULTS, **(options or {})}
+    direction = options["direction"] if options["direction"] != "auto" else _direction(pages)
+    repeated = _repeated(pages, options["repeat_share"])
+    slides = [
+        _slide(p + 1, page, {i for q, i in repeated if q == p}, direction, options)
+        for p, page in enumerate(pages)
+    ]
+    return {"direction": direction, "slides": slides}
+
+
+# ── الأمر ──
+
+
+def _repo_roots() -> list[Path]:
+    """جذر هذه الشجرة، ومعه المستودع الرئيسي حين تكون worktree."""
+    root = Path(__file__).resolve().parents[2]
+    roots = [root]
+    pointer = root / ".git"
+    if pointer.is_file():
+        gitdir = Path(pointer.read_text(encoding="utf-8").partition("gitdir:")[2].strip())
+        if gitdir.parent.name == "worktrees":
+            roots.append(gitdir.parents[2].resolve())
+    return roots
+
+
+def _options(out: Path) -> dict[str, Any]:
+    path = out / CONFIG_NAME
+    if not path.exists():
+        return dict(DEFAULTS)
+    import yaml
+
+    try:
+        given = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError:
+        raise SlidesError(f"{CONFIG_NAME} ليس YAML صالحًا") from None
+    if not isinstance(given, dict):
+        raise SlidesError(f"{CONFIG_NAME} يجب أن يكون خريطة مفاتيح")
+    unknown = sorted(str(key) for key in given.keys() - DEFAULTS.keys())
+    if unknown:
+        raise SlidesError(f"مفتاح مجهول في {CONFIG_NAME}: {'، '.join(unknown)}")
+    for key, value in given.items():
+        if key == "direction":
+            valid = value in ("ltr", "rtl", "auto")
+        else:
+            valid = isinstance(value, int | float) and not isinstance(value, bool) and value >= 0
+        if not valid:
+            raise SlidesError(f"قيمة غير صالحة في {CONFIG_NAME}: {key}")
+    return {**DEFAULTS, **given}
+
+
+def _sources(path: Path) -> list[tuple[Path, str]]:
+    """ملفات المصدر مع اسم ناتج كل منها."""
+    if path.is_dir():
+        found = sorted(p for p in path.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
+    else:
+        found = [path] if path.is_file() and path.suffix.lower() == ".pdf" else []
+    if not found:
+        raise SlidesError(f"لا ملف PDF في المسار: {path}")
+    named = [(p, re.sub(r"\s+", "_", p.stem.lower()) + SUFFIX) for p in found]
+    if len({name for _, name in named}) < len(named):
+        raise SlidesError("ملفان يعطيان اسم ناتج واحدًا بعد التطبيع")
+    return named
+
+
+def _load(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["source"]["sha256"], data["slides"]
+    except (ValueError, KeyError, TypeError):
+        raise SlidesError(f"ناتج تالف: {path.name}") from None
+    return data
+
+
+def _write(path: Path, data: dict[str, Any]) -> None:
+    """كتابة ذرّية: ملف مؤقت في المجلد نفسه ثم استبدال."""
+    payload = (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    handle, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(payload)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _extract(
+    source: Path, digest: str, options: dict[str, Any], read: Callable[[Path], list[Page]]
+) -> dict[str, Any]:
+    pages = read(source)
+    if not any(page["chars"] for page in pages):
+        raise SlidesError(f"لا نص في أي صفحة (ملف ممسوح؟ يُحال إلى خط OCR): {source.name}")
+    parsed = parse(pages, options)
+    number = re.search(r"\d+", source.stem)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "source": {"file": source.name, "sha256": digest, "pages": len(pages)},
+        "chapter": int(number[0]) if number else None,
+        "direction": parsed["direction"],
+        "options": options,
+        "slides": parsed["slides"],
+    }
+
+
+def _totals(data: dict[str, Any]) -> dict[str, int]:
+    slides = data["slides"]
+    return {
+        "slides": len(slides),
+        "titled": sum(slide["title"] is not None for slide in slides),
+        "items": sum(len(slide["items"]) for slide in slides),
+        "chars": sum(slide["chars"] for slide in slides),
+        "review": sum(slide["status"] != "ok" for slide in slides),
+    }
+
+
+def _index(out: Path) -> dict[str, Any]:
+    """أعداد كل النواتج في المجلد: تشغيل ملف فصل واحد لا يمحو ما قبله."""
+    files = []
+    for path in sorted(out.glob(f"*{SUFFIX}")):
+        data = _load(path)
+        source = data["source"]
+        files.append(
+            {
+                "file": source["file"],
+                "sha256": source["sha256"],
+                "chapter": data["chapter"],
+                "pages": source["pages"],
+                **_totals(data),
+            }
+        )
+    return {"schema_version": SCHEMA_VERSION, "files": files}
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _check(sources: list[tuple[Path, str]], out: Path) -> int:
+    problems: list[str] = []
+    for source, name in sources:
+        data = _load(out / name)
+        if data is None:
+            problems.append(f"{source.name}: ناتج غائب")
+        elif data["source"]["sha256"] != _digest(source):
+            problems.append(f"{source.name}: تجزئة مختلفة")
+        else:
+            problems += [f"{source.name}: الشريحة {s['n']}" for s in data["slides"] if s["status"] != "ok"]
+    print(f"فروق: {len(problems)} ({'، '.join(problems)})" if problems else "مطابق")
+    return 1 if problems else 0
+
+
+def _run(
+    sources: list[tuple[Path, str]],
+    out: Path,
+    options: dict[str, Any],
+    force: bool,
+    read: Callable[[Path], list[Page]],
+) -> dict[str, Any]:
+    results: list[tuple[str, dict[str, Any]]] = []
+    fresh: list[tuple[str, dict[str, Any]]] = []
+    for source, name in sources:
+        digest = _digest(source)
+        data = None if force else _load(out / name)
+        if data is None or (
+            data.get("schema_version"),
+            data["source"]["sha256"],
+            data.get("options"),
+        ) != (SCHEMA_VERSION, digest, options):
+            data = _extract(source, digest, options, read)
+            fresh.append((name, data))
+        results.append((source.name, data))
+    # لا يُكتب شيء قبل نجاح الملفات كلها
+    out.mkdir(parents=True, exist_ok=True)
+    for name, data in fresh:
+        _write(out / name, data)
+    _write(out / INDEX_NAME, _index(out))
+
+    totals = [_totals(data) for _, data in results]
+    summed = {key: sum(item[key] for item in totals) for key in totals[0]}
+    return {
+        "files": len(results),
+        "written": len(fresh),
+        "skipped": len(results) - len(fresh),
+        "pages": sum(data["source"]["pages"] for _, data in results),
+        "slides": summed["slides"],
+        "titled": summed["titled"],
+        "untitled": summed["slides"] - summed["titled"],
+        "items": summed["items"],
+        "chars": summed["chars"],
+        "review": summed["review"],
+        "per_file": [{"file": name, "chars": [s["chars"] for s in data["slides"]]} for name, data in results],
+    }
+
+
+def main(argv: list[str] | None = None, read: Callable[[Path], list[Page]] = read_pdf) -> int:
+    parser = argparse.ArgumentParser(prog="python -m tools.extraction.slides", description=__doc__)
+    parser.add_argument("source", type=Path, help="ملف PDF أو مجلد ملفات PDF")
+    parser.add_argument("--out", type=Path, required=True, help="مجلد المخرجات خارج المستودع")
+    parser.add_argument("--check", action="store_true", help="يقارن النواتج بالمصادر ولا يكتب")
+    parser.add_argument("--force", action="store_true", help="يعيد الاستخراج ولو لم يتغير شيء")
+    args = parser.parse_args(argv)
+    try:
+        out = args.out.resolve()
+        if any(out.is_relative_to(root) for root in _repo_roots()):
+            raise SlidesError("--out داخل المستودع: نص المصدر لا يدخله")
+        options = _options(out)
+        sources = _sources(args.source)
+        if args.check:
+            return _check(sources, out)
+        summary = _run(sources, out, options, args.force, read)
+    except (SlidesError, OSError, ImportError) as error:
+        print(f"تعذّر الاستخراج: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(summary, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    raise SystemExit(main())
