@@ -289,6 +289,45 @@ python -m tools.extraction.term_plan <ملف PDF> --course <المقرر> --chec
   اجتياز `TermPlanData` ومحرك التخطيط (`to_domain`)؛ فخطة فيها أسبوع ناقص الحصص تُرفض حتى يُكتب يومه الفاقد في الملف (يكفي ملف
   فيه `lost_days` وحده) ثم يُعاد التشغيل.
 
+## مستخرج الشرائح النصية (`slides.py`)
+
+أداة مستقلة عن `book.yaml` ومراحله: تقرأ شرائح محاضرات مصدَّرة إلى PDF بطبقة نص، بلا OCR ولا رؤية ولا نموذج ولا شبكة، ولا تفترض
+لغة. نص الشرائح في `--out` وحده (خارج المستودع، ويُرفض ما بداخله)؛ الملخص والأخطاء أعداد ومواضع بلا نص من المصدر.
+
+```bash
+python -m tools.extraction.slides <ملف PDF أو مجلد ملفات PDF> --out <مجلد خارج المستودع>
+python -m tools.extraction.slides <المصدر> --out <المجلد> --check    # لا يكتب
+python -m tools.extraction.slides <المصدر> --out <المجلد> --force    # يعيد الاستخراج
+```
+
+تُشغَّل من جذر المستودع ببايثون فيه pymupdf وPyYAML (بيئة guide_extract).
+
+- القارئ (`read_pdf`، pymupdf باستيراد كسول): لكل صفحة مقاسها، وأسطرها (`text` و`bbox` و`size` أكبر حجم و`bold` و`word2` موضع الكلمة
+  الثانية، وبه يُعرف بدء النص بعد رمز النقطة)، و`images` و`cover` (أكبر حصة تغطيها صورة)، و`chars` مرجع المحارف غير البيضاء للنص الخام.
+- المحلّل النقي (`parse`): العنوان أكبر خط في الشريط العلوي مع ما يجاوره بالحجم نفسه (أو `null`)؛ البنود بترتيب القراءة، والسطر الملتفّ
+  يُضمّ إلى بنده، و`level` من عناقيد إزاحة البدء، و`marker` (`bullet` أو `number` أو `none`) يُنزع رمزه من النص. الأثاث سطر يتكرر (والأرقام
+  `#`) في الموضع نفسه في `repeat_share` من الصفحات (وصفحتين على الأقل)، ورقم وحده في أسفل 12% هو `printed`. النوع `figure` حين تغطي صورة
+  `figure_cover`، وإلا `title` لعنوان بلا بنود، وإلا `content`. `coverage` محارف أسطر العنوان والبنود (برموزها) والأثاث على المرجع، ودون
+  `min_coverage` الحالة `review`.
+
+المخرجات: لكل ملف `<اسمه بحروف صغيرة والفراغات _>.slides.json`:
+
+```text
+{schema_version, source: {file, sha256, pages}, chapter, direction, options,
+ slides: [{n, printed, kind, title, items: [{level, marker, text}], furniture, chars, images, cover, coverage, status}]}
+```
+
+`chapter` أول عدد في اسم الملف أو `null`، و`furniture` عدد الأسطر المسقطة. ومعها `slides_index.json` أعداد فقط لكل النواتج في المجلد:
+`{schema_version, files: [{file, sha256, chapter, pages, slides, titled, items, chars, review}]}`. الملف الذي لم تتغير تجزئته ولا خياراته
+ولا `schema_version` يُتخطى، والكتابة ذرّية بلا طابع زمني، ولا يُكتب شيء إن فشل أحد الملفات. الطباعة سطر JSON واحد:
+`files` و`written` و`skipped` و`pages` و`slides` و`titled` و`untitled` و`items` و`chars` و`review` و`per_file` (`file` و`chars` لكل شريحة).
+
+الخيارات في `slides.yaml` (اختياري، في `--out`؛ المفتاح المجهول خطأ): `title_band` (0.35 من ارتفاع الصفحة)، `wrap_gap` (0.5 من ارتفاع
+السطر)، `repeat_share` (0.6)، `figure_cover` (0.3)، `min_coverage` (0.98)، `direction` (`auto` من غالبية المحارف، أو `ltr` أو `rtl`).
+
+رموز الخروج: 0 نجاح، و`--check` يطبع «مطابق» (0) حين لكل مصدر ناتج بتجزئته وكل شرائحه `ok`، وإلا «فروق: N» ومواضعها (1). و2 للخطأ:
+ملف كل صفحاته بلا محارف (ممسوح: يُحال إلى خط OCR)، أو لا ملف PDF في المسار، أو `--out` داخل المستودع، أو إعداد غير صالح.
+
 ## المصدر والحالة
 
 كل حقل مستخرج غلاف `{value, source, status}`: المصدر `guide` أو `derived` أو `library` أو `teacher`، والحالة `ok` أو `review` أو `missing`

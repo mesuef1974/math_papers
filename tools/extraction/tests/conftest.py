@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,12 @@ import pytest
 import yaml
 
 from tools.extraction.config import Book
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """بيئة guide_extract بلا pytest-django، و`addopts` المشروع يمرر خياره: يُقبل بلا أثر."""
+    if find_spec("pytest_django") is None:
+        parser.addoption("--reuse-db", action="store_true")
 
 
 def base_cfg(**over: Any) -> dict[str, Any]:
