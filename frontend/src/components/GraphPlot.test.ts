@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import GraphPlot from "./GraphPlot.vue";
@@ -89,6 +91,23 @@ describe("GraphPlot خط الأعداد", () => {
     expect(wrapper.find(".grid").exists()).toBe(false);
     expect(wrapper.find("figure").attributes("dir")).toBe("ltr");
     expect(wrapper.findAll(".ticks text")).toHaveLength(15);
+  });
+
+  it("الصنف closed يملأ النقطة بلون الحبر والصنف open بلون الورقة فتظهر مفرغة", () => {
+    // jsdom لا يطبّق الأنماط، فتُقرأ قاعدتا التعبئة من مصدر المكوّن: مصدر واحد لنقاط المستوى وأطراف خط الأعداد
+    const source = readFileSync(join(process.cwd(), "src", "components", "GraphPlot.vue"), "utf-8");
+    const rule = (selector: string) => {
+      const start = source.indexOf(`${selector} {`);
+      expect(start).toBeGreaterThan(-1);
+      return source.slice(start, source.indexOf("}", start));
+    };
+    expect(rule(".dot.closed")).toContain("fill: currentColor;");
+    expect(rule(".dot.open")).toContain("fill: var(--color-sheet);");
+    const wrapper = mount(GraphPlot, { props: { graph: line } });
+    for (const end of wrapper.findAll("circle")) {
+      expect(end.classes()).toContain("dot");
+      expect(end.attributes("fill")).toBeUndefined(); // لا تعبئة مضمّنة تغلب القاعدة
+    }
   });
 
   it("الطرف غير المحدود سهم بلا دائرة", () => {
