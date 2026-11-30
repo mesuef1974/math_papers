@@ -1,6 +1,7 @@
 """صيغ الدروس 3.3 إلى 3.5 برسم معطى: ثبات الصيغ النصية بعد استخراج دوالها المشتركة."""
 
 import hashlib
+import math
 import random
 from dataclasses import replace
 
@@ -10,6 +11,8 @@ from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import BlueprintItem
 from apps.papers import services
 from apps.papers.api import PartOut
+from apps.papers.domain import grade10_problems
+from apps.papers.domain.figure_layout import triangle_layout
 from apps.papers.domain.generators import ERROR_SPOTTING, REGISTRY
 from apps.papers.domain.grade10_graph_problems import segment_from_parallel_figure, solutions_read_from_graph
 from apps.papers.domain.graphs import LABEL_CHAR_WIDTH, TRIANGLE_SIDE, Triangle, TriangleFigure
@@ -17,9 +20,22 @@ from apps.papers.domain.item_bank import bank, usable
 from apps.papers.tests.test_answer_graph import drawings
 from apps.papers.tests.test_docx import sample_payload
 from apps.papers.word.builder import build_docx
-from apps.papers.word.graph_png import render_graph, triangle_layout
+from apps.papers.word.graph_png import render_graph
 
 LESSONS = ("3.3", "3.4", "3.5")
+
+
+def stable(value):
+    """الأعداد العشرية بتسع منازل: آخر منزلة من الجيب وجيب التمام تختلف بين مكتبات الأنظمة."""
+    if isinstance(value, float):
+        return round(value, 9)
+    if isinstance(value, dict):
+        return {key: stable(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return tuple(stable(item) for item in value)
+    if isinstance(value, list):
+        return [stable(item) for item in value]
+    return value
 
 
 def text_digest(fn) -> int:
@@ -28,7 +44,7 @@ def text_digest(fn) -> int:
     for seed in range(50):
         p = fn(random.Random(seed))
         extra = (p.wrong, p.wrong_kinds) if hasattr(p, "wrong_kinds") else (p.wrong_step, p.correct_step)
-        rows.append(repr((p.stem, p.answer, p.steps, p.level, p.check, extra)))
+        rows.append(repr(stable((p.stem, p.answer, p.steps, p.level, p.check, extra))))
     joined = "\n".join(rows).encode("utf-8")
     return int(hashlib.sha1(joined, usedforsecurity=False).hexdigest()[:16], 16)
 
@@ -41,13 +57,15 @@ def text_variants():
                     yield fn
 
 
-PINNED = {  # حُسبت من الشيفرة قبل استخراج الدوال المشتركة
+# حُسبت من الشيفرة قبل استخراج الدوال المشتركة. بصمة similarity_statement_with_altitude وحدها فيها أعداد
+# عشرية (ساقا الزاوية)، فأُعيد حسابها بعد تقريبها في stable والناتج نفسه مطابق لما قبل الاستخراج.
+PINNED = {
     "triangle_similarity_criterion": 6667787916216983593,
     "missing_side_in_similar_triangles": 7209129127007788403,
     "perimeter_of_similar_triangle": 14557771271790276186,
     "side_from_similar_triangles_algebraic": 15538436992141243620,
     "height_from_shadows": 5951369037985700645,
-    "similarity_statement_with_altitude": 8534401251587687212,
+    "similarity_statement_with_altitude": 13004567357929391971,
     "leg_from_projection": 7768208833900036463,
     "segment_from_similar_right_triangles": 8430802576274075155,
     "altitude_as_geometric_mean": 4972780565735096704,
@@ -67,6 +85,16 @@ PINNED = {  # حُسبت من الشيفرة قبل استخراج الدوال 
 
 @pytest.mark.parametrize("fn", list(text_variants()), ids=lambda fn: fn.__name__)
 def test_text_variants_are_unchanged(fn):
+    assert text_digest(fn) == PINNED[fn.__name__]
+
+
+def test_text_digest_ignores_the_last_digit_of_a_decimal(monkeypatch):
+    """ساقا الزاوية من الجيب وجيب التمام: منزلتهما الأخيرة على Linux غيرها على Windows."""
+    fn = grade10_problems.similarity_statement_with_altitude
+    exact = grade10_problems.legs_for_angle
+    monkeypatch.setattr(
+        grade10_problems, "legs_for_angle", lambda *args: tuple(math.nextafter(v, 2) for v in exact(*args))
+    )
     assert text_digest(fn) == PINNED[fn.__name__]
 
 

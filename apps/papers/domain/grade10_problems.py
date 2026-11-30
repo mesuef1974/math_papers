@@ -3558,8 +3558,10 @@ FACTORS = (2, 3, 4, 5)
 NAMES = (("A", "B", "C"), ("D", "E", "F"), ("K", "L", "M"), ("P", "Q", "R"), ("X", "Y", "Z"))
 
 
-def pair_of_triangles(rng: random.Random) -> tuple[tuple[str, str, str], tuple[str, str, str]]:
-    first, second = rng.sample(NAMES, 2)
+def pair_of_triangles(
+    rng: random.Random, names: Sequence[tuple[str, str, str]] = NAMES
+) -> tuple[tuple[str, str, str], tuple[str, str, str]]:
+    first, second = rng.sample(names, 2)
     return first, second
 
 
@@ -3770,13 +3772,13 @@ def side_from_similar_triangles_algebraic(rng: random.Random) -> Problem:
     )
 
 
-# (الجسم المطلوب ارتفاعه، الجسم المعلوم، ضمير ارتفاع المعلوم)
+# (الجسم المطلوب ارتفاعه، ضميره، الجسم المعلوم، ضميره)
 SHADOW_SCENES = (
-    ("عمود إنارة", "عصا", "ها"),
-    ("شجرة", "عمود", "ه"),
-    ("برج اتصالات", "لوحة", "ها"),
-    ("مبنى", "سارية", "ها"),
-    ("جدار", "كرسي", "ه"),
+    ("عمود إنارة", "ه", "عصا", "ها"),
+    ("شجرة", "ها", "عمود", "ه"),
+    ("برج اتصالات", "ه", "لوحة", "ها"),
+    ("مبنى", "ه", "سارية", "ها"),
+    ("جدار", "ه", "كرسي", "ه"),
 )
 
 
@@ -3786,19 +3788,26 @@ def shadow_values(rng: random.Random, low: int = 3, high: int = 14) -> tuple[int
     return h, s, rng.randint(low, high)
 
 
-def shadow_steps(target: str, h: int, s: int, big_s: int, big_h: int) -> tuple[str, str, str]:
+def shadow_steps(
+    target: str, h: int, s: int, big_s: int, big_h: int, drawn: str = ""
+) -> tuple[str, str, str]:
+    """drawn رمز الارتفاع المطلوب إن سمّاه الرسم؛ وبلا رسم يُفرض y."""
+    unknown = drawn or "y"
+    if drawn:
+        ratio = f"نسبة الارتفاع إلى الظل واحدة في المثلثين، وارتفاع {target} في الشكل ${unknown}$، فيكون:"
+    else:
+        ratio = f"نسبة الارتفاع إلى الظل واحدة في المثلثين. نفرض ارتفاع {target} $={unknown}$:"
     return (
         "أشعة الشمس متوازية، فالمثلثان القائمان (الجسم وظله) فيهما زاوية ارتفاع الشمس نفسها وزاوية قائمة، "
         "فهما متشابهان بتطابق زاويتين.",
-        f"نسبة الارتفاع إلى الظل واحدة في المثلثين. نفرض ارتفاع {target} $=y$: "
-        f"$\\dfrac{{{h}}}{{{s}}}=\\dfrac{{y}}{{{big_s}}}$",
-        f"$y=\\dfrac{{{h}\\times {big_s}}}{{{s}}}={big_h}$ م.",
+        f"{ratio} $\\dfrac{{{h}}}{{{s}}}=\\dfrac{{{unknown}}}{{{big_s}}}$",
+        f"${unknown}=\\dfrac{{{h}\\times {big_s}}}{{{s}}}={big_h}$ م.",
     )
 
 
 @variant("3.3", G10, example=5)
 def height_from_shadows(rng: random.Random) -> Problem:
-    target, known, pronoun = rng.choice(SHADOW_SCENES)
+    target, _, known, pronoun = rng.choice(SHADOW_SCENES)
     h, s, t = shadow_values(rng)
     big_h, big_s = h * t, s * t
     wrong, kinds = tagged_lengths(

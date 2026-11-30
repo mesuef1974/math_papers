@@ -253,7 +253,6 @@ def _head(table, question: dict, widths: list[float]) -> None:
 
 
 MATH = re.compile(r"\$[^$]*\$")
-TINY = '<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>'
 
 
 def arabic_option(text: str) -> bool:
@@ -263,15 +262,11 @@ def arabic_option(text: str) -> bool:
 
 def _nested(cell, table) -> None:
     """python-docx يضع الجدول المتداخل بين فقرتين فارغتين (فقرة الخلية الأولى والفقرة التي يشترطها Word بعده)،
-    فكان كل بديل ثلاثة أسطر وإطار السؤال الموضوعي نصف صفحة. الأولى تُحذف (الخلية تبدأ بجدول) والأخيرة نقطة واحدة."""
+    فكان كل بديل ثلاثة أسطر وإطار السؤال الموضوعي نصف صفحة. الأولى تُحذف هنا (الخلية تبدأ بجدول)، والأخيرة
+    يجعلها x.make_table نقطة واحدة لكل جدول في خلية."""
     before = table._tbl.getprevious()
     if before is not None and _blank(before) and len(before) <= 1:
         cell._tc.remove(before)
-    after = table._tbl.getnext()
-    if after is not None and after.tag == qn("w:p"):
-        for ppr in after.findall(qn("w:pPr")):
-            after.remove(ppr)
-        after.insert(0, parse_xml(f"<w:pPr {x.W}>{TINY}</w:pPr>"))
 
 
 def _option(cell, index: int, part: dict, width: float, keep: bool) -> None:

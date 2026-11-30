@@ -8,20 +8,23 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import random
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from fractions import Fraction
 from typing import Any
 
 import sympy as sp
 
+from .figure_layout import texts_stay_close
 from .generators import Problem, m, nz, tagged_wrongs, tex, variant, x
 from .grade10_problems import (
     CRITERIA,
     G10,
     HALF,
     LETTER_SETS,
+    NAMES,
     OP_NAMES,
     OP_TEX,
     OTHERS_KINDS,
@@ -829,6 +832,29 @@ CM_NOTE = "الأطوال بالسنتيمتر"
 NOT_SIMILAR = "المثلثان غير متشابهين"
 FIGURE_FACTORS = (2, 3)  # معاملات لا تصغّر المثلث الأول حتى تضيع تسمياته
 GAP_SHARE = 0.45  # الفراغ بين المثلثين المنفصلين نسبةً إلى أكبر أبعادهما
+READABLE_TRIES = 200
+
+
+def no_x[T: Sequence[str]](options: Sequence[T]) -> tuple[T, ...]:
+    """مجموعات الأسماء التي لا رأس فيها X: مجهول الرسم x، فلا يجاوره رأس بالحرف نفسه."""
+    return tuple(names for names in options if "X" not in "".join(names))
+
+
+FIGURE_NAMES, FIGURE_LETTER_SETS, FIGURE_RIGHT_NAMES = no_x(NAMES), no_x(LETTER_SETS), no_x(RIGHT_NAMES)
+
+
+def readable[F: Callable[[random.Random], Problem]](fn: F) -> F:
+    """يعيد توليد الصيغة بالمولّد نفسه حتى يُقرأ رسمها: كل نص قرب قطعته أو نقطته في حجمي الرسم."""
+
+    @functools.wraps(fn)
+    def drawn(rng: random.Random) -> Problem:
+        for _ in range(READABLE_TRIES):
+            problem = fn(rng)
+            if texts_stay_close(problem.graph["figure"]):
+                return problem
+        raise RuntimeError(f"{fn.__name__}: لا شكل مقروء بعد {READABLE_TRIES} محاولة")
+
+    return drawn  # type: ignore[return-value]
 
 
 def turned(rng: random.Random, points: Coords, rotate: bool = True) -> Coords:
@@ -978,8 +1004,9 @@ def criterion_figure(
 
 
 @variant("3.3", G10, example=3)
+@readable
 def similarity_criterion_from_figure(rng: random.Random) -> Problem:
-    names = pair_of_triangles(rng)
+    names = pair_of_triangles(rng, FIGURE_NAMES)
     shown = rng.choice([*CRITERIA, "none"])
     k = rng.choice(FIGURE_FACTORS)
     kind = rng.choice(["SSS", "SAS"]) if shown == "none" else shown
@@ -1010,8 +1037,9 @@ def similarity_criterion_from_figure(rng: random.Random) -> Problem:
 
 
 @variant("3.3", G10, example=4)
+@readable
 def missing_side_from_figure(rng: random.Random) -> Problem:
-    first, second = pair_of_triangles(rng)
+    first, second = pair_of_triangles(rng, FIGURE_NAMES)
     k, p, q = similar_sides_values(rng, (sp.Rational(3, 2), 2, sp.Rational(5, 2)))
     angle = rng.randrange(50, 111, 5)
     (a1, b1, c1), (a2, b2, c2) = first, second
@@ -1035,8 +1063,9 @@ def missing_side_from_figure(rng: random.Random) -> Problem:
 
 
 @variant("3.3", G10, example=4)
+@readable
 def missing_side_in_crossed_triangles(rng: random.Random) -> Problem:
-    a, b, c, d, e = rng.choice(LETTER_SETS)
+    a, b, c, d, e = rng.choice(FIGURE_LETTER_SETS)
     k, p, q = similar_sides_values(rng, (sp.Rational(3, 2), 2))
     start = from_angle((e, a, b), p, q, rng.randrange(50, 101, 5))
     opposite = {n: (-float(k) * start[m][0], -float(k) * start[m][1]) for n, m in ((c, a), (d, b))}
@@ -1061,10 +1090,11 @@ def missing_side_in_crossed_triangles(rng: random.Random) -> Problem:
 
 
 @variant("3.3", G10, example=5)
+@readable
 def height_from_shadow_figure(rng: random.Random) -> Problem:
-    target, known, _ = rng.choice(SHADOW_SCENES)
+    target, its, known, known_its = rng.choice(SHADOW_SCENES)
     h, s, t = shadow_values(rng, 2, 3)
-    first, second = pair_of_triangles(rng)
+    first, second = pair_of_triangles(rng, FIGURE_NAMES)
 
     def standing(names: Sequence[str], height: int, shadow: int) -> Coords:
         foot, top, tip = names
@@ -1083,10 +1113,10 @@ def height_from_shadow_figure(rng: random.Random) -> Problem:
     answer = found(h * t, "م")
     return figure_problem(
         "3.3",
-        f"يمثّل المثلث الأصغر في الشكل {known} وظلّه، والأكبر {target} وظلّه في اللحظة نفسها من النهار "
-        "(الأطوال بالمتر). أوجد قيمة $x$.",
+        f"يبيّن الشكل، في اللحظة نفسها من النهار، ارتفاع {known} وطول ظلّ{known_its} في المثلث الأصغر، "
+        f"وارتفاع {target} وطول ظلّ{its} في المثلث الأكبر (الأطوال بالمتر). أوجد قيمة $x$.",
         answer,
-        (*shadow_steps(target, h, s, s * t, h * t), f"إذن {answer}."),
+        (*shadow_steps(target, h, s, s * t, h * t, drawn="x"), f"إذن {answer}."),
         "A",
         {"type": "g10_figure_shadow"},
         TriangleFigure.separate(*shapes).as_dict(),
@@ -1106,8 +1136,9 @@ def altitude_stem(names: Sequence[str]) -> str:
 
 
 @variant("3.4", G10, example=1)
+@readable
 def similarity_statement_from_figure(rng: random.Random) -> Problem:
-    names = rng.choice(RIGHT_NAMES)
+    names = rng.choice(FIGURE_RIGHT_NAMES)
     a, b, c, _ = names
     common = rng.choice([a, b])
     # قرب 45° يكاد المثلثان الصغيران يتطابقان فتلتبس العبارة بالنظر
@@ -1129,9 +1160,10 @@ def similarity_statement_from_figure(rng: random.Random) -> Problem:
 
 
 @variant("3.4", G10, example=2)
+@readable
 def leg_from_projection_figure(rng: random.Random) -> Problem:
     values = right_triangle_values(rng.choice(PROJECTION_SHAPES))
-    names = rng.choice(RIGHT_NAMES)
+    names = rng.choice(FIGURE_RIGHT_NAMES)
     a, b, c, d = names
     which = rng.choice(["AC", "BC"])
     end, near, key = (a, f"{a}{d}", "AD") if which == "AC" else (b, f"{d}{b}", "DB")
@@ -1154,12 +1186,13 @@ def leg_from_projection_figure(rng: random.Random) -> Problem:
 
 
 @variant("3.4", G10, example=4)
+@readable
 def altitude_mean_from_figure(rng: random.Random) -> Problem:
     while True:
         first, second = square_product_parts(rng)
         if max(first, second) <= 4 * min(first, second):  # قدم العمود لا تلتصق بطرف الوتر
             break
-    names = rng.choice(RIGHT_NAMES)
+    names = rng.choice(FIGURE_RIGHT_NAMES)
     a, b, c, d = names
     height = math.isqrt(first * second)
     shape = altitude_triangle(rng, names, first, second, height)
@@ -1208,9 +1241,10 @@ def parallel_stem(letters: Sequence[str]) -> str:
 
 
 @variant("3.5", G10, example=1)
+@readable
 def segment_from_parallel_figure(rng: random.Random) -> Problem:
     parts = dict(zip(("AD", "DB", "AE", "EC"), parallel_values(rng), strict=True))
-    letters = rng.choice(LETTER_SETS)
+    letters = rng.choice(FIGURE_LETTER_SETS)
     unknown = rng.choice(list(parts))
     labels = {n: "x" if n == unknown else str(v) for n, v in parts.items()}
     return figure_problem(
@@ -1225,8 +1259,9 @@ def segment_from_parallel_figure(rng: random.Random) -> Problem:
 
 
 @variant("3.5", G10, example=2)
+@readable
 def parallel_find_x_from_figure(rng: random.Random) -> Problem:
-    letters = rng.choice(LETTER_SETS)
+    letters = rng.choice(FIGURE_LETTER_SETS)
     a, b = letters[0], letters[1]
     x0, m1, m2, n1, n2, db, ec = parallel_algebra_values(rng)
     parts = {"AD": m1 * x0 + n1, "DB": db, "AE": m2 * x0 + n2, "EC": ec}
@@ -1244,8 +1279,9 @@ def parallel_find_x_from_figure(rng: random.Random) -> Problem:
 
 
 @variant("3.5", G10, example=3)
+@readable
 def midsegment_from_figure(rng: random.Random) -> Problem:
-    letters = rng.choice(LETTER_SETS)
+    letters = rng.choice(FIGURE_LETTER_SETS)
     a, b, c, d, e = letters
     half, know_base = midsegment_values(rng)
     base = 2 * half
@@ -1271,7 +1307,7 @@ def midsegment_from_figure(rng: random.Random) -> Problem:
 
 
 # نقاط القاطع الأول ثم الثاني من الأعلى إلى الأسفل
-TRANSVERSAL_NAMES = (("ABC", "DEF"), ("KLM", "PQR"), ("XYZ", "STU"))
+TRANSVERSAL_NAMES = (("ABC", "DEF"), ("KLM", "PQR"), ("LMN", "STU"))
 
 
 def transversal_figure(
@@ -1299,6 +1335,7 @@ def transversal_figure(
 
 
 @variant("3.5", G10, example=3)
+@readable
 def transversals_from_figure(rng: random.Random) -> Problem:
     while True:
         parts = dict(zip(("AD", "DB", "AE", "EC"), transversal_values(rng), strict=True))

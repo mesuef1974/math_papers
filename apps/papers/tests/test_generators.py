@@ -18,26 +18,34 @@ from sympy.parsing.sympy_parser import (
 )
 
 from apps.curriculum.courses import GRADE10_SLUG
+from apps.papers.domain.figure_layout import (
+    boxes_overlap,
+    segment_hits_box,
+    texts_stay_close,
+    triangle_layout,
+)
 from apps.papers.domain.generators import (
     ERROR_KINDS,
     ERROR_SPOTTING,
     NO_LIMIT,
     REGISTRY,
+    Problem,
     available_lessons,
     x,
     y,
 )
-from apps.papers.domain.grade10_graph_problems import NOT_SIMILAR
-from apps.papers.domain.grade10_problems import CRITERIA
+from apps.papers.domain.grade10_graph_problems import NOT_SIMILAR, READABLE_TRIES, readable
+from apps.papers.domain.grade10_problems import CRITERIA, SHADOW_SCENES
 from apps.papers.domain.graphs import (
     LABEL_CHAR_WIDTH,
     LABEL_CHARS,
     LABEL_LENGTH,
     TRIANGLE_SIDE,
     TRIANGLE_SIDE_COMPACT,
+    Transversals,
     value_at,
 )
-from apps.papers.word.graph_png import boxes_overlap, segment_hits_box, triangle_layout
+from apps.papers.tests.figure_texts import TEXT_REACH, text_gaps
 
 SEEDS = range(120)
 ALL = [(lesson, fn) for (_, lesson), fns in REGISTRY.items() for fn in fns]
@@ -1742,9 +1750,13 @@ def test_figure_variant_is_true_to_scale_and_readable_over_200_seeds(name):
         assert problem.mcq_ok != problem.essay_ok
         for _, text in figure_labels(graph):
             assert len(text) <= LABEL_LENGTH and set(text) <= LABEL_CHARS, text
+        assert "X" not in figure_points(graph)  # مجهول الرسم x
         figure = graph["figure"]
+        assert texts_stay_close(figure), seed
         for side in (TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT):
             layout = triangle_layout(figure["triangles"], side, LABEL_CHAR_WIDTH, figure["cuts"])
+            far = {text: reach for text, reach in text_gaps(figure, layout).items() if reach > TEXT_REACH}
+            assert not far, (seed, side)
             overlapping = [
                 pair for pair in itertools.combinations(drawn_texts(layout), 2) if boxes_overlap(*pair)
             ]
@@ -1756,6 +1768,55 @@ def test_figure_variant_is_true_to_scale_and_readable_over_200_seeds(name):
                 if segment_hits_box(*line, box)
             ]
             assert not crossed_out, (seed, side)
+
+
+SAMPLE_PROBLEM = Problem("3.5", "س", "ج", (), (), "K")
+
+
+def labelled_transversals(middle: float) -> dict:
+    """ثلاثة متوازيات وقاطعان بأجزاء مسمّاة؛ middle ارتفاع المتوازي الأوسط من 5."""
+    shape = Transversals((5, middle, 0), ((1, 5), (0, 0)), ((4, 5), (6, 0)), ("ABC", "DEF"))
+    shape.label_part("A", "B", "4").label_part("B", "C", "6").label_part("D", "E", "x").label_part(
+        "E", "F", "9"
+    )
+    return shape.as_dict()
+
+
+def test_figure_variant_is_drawn_again_until_it_reads():
+    """الشكل المزدحم يُعاد توليده، وما لا يُقرأ أبدًا خطأ صريح لا رسم يضلّل."""
+    crowded, clear = labelled_transversals(4), labelled_transversals(3)
+    assert texts_stay_close(clear["figure"]) and not texts_stay_close(crowded["figure"])
+    drawn = iter([crowded, crowded, clear])
+    problem = readable(lambda rng: dataclasses.replace(SAMPLE_PROBLEM, graph=next(drawn)))(random.Random(0))
+    assert problem.graph is clear and next(drawn, None) is None
+    tries = []
+    with pytest.raises(RuntimeError):
+        readable(lambda rng: tries.append(1) or dataclasses.replace(SAMPLE_PROBLEM, graph=crowded))(
+            random.Random(0)
+        )
+    assert len(tries) == READABLE_TRIES
+
+
+def test_shadow_figure_text_agrees_with_its_nouns_and_solves_for_the_drawn_x():
+    for target, its, known, known_its in SHADOW_SCENES:
+        for noun, pronoun in ((target, its), (known, known_its)):
+            head = noun.split()[0]
+            assert pronoun == ("ها" if head.endswith("ة") or head == "عصا" else "ه"), noun
+    (generator,) = [fn for _, fn in ALL if fn.__name__ == "height_from_shadow_figure"]
+    seen = set()
+    for seed in range(120):
+        problem = generator(random.Random(seed))
+        (scene,) = [
+            scene
+            for scene in SHADOW_SCENES
+            if f"ارتفاع {scene[2]} وطول ظلّ{scene[3]} في المثلث الأصغر" in problem.stem
+            and f"ارتفاع {scene[0]} وطول ظلّ{scene[1]} في المثلث الأكبر" in problem.stem
+        ]
+        seen.add(scene)
+        # الرسم يسمّي الارتفاع x، فالحل به لا بمجهول آخر
+        assert problem.answer.startswith("$x=") and problem.steps[-1] == f"إذن {problem.answer}."
+        assert "y" not in "".join(problem.steps) and "{x}" in problem.steps[1]
+    assert seen == set(SHADOW_SCENES)
 
 
 def test_figure_criterion_shows_every_answer_and_names_change_with_the_seed():

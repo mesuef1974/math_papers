@@ -12,6 +12,15 @@ import sympy as sp
 from apps.curriculum.models import BlueprintItem
 from apps.papers import services
 from apps.papers.api import PartOut
+from apps.papers.domain.figure_layout import (
+    CHAR_WIDTHS,
+    CrowdedError,
+    _crosses,
+    boxes_overlap,
+    segment_hits_box,
+    texts_stay_close,
+    triangle_layout,
+)
 from apps.papers.domain.generators import Problem
 from apps.papers.domain.graphs import (
     LABEL_CHAR_WIDTH,
@@ -27,15 +36,9 @@ from apps.papers.domain.graphs import (
     is_triangle,
     value_at,
 )
+from apps.papers.tests.figure_texts import TEXT_REACH, text_gaps
 from apps.papers.word import graph_png
-from apps.papers.word.graph_png import (
-    GLYPHS,
-    K,
-    boxes_overlap,
-    render_graph,
-    segment_hits_box,
-    triangle_layout,
-)
+from apps.papers.word.graph_png import GLYPHS, K, render_graph
 
 x = sp.Symbol("x", real=True)
 
@@ -730,7 +733,14 @@ def cut_figure(name: str):
     if name == "two":
         shape = transversals((3, 0), ("AB", "CD"))
         return shape.label_part("A", "B", "4").label_part("C", "D", "6")
-    shape = transversals().label_part("A", "B", "4").label_part("B", "C", "6")
+    if name == "short":  # جزء أقصر من تسميته: تميل عن عمود قطعتها
+        shape = (
+            Triangle(("A", 0, 12), ("B", 0, -75), ("C", 30, 0)).mark_right_angle("C").add_altitude("C", "D")
+        )
+        return shape.label_side("A", "D", "12").label_side("D", "B", "75").label_side("C", "D", "2x+1")
+    # narrow: شريط أضيق من تسميته خارج القاطع، فتنتقل إلى جانبه الآخر
+    shape = transversals((5, 3.6, 0)) if name == "narrow" else transversals()
+    shape.label_part("A", "B", "4").label_part("B", "C", "6")
     return shape.label_part("D", "E", "x").label_part("E", "F", "9")
 
 
@@ -754,11 +764,23 @@ CUT_LAYOUTS = {
     "three": (
         (188, 162),
         [("A", 38.65, 14.09), ("B", 29.42, 60.25), ("C", 15.58, 129.48), ("D", 125.21, 13.3)]
-        + [("E", 143.67, 59.46), ("F", 171.36, 128.69), ("4", 14.13, 42.56), ("6", 17.79, 103.3)]
+        + [("E", 143.67, 59.46), ("F", 171.36, 128.69), ("4", 26.63, 40.18), ("6", 17.79, 103.3)]
         + [("x", 149.07, 39.28), ("9", 163.8, 100.31)],
+    ),
+    "short": (
+        (117, 236),
+        [("D", 21.0, 55.83), ("12", 15.42, 33.27), ("75", 16.0, 133.41), ("2x+1", 58.38, 76.94)]
+        + [("A", 20.95, 13.2), ("B", 30.73, 222.78), ("C", 106.1, 51.1)],
+    ),
+    "narrow": (
+        (188, 162),
+        [("A", 38.65, 14.09), ("B", 32.19, 46.4), ("C", 15.58, 129.48), ("D", 125.21, 13.3)]
+        + [("E", 138.13, 45.61), ("F", 171.36, 128.69), ("4", 58.52, 44.24), ("6", 19.17, 96.37)]
+        + [("x", 110.1, 43.06), ("9", 161.03, 93.39)],
     ),
 }
 CUT_NAMES = list(CUT_LAYOUTS)
+READABLE_CUTS = [name for name in CUT_NAMES if name != "short"]  # short يضيق في الحجم المصغّر
 
 
 def cut_layout(name: str, side: float = TRIANGLE_SIDE, char_width: float = LABEL_CHAR_WIDTH) -> dict:
@@ -878,6 +900,52 @@ def test_congruent_parts_get_their_ticks():
     assert figure["triangles"][0]["ticks"] == []
     layout = triangle_layout(figure["triangles"], TRIANGLE_SIDE, LABEL_CHAR_WIDTH, figure["cuts"])
     assert len(layout["cuts"]["ticks"]) == 3
+
+
+def test_crossing_needs_a_point_inside_both_segments():
+    assert _crosses((0, 0), (4, 4), (0, 4), (4, 0))
+    assert not _crosses((0, 0), (4, 4), (2, 2), (4, 0))  # طرف واقع على الأخرى
+    assert not _crosses((0, 0), (1, 1), (0, 4), (4, 0))  # لا تبلغها
+
+
+def facing_pair() -> TriangleFigure:
+    """مثلثان متجاوران، وتسمية ضلع الثاني المواجه للأول يضيق عنها الفراغ بينهما."""
+    small = Triangle(("K", 0, 0), ("L", 0, -7), ("M", 7.9, -6.1))
+    small.label_side("K", "L", "7").label_side("L", "M", "8").label_side("M", "K", "10")
+    big = Triangle(("P", 17.6, 7.2), ("Q", 17.6, -13.8), ("R", 38.6, -14.2))
+    big.label_side("P", "Q", "21").label_side("Q", "R", "21").label_side("R", "P", "30")
+    return TriangleFigure.separate(small, big)
+
+
+@pytest.mark.parametrize("side", [TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT])
+@pytest.mark.parametrize("char_width", CHAR_WIDTHS)
+def test_text_never_slides_past_a_neighbour_to_find_room(side, char_width):
+    """كان النص ينزلق على شعاعه بلا حد، فيعبر المثلث المجاور ويقف وراءه كأنه تسميته."""
+    shapes = [facing_pair(), *(cut_figure(name) for name in READABLE_CUTS)]
+    for shape in shapes:
+        figure = shape.as_dict()["figure"]
+        layout = triangle_layout(figure["triangles"], side, char_width, figure["cuts"], strict=True)
+        far = {text: reach for text, reach in text_gaps(figure, layout).items() if reach > TEXT_REACH}
+        assert not far
+
+
+def test_label_takes_the_other_side_of_its_part_when_its_band_is_too_narrow():
+    layout = cut_layout("narrow", char_width=9)
+    at = {text: center for text, center, _ in layout["cuts"]["names"] + layout["cuts"]["labels"]}
+    assert at["B"][0] < at["4"][0] < at["x"][0] < at["E"][0]  # تسميتا الشريط الضيق بين القاطعين
+    assert at["6"][0] < at["B"][0] and at["E"][0] < at["9"][0]  # وتسميتا الواسع خارجهما
+
+
+def test_crowded_figure_is_refused_strictly_and_still_drawn():
+    figure = transversals((5, 4, 0)).label_part("A", "B", "4").label_part("D", "E", "x").as_dict()["figure"]
+    assert not texts_stay_close(figure)
+    with pytest.raises(CrowdedError):
+        triangle_layout(figure["triangles"], TRIANGLE_SIDE, LABEL_CHAR_WIDTH, figure["cuts"], strict=True)
+    layout = triangle_layout(figure["triangles"], TRIANGLE_SIDE, LABEL_CHAR_WIDTH, figure["cuts"])
+    boxes = [box for _, _, box in layout["cuts"]["names"] + layout["cuts"]["labels"]]
+    assert len(boxes) == 8 and not any(boxes_overlap(a, b) for a, b in itertools.combinations(boxes, 2))
+    assert all(texts_stay_close(cut_figure(name).as_dict()["figure"]) for name in READABLE_CUTS)
+    assert not texts_stay_close(cut_figure("short").as_dict()["figure"])
 
 
 @pytest.mark.parametrize("name", CUT_NAMES)
