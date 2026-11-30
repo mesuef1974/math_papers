@@ -15,14 +15,14 @@ FORECAST = {
     "2.2": 1,
     "2.3": 3,
     "2.4": 3,
-    "2.5": 2,
+    "2.5": 1,
     "2.6": 2,
     "2.7": 2,
     "2.8": 2,
     "2.9": 2,
     "3.1": 3,
     "3.2": 3,
-    "3.3": 3,
+    "3.3": 4,
     "3.5": 3,
 }
 
@@ -164,7 +164,7 @@ def test_exam_levels_and_graphs_follow_blueprint(client, seed):
     units: dict[str, int] = {}
     for part in parts:
         units[part["lesson"][0]] = units.get(part["lesson"][0], 0) + part["marks"]
-    assert units == {"1": 9, "2": 19, "3": 12}
+    assert units == {"1": 9, "2": 18, "3": 13}
 
 
 @pytest.mark.django_db
