@@ -17,18 +17,23 @@ import re
 import sys
 import tempfile
 import unicodedata
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from .text import norm
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULTS: dict[str, Any] = {
-    "title_band": 0.35,  # الشريط العلوي للعنوان، كسر من ارتفاع الصفحة
+    "title_ratio": 1.15,  # أقل نسبة لحجم خط العنوان إلى حجم المتن
+    "title_lines": 4,  # أقصى أسطر شريحة العنوان ذات الحجم الواحد
     "wrap_gap": 0.5,  # أقصى فجوة رأسية للسطر الملتفّ، من ارتفاع السطر
     "repeat_share": 0.6,  # حصة الصفحات التي يصير بها السطر المتكرر أثاثًا
-    "figure_cover": 0.3,  # حصة الصورة من الصفحة لتصير الشريحة رسمًا
+    "figure_cover": 0.3,  # حصة صورة المحتوى من الصفحة لتصير الشريحة رسمًا
+    "decor_pages": 3,  # عدد الشرائح التي يصير بها صندوق الصورة المتكرر زخرفة قالب
+    "background_cover": 0.9,  # حصة الصورة لتصير خلفية في شريحة فيها نص
     "min_coverage": 0.98,
     "direction": "auto",
 }
@@ -56,6 +61,18 @@ class SlidesError(ValueError):
 
 def _count(text: str) -> int:
     return len("".join(text.split()))
+
+
+class _PageError(Exception):
+    """خطأ غير متوقع في تحليل شريحة: رقمها واسم نوعه وحدهما."""
+
+
+@contextmanager
+def _at(n: int) -> Iterator[None]:
+    try:
+        yield
+    except Exception as error:
+        raise _PageError(f"الشريحة {n}: {type(error).__name__}") from None
 
 
 # ── القارئ ──
@@ -99,16 +116,18 @@ def _read_page(pymupdf: Any, page: Any) -> Page:
                 }
             )
     rect = page.rect
-    covers = []
+    images = []
     for image in page.get_image_info():
         box = pymupdf.Rect(image["bbox"]) & rect
-        covers.append(0.0 if box.is_empty else box.get_area() / rect.get_area())
+        if not box.is_empty:
+            images.append(
+                {"box": [round(v) for v in box], "cover": round(box.get_area() / rect.get_area(), 4)}
+            )
     return {
         "width": round(rect.width, 2),
         "height": round(rect.height, 2),
         "lines": lines,
-        "images": len(covers),
-        "cover": round(max(covers, default=0.0), 4),
+        "images": images,
         "chars": _count(page.get_text("text", flags=flags)),
     }
 
@@ -203,11 +222,12 @@ def _repeated(pages: list[Page], share: float) -> set[tuple[int, int]]:
     """(صفحة، سطر) لما تكرر نصه المطبَّع في الموضع نفسه في حصة `share` من الصفحات (وصفحتين على الأقل)."""
     seen: dict[str, list[tuple[int, int, float, float]]] = {}
     for p, page in enumerate(pages):
-        for i, line in enumerate(page["lines"]):
-            x0, y0, x1, y1 = line["bbox"]
-            key = re.sub(r"\d+", "#", norm(line["text"]).strip())
-            spot = (p, i, (x0 + x1) / 2 / page["width"], (y0 + y1) / 2 / page["height"])
-            seen.setdefault(key, []).append(spot)
+        with _at(p + 1):
+            for i, line in enumerate(page["lines"]):
+                x0, y0, x1, y1 = line["bbox"]
+                key = re.sub(r"\d+", "#", norm(line["text"]).strip())
+                spot = (p, i, (x0 + x1) / 2 / page["width"], (y0 + y1) / 2 / page["height"])
+                seen.setdefault(key, []).append(spot)
     needed = max(2, math.ceil(share * len(pages) - 1e-9))
     found: set[tuple[int, int]] = set()
     for spots in seen.values():
@@ -220,30 +240,64 @@ def _repeated(pages: list[Page], share: float) -> set[tuple[int, int]]:
     return found
 
 
-def _title(lines: list[Line], page: Page, options: dict[str, Any]) -> list[int]:
-    """فهارس أسطر العنوان: أكبر خط في الشريط العلوي مع ما يجاوره رأسيًا بالحجم نفسه."""
-    limit = options["title_band"] * page["height"]
-    candidates = [
-        i
-        for i, line in enumerate(lines)
-        if (line["bbox"][1] + line["bbox"][3]) / 2 <= limit and not _marker_only(line)
-    ]
-    if not candidates:
-        return []
-    seed = max(candidates, key=lambda i: (lines[i]["size"], -i))
+def _body_size(lines: list[Line]) -> float:
+    """حجم الخط الذي يحمل أكثر المحارف غير البيضاء، وعند التساوي الأصغر."""
+
+    def carried(size: float) -> int:
+        return sum(_count(line["text"]) for line in lines if abs(line["size"] - size) <= _SAME_SIZE)
+
+    return max(sorted({line["size"] for line in lines}), key=carried)
+
+
+def _plain(line: Line) -> bool:
+    """بلا رمز نقطة ولا ترقيم في أوله."""
+    return _split_marker(line["text"].strip())[0] == "none"
+
+
+def _adjacent(line: Line, other: Line, options: dict[str, Any]) -> bool:
+    """سطر يلي `other` أو يسبقه رأسيًا (لا في صفّه) ومداهما الأفقي متقاطع."""
+    a, b = line["bbox"], other["bbox"]
+    return (
+        not _same_row(line, other)
+        and _gap(line, other) <= options["wrap_gap"] * _height(line)
+        and min(a[2], b[2]) > max(a[0], b[0])
+    )
+
+
+def _grow(lines: list[Line], seed: int, options: dict[str, Any]) -> list[int]:
+    """البذرة وما يتصل بها من أسطر بحجمها بلا رمز نقطة ولا ترقيم."""
     chosen = {seed}
     grown = True
     while grown:
         grown = False
         for i, line in enumerate(lines):
-            if i in chosen or abs(line["size"] - lines[seed]["size"]) > _SAME_SIZE:
+            if i in chosen or abs(line["size"] - lines[seed]["size"]) > _SAME_SIZE or not _plain(line):
                 continue
-            if _BULLET.match(line["text"]):
-                continue
-            if any(_gap(line, lines[j]) <= options["wrap_gap"] * _height(line) for j in chosen):
+            if any(_adjacent(line, lines[j], options) for j in chosen):
                 chosen.add(i)
                 grown = True
     return sorted(chosen)
+
+
+def _title(lines: list[Line], options: dict[str, Any]) -> list[int]:
+    """فهارس أسطر العنوان: أكبر خط في الشريحة أينما وقع، أو الشريحة كلها حين تكون مجموعة قصيرة بحجم واحد."""
+    candidates = [i for i, line in enumerate(lines) if not _marker_only(line)]
+    if not candidates:
+        return []
+    largest = max(lines[i]["size"] for i in candidates)
+    seed = min(
+        (i for i in candidates if largest - lines[i]["size"] <= _SAME_SIZE),
+        key=lambda i: (lines[i]["bbox"][1], i),
+    )
+    sizes = [line["size"] for line in lines]
+    if max(sizes) - min(sizes) <= _SAME_SIZE:
+        if len(lines) > options["title_lines"] or not all(map(_plain, lines)):
+            return []
+        chosen = _grow(lines, seed, options)
+        return chosen if len(chosen) == len(lines) else []
+    if largest < options["title_ratio"] * _body_size(lines):
+        return []
+    return _grow(lines, seed, options)
 
 
 def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any]) -> list[dict[str, Any]]:
@@ -274,7 +328,16 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
         word2 = line.get("word2")
         if marker != "none" and word2 and text[: len(text) - len(rest)][-1:].isspace():
             text_start = _start([word2[0], 0, word2[1], 0], direction)
-        items.append({"marker": marker, "text": rest, "start": start, "text_start": text_start, "last": line})
+        items.append(
+            {
+                "marker": marker,
+                "marker_chars": _count(text) - _count(rest),
+                "text": rest,
+                "start": start,
+                "text_start": text_start,
+                "last": line,
+            }
+        )
 
     clusters: list[float] = []
     previous = -math.inf
@@ -286,13 +349,55 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
         {
             "level": sum(first <= item["start"] for first in clusters),
             "marker": item["marker"],
+            "marker_chars": item["marker_chars"],
             "text": item["text"],
         }
         for item in items
     ]
 
 
-def _slide(n: int, page: Page, repeated: set[int], direction: str, options: dict[str, Any]) -> dict[str, Any]:
+def _decor_boxes(pages: list[Page], options: dict[str, Any]) -> set[tuple[int, ...]]:
+    """صناديق الصور المتكررة في `decor_pages` شرائح فأكثر، أيًّا كان محتواها."""
+    seen: Counter[tuple[int, ...]] = Counter()
+    for n, page in enumerate(pages, start=1):
+        with _at(n):
+            seen.update({tuple(image["box"]) for image in page["images"]})
+    return {box for box, count in seen.items() if count >= options["decor_pages"]}
+
+
+def _images(
+    page: Page, has_text: bool, decor: set[tuple[int, ...]], options: dict[str, Any]
+) -> dict[str, Any]:
+    """صور الشريحة: خلفية أو زخرفة قالب أو محتوى. الصورة المغطية للصفحة لا تصير زخرفة بتكرارها."""
+    content: list[float] = []
+    ornaments = 0
+    background = False
+    for image in page["images"]:
+        if image["cover"] >= options["background_cover"]:
+            if has_text:
+                background = True
+            else:
+                content.append(image["cover"])
+        elif tuple(image["box"]) in decor:
+            ornaments += 1
+        else:
+            content.append(image["cover"])
+    return {
+        "images": len(content),
+        "decor": ornaments,
+        "background": background,
+        "cover": max(content, default=0.0),
+    }
+
+
+def _slide(
+    n: int,
+    page: Page,
+    repeated: set[int],
+    decor: set[tuple[int, ...]],
+    direction: str,
+    options: dict[str, Any],
+) -> dict[str, Any]:
     footer = (1 - FOOTER_BAND) * page["height"]
     numbers = [
         i
@@ -303,17 +408,21 @@ def _slide(n: int, page: Page, repeated: set[int], direction: str, options: dict
     printed = None if number is None else int(page["lines"][number]["text"].strip())
     dropped = repeated | ({number} if number is not None else set())
     furniture = [line for i, line in enumerate(page["lines"]) if i in dropped]
+    furniture_chars = sum(_count(line["text"]) for line in furniture)
     body = [line for i, line in enumerate(page["lines"]) if i not in dropped and line["text"].strip()]
     body = _join_markers(_ordered(body, direction), direction)
-    chosen = _title(body, page, options)
+    chosen = _title(body, options)
     title = " ".join(body[i]["text"].strip() for i in chosen) or None
     rest = [line for i, line in enumerate(body) if i not in chosen]
     items = _items(rest, page, direction, options)
+    images = _images(page, bool(body), decor, options)
 
-    # التغطية من أسطر المصدر: رمز النقطة المنزوع من نص البند محسوب
-    accounted = sum(_count(line["text"]) for line in (*furniture, *body))
+    # التغطية من الناتج لا من أسطر المصدر: سطر يُسقطه المحلّل أو يكرره يظهر فرقًا
+    in_items = sum(_count(item["text"]) + item["marker_chars"] for item in items)
+    accounted = _count(title or "") + in_items + furniture_chars
     coverage = accounted / page["chars"] if page["chars"] else 1.0
-    if page["cover"] >= options["figure_cover"]:
+    complete = coverage >= options["min_coverage"] and accounted <= page["chars"]
+    if images["cover"] >= options["figure_cover"]:
         kind = "figure"
     else:
         kind = "title" if title and not items else "content"
@@ -324,11 +433,11 @@ def _slide(n: int, page: Page, repeated: set[int], direction: str, options: dict
         "title": title,
         "items": items,
         "furniture": len(furniture),
+        "furniture_chars": furniture_chars,
         "chars": page["chars"],
-        "images": page["images"],
-        "cover": page["cover"],
+        **images,
         "coverage": round(coverage, 4),
-        "status": "ok" if coverage >= options["min_coverage"] else "review",
+        "status": "ok" if complete else "review",
     }
 
 
@@ -337,10 +446,12 @@ def parse(pages: list[Page], options: dict[str, Any] | None = None) -> dict[str,
     options = {**DEFAULTS, **(options or {})}
     direction = options["direction"] if options["direction"] != "auto" else _direction(pages)
     repeated = _repeated(pages, options["repeat_share"])
-    slides = [
-        _slide(p + 1, page, {i for q, i in repeated if q == p}, direction, options)
-        for p, page in enumerate(pages)
-    ]
+    decor = _decor_boxes(pages, options)
+    slides = []
+    for p, page in enumerate(pages):
+        with _at(p + 1):
+            dropped = {i for q, i in repeated if q == p}
+            slides.append(_slide(p + 1, page, dropped, decor, direction, options))
     return {"direction": direction, "slides": slides}
 
 
@@ -424,10 +535,17 @@ def _write(path: Path, data: dict[str, Any]) -> None:
 def _extract(
     source: Path, digest: str, options: dict[str, Any], read: Callable[[Path], list[Page]]
 ) -> dict[str, Any]:
-    pages = read(source)
-    if not any(page["chars"] for page in pages):
-        raise SlidesError(f"لا نص في أي صفحة (ملف ممسوح؟ يُحال إلى خط OCR): {source.name}")
-    parsed = parse(pages, options)
+    try:
+        pages = read(source)
+        if not any(page["chars"] for page in pages):
+            raise SlidesError(f"لا نص في أي صفحة (ملف ممسوح؟ يُحال إلى خط OCR): {source.name}")
+        parsed = parse(pages, options)
+    except (SlidesError, OSError, ImportError):
+        raise
+    except _PageError as error:
+        raise SlidesError(f"خطأ غير متوقع ({source.name}، {error})") from None
+    except Exception as error:  # رسالته قد تقتبس من المصدر
+        raise SlidesError(f"خطأ غير متوقع ({source.name}: {type(error).__name__})") from None
     number = re.search(r"\d+", source.stem)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -478,6 +596,8 @@ def _check(sources: list[tuple[Path, str]], out: Path) -> int:
         data = _load(out / name)
         if data is None:
             problems.append(f"{source.name}: ناتج غائب")
+        elif data.get("schema_version") != SCHEMA_VERSION:
+            problems.append(f"{source.name}: مخطط قديم")
         elif data["source"]["sha256"] != _digest(source):
             problems.append(f"{source.name}: تجزئة مختلفة")
         else:
