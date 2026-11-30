@@ -1,4 +1,4 @@
-import type { Triangle } from "@/stores/papers";
+import type { Cuts, Triangle } from "@/stores/papers";
 
 type Point = [number, number];
 export type Box = [number, number, number, number]; // يسار، أعلى، يمين، أسفل
@@ -78,6 +78,65 @@ function slide(origin: Point, way: Point, start: number, text: string, charWidth
   }
 }
 
+/** مربع القائمة بين ذراعين اتجاهاهما a وb وطولاهما p وq. */
+function squareAt([vx, vy]: Point, [ax, ay]: Point, [bx, by]: Point, p: number, q: number): Point[] {
+  const size = Math.min(10, p / 4, q / 4);
+  return [
+    [vx + ax * size, vy + ay * size],
+    [vx + (ax + bx) * size, vy + (ay + by) * size],
+    [vx + bx * size, vy + by * size],
+  ];
+}
+
+/** نصف قطر أول قوس، والأقواس داخل الزاوية بين الذراعين. */
+function arcsAt([vx, vy]: Point, [ax, ay]: Point, [bx, by]: Point, p: number, q: number, count: number) {
+  const start = Math.atan2(ay, ax);
+  const sweep = Math.atan2(ax * by - ay * bx, ax * bx + ay * by); // الزاوية الداخلة بإشارتها
+  const radius = Math.min(14, p / 4, q / 4);
+  const paths = Array.from({ length: count }, (_, i) => {
+    const r = radius + i * 3.5;
+    return Array.from({ length: 17 }, (_, step): Point => {
+      const t = start + (sweep * step) / 16;
+      return [vx + r * Math.cos(t), vy + r * Math.sin(t)];
+    });
+  });
+  return { radius, paths };
+}
+
+/** شرطات التطابق حول base، عمودية على الاتجاه along. */
+function ticksAt([mx, my]: Point, [ux, uy]: Point, [nx, ny]: Point, count: number): [Point, Point][] {
+  return Array.from({ length: count }, (_, i) => {
+    const shift = (i - (count - 1) / 2) * 4;
+    const [x, y] = [mx + ux * shift, my + uy * shift];
+    return [
+      [x - nx * 5, y - ny * 5],
+      [x + nx * 5, y + ny * 5],
+    ];
+  });
+}
+
+/** أسهم التوازي حول base باتجاه along. */
+function arrowsAt([mx, my]: Point, [ux, uy]: Point, [nx, ny]: Point, count: number): Point[][] {
+  return Array.from({ length: count }, (_, i) => {
+    const shift = (i - (count - 1) / 2) * 7;
+    const [x, y] = [mx + ux * shift, my + uy * shift];
+    const wing = (w: number): Point => [x - ux * 3 + nx * w, y - uy * 3 + ny * w];
+    return [wing(4.5), [x + ux * 3, y + uy * 3], wing(-4.5)];
+  });
+}
+
+/** منتصف القطعة واتجاهها. */
+const between = ([ax, ay]: Point, [bx, by]: Point) => ({
+  middle: [(ax + bx) / 2, (ay + by) / 2] as Point,
+  along: unit(bx - ax, by - ay),
+});
+
+/** عمود الاتجاه along عند point مبتعدًا عن center. */
+function outward([x, y]: Point, [ux, uy]: Point, [cx, cy]: Point): Point {
+  const sign = -uy * (x - cx) + ux * (y - cy) > 0 ? 1 : -1;
+  return [-uy * sign, ux * sign];
+}
+
 /**
  * موضع كل عنصر بإحداثيات الرسم (بكسل) وأبعاده، كما في triangle_layout بـ graph_png.py.
  * مقياس واحد للمحورين يجعل أطول ضلع longest بكسلًا، فلا أثر لوحدة الإحداثيات. اسم الرأس خارج المثلث على امتداد
@@ -87,15 +146,27 @@ function slide(origin: Point, way: Point, start: number, text: string, charWidth
  * صناديق النصوص لا تتقاطع ولا يقطعها خط مرسوم، والرسم يحيط بكل العناصر.
  * في المثلثين: اسم الرأس المشترك مرة واحدة (وفي المتقاطعين بين الضلعين خارج المثلثين)، وضلع المثلث الثاني
  * الواقع فوق ضلع الأول لا يُرسم ثانية، وتسمية جزء من ضلع عند منتصف الجزء.
+ * cuts قطع بين نقاط مسماة (figure.cuts): قطع المثلث الداخلية، أو المتوازيات والقواطع بلا مثلثات. اسم النقطة على
+ * ضلع المثلث خارجه على عمود الضلع، وعند تقاطع قاطع مع متوازٍ في الزاوية الخارجة عن القاطعين. تسمية الجزء عند
+ * منتصفه: خارج المثلث أو خارج القاطعين، وللقطعة الداخلية على أقرب جانبيها.
  */
-export function triangleLayout(triangles: Triangle[], longest: number, charWidth: number) {
-  const vertices = triangles.flatMap((shape) => shape.vertices);
-  const left = Math.min(...vertices.map((v) => v.x));
-  const top = Math.max(...vertices.map((v) => v.y));
-  const lengths = triangles.flatMap((shape) =>
-    shape.vertices.flatMap((a) => shape.vertices.map((b) => Math.hypot(a.x - b.x, a.y - b.y))),
-  );
+export function triangleLayout(triangles: Triangle[], longest: number, charWidth: number, cuts?: Cuts) {
+  const cutPoints = cuts?.points ?? [];
+  const cutSegments = cuts?.segments ?? [];
+  const extent: Point[] = [
+    ...triangles.flatMap((shape) => shape.vertices.map((v): Point => [v.x, v.y])),
+    ...cutSegments.flatMap((segment) => segment.ends),
+  ];
+  const left = Math.min(...extent.map(([x]) => x));
+  const top = Math.max(...extent.map(([, y]) => y));
+  const lengths = [
+    ...triangles.flatMap((shape) =>
+      shape.vertices.flatMap((a) => shape.vertices.map((b) => Math.hypot(a.x - b.x, a.y - b.y))),
+    ),
+    ...cutSegments.map(({ ends: [a, b] }) => Math.hypot(a[0] - b[0], a[1] - b[1])),
+  ];
   const scale = longest / Math.max(...lengths);
+  const pixel = (x: number, y: number): Point => [round3((x - left) * scale), round3((top - y) * scale)];
   const segments: [Point, Point][] = []; // كل خط مرسوم
   const strokes = (points: Point[]) => points.slice(1).forEach((point, i) => segments.push([points[i], point]));
 
@@ -103,9 +174,7 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
   const earlier: [Point, Point][] = []; // أضلاع ما رُسم قبل المثلث
 
   const drawn = triangles.map((shape) => {
-    const place = new Map<string, Point>(
-      shape.vertices.map((v) => [v.name, [round3((v.x - left) * scale), round3((top - v.y) * scale)]]),
-    );
+    const place = new Map<string, Point>(shape.vertices.map((v) => [v.name, pixel(v.x, v.y)]));
     const corners = [...place.values()];
     place.forEach((point, name) => points.set(name, point));
     const cx = corners.reduce((sum, p) => sum + p[0], 0) / 3;
@@ -132,29 +201,14 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
 
     const squares = shape.right_angles.map((vertex) => {
       const { vx, vy, p, q, ax, ay, bx, by } = corner(vertex);
-      const size = Math.min(10, p / 4, q / 4);
-      const points: Point[] = [
-        [vx + ax * size, vy + ay * size],
-        [vx + (ax + bx) * size, vy + (ay + by) * size],
-        [vx + bx * size, vy + by * size],
-      ];
-      return { vertex, points };
+      return { vertex, points: squareAt([vx, vy], [ax, ay], [bx, by], p, q) };
     });
 
     // قوس أو أكثر لكل زاوية معلَّمة، وتسميتها المطلوب موضعها
     const angles = (shape.arcs ?? []).map(({ vertex, count, text }) => {
       const { vx, vy, p, q, ax, ay, bx, by, bisector } = corner(vertex);
-      const start = Math.atan2(ay, ax);
-      const sweep = Math.atan2(ax * by - ay * bx, ax * bx + ay * by); // الزاوية الداخلة بإشارتها
-      const radius = Math.min(14, p / 4, q / 4);
-      const arcs = Array.from({ length: count }, (_, i) => {
-        const r = radius + i * 3.5;
-        const points = Array.from({ length: 17 }, (_, step): Point => {
-          const t = start + (sweep * step) / 16;
-          return [vx + r * Math.cos(t), vy + r * Math.sin(t)];
-        });
-        return { vertex, points };
-      });
+      const { radius, paths } = arcsAt([vx, vy], [ax, ay], [bx, by], p, q, count);
+      const arcs = paths.map((points) => ({ vertex, points }));
       const toOpposite = (p * q * Math.hypot(ax + bx, ay + by)) / (p + q);
       const outer = radius + (count - 1) * 3.5;
       const origin: Point = [vx, vy];
@@ -176,26 +230,12 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     const parallels = (shape.parallels ?? []).flatMap(({ side, count }) => {
       const { mx, my, ux, uy, nx, ny } = sideFrame(side);
       const [sx, sy] = shifts.get(sideKey(side)) ?? [0, 0];
-      return Array.from({ length: count }, (_, i) => {
-        const shift = (i - (count - 1) / 2) * 7;
-        const [x, y] = [mx + sx + ux * shift, my + sy + uy * shift];
-        const wing = (w: number): Point => [x - ux * 3 + nx * w, y - uy * 3 + ny * w];
-        const points: Point[] = [wing(4.5), [x + ux * 3, y + uy * 3], wing(-4.5)];
-        return { side: side.join(""), points };
-      });
+      return arrowsAt([mx + sx, my + sy], [ux, uy], [nx, ny], count).map((points) => ({ side: side.join(""), points }));
     });
     const ticks = shape.ticks.flatMap(({ side, count }) => {
       const { mx, my, ux, uy, nx, ny } = sideFrame(side);
       const [sx, sy] = shifts.get(sideKey(side)) ?? [0, 0];
-      return Array.from({ length: count }, (_, i) => {
-        const shift = (i - (count - 1) / 2) * 4;
-        const [x, y] = [mx - sx + ux * shift, my - sy + uy * shift];
-        const points: [Point, Point] = [
-          [x - nx * 5, y - ny * 5],
-          [x + nx * 5, y + ny * 5],
-        ];
-        return { side: side.join(""), points };
-      });
+      return ticksAt([mx - sx, my - sy], [ux, uy], [nx, ny], count).map((points) => ({ side: side.join(""), points }));
     });
 
     const sides = corners.map((p, i): [Point, Point] => [p, corners[(i + 1) % corners.length]]);
@@ -209,8 +249,39 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     return { shape, place, corners, outline, sideFrame, corner, squares, arcs, parallels, ticks, wanted };
   });
 
+  // القطع: نقاطها المسماة وخطوطها وعلاماتها
+  const added = cutPoints.map((p) => pixel(p.x, p.y));
+  const spots = new Map<string, Point>([...points, ...cutPoints.map((p, i): [string, Point] => [p.name, added[i]])]);
+  const center: Point = [
+    added.reduce((sum, p) => sum + p[0], 0) / added.length,
+    added.reduce((sum, p) => sum + p[1], 0) / added.length,
+  ];
+  const lines = cutSegments.map(({ ends: [a, b] }): [Point, Point] => [pixel(...a), pixel(...b)]);
+  const angleAt = ({ vertex, arms }: { vertex: string; arms: [string, string] }) => {
+    const [vx, vy] = spots.get(vertex)!;
+    const [first, second] = arms.map((name) => {
+      const [x, y] = spots.get(name)!;
+      return { length: Math.hypot(x - vx, y - vy), way: unit(x - vx, y - vy) };
+    });
+    return [[vx, vy] as Point, first.way, second.way, first.length, second.length] as const;
+  };
+  const sideOf = (side: [string, string]) => [spots.get(side[0])!, spots.get(side[1])!] as const;
+  const cutSquares = (cuts?.squares ?? []).map((item) => ({ vertex: item.vertex, points: squareAt(...angleAt(item)) }));
+  const cutArcs = (cuts?.arcs ?? []).flatMap((item) =>
+    arcsAt(...angleAt(item), item.count).paths.map((points) => ({ vertex: item.vertex, points })),
+  );
+  const cutTicks = (cuts?.ticks ?? []).flatMap(({ side, count }) => {
+    const { middle, along } = between(...sideOf(side));
+    return ticksAt(middle, along, [-along[1], along[0]], count).map((points) => ({ side: side.join(""), points }));
+  });
+  const cutArrows = cutSegments.flatMap(({ arrows }, i) => {
+    const { middle, along } = between(...lines[i]);
+    return arrowsAt(middle, along, [-along[1], along[0]], arrows ?? 0);
+  });
+  [...lines, ...cutArrows, ...[...cutTicks, ...cutSquares, ...cutArcs].map((item) => item.points)].forEach(strokes);
+
   const boxes: Box[] = [];
-  const free = (box: Box) => {
+  const free =(box: Box) => {
     const grown = grow(box, GAP);
     return !boxes.some((other) => boxesOverlap(grown, other)) && !segments.some(([a, b]) => segmentHitsBox(a, b, grown));
   };
@@ -219,7 +290,53 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     return item;
   };
 
+  // عمود الخارج إن كانت القطعة على ضلع مثلث
+  const outside = (start: Point, end: Point): Point | null => {
+    for (const { corners } of drawn) {
+      for (let i = 0; i < corners.length; i++) {
+        const [a, b] = [corners[i], corners[(i + 1) % corners.length]];
+        if (covers([a, b], [start, end])) return away(a, b, corners);
+      }
+    }
+    return null;
+  };
+  const nearest = <T extends { reach: number }>(found: T[]) => found.reduce((a, b) => (b.reach < a.reach ? b : a));
+
+  // أسماء نقاط القطع أولًا فتلاصق نقاطها
+  const cutNames = cutPoints.map(({ name }) => {
+    const point = spots.get(name)!;
+    const way = outside(point, point);
+    let ways: Point[] = way ? [way] : [];
+    if (!way) {
+      // تقاطع متوازٍ (ذي الأسهم) مع قاطع
+      const [[px, py], [tx, ty]] = cutSegments
+        .map(({ arrows }, i) => ({ arrows, line: lines[i] }))
+        .filter(({ line }) => covers(line, [point, point]))
+        .sort((a, b) => Number(!a.arrows) - Number(!b.arrows))
+        .map(({ line }) => between(...line).along);
+      const [nx, ny] = outward(point, [tx, ty], center);
+      const sign = px * nx + py * ny < 0 ? -1 : 1;
+      ways = [unit(sign * px + tx, sign * py + ty), unit(sign * px - tx, sign * py - ty)];
+    }
+    const { center: at, box } = nearest(ways.map((w) => slide(point, w, 12, name, charWidth, free)));
+    return keep({ name, center: at, box });
+  });
+
   // تسميات الأضلاع ثم أسماء الرؤوس ثم تسميات الزوايا: كلٌّ يتجنب ما سبقه
+  const cutLabels = (cuts?.labels ?? []).map(({ side, text }) => {
+    const [start, end] = sideOf(side);
+    const { middle, along } = between(start, end);
+    const [ux, uy] = along;
+    const way = outside(start, end);
+    // قطعة داخلية: أقرب الجانبين
+    const ways: Point[] = way ? [way] : triangles.length ? [[-uy, ux], [uy, -ux]] : [outward(middle, along, center)];
+    const found = ways.map(([nx, ny]) => {
+      const from = 8 + (Math.abs(nx) * text.length * charWidth) / 2 + (Math.abs(ny) * BOX_HEIGHT) / 2;
+      return slide(middle, [nx, ny], from, text, charWidth, free);
+    });
+    const { center: at, box } = nearest(found);
+    return keep({ text, center: at, box });
+  });
   const sideLabels = drawn.map(({ shape, place, sideFrame }) =>
     [...shape.labels, ...(shape.part_labels ?? [])].map(({ side, text }) => {
       const { mx, my, nx, ny } = sideFrame(side, new Map([...points, ...place]));
@@ -291,6 +408,21 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
   return {
     width: Math.ceil(Math.max(...xs) + ox + EDGE),
     height: Math.ceil(Math.max(...ys) + oy + EDGE),
+    cuts: {
+      lines: lines.map(([a, b]) => {
+        const [[x1, y1], [x2, y2]] = [at(a), at(b)];
+        return { x1, y1, x2, y2 };
+      }),
+      squares: cutSquares.map(({ vertex, points }) => ({ vertex, d: path(points) })),
+      arcs: cutArcs.map(({ vertex, points }) => ({ vertex, d: path(points) })),
+      parallels: cutArrows.map((points) => ({ d: path(points) })),
+      ticks: cutTicks.map(({ side, points }) => {
+        const [[x1, y1], [x2, y2]] = [at(points[0]), at(points[1])];
+        return { side, x1, y1, x2, y2 };
+      }),
+      names: cutNames.map(({ name, center, box }) => ({ name, ...placed(center, box) })),
+      labels: cutLabels.map(({ text, center, box }) => ({ text, ...placed(center, box) })),
+    },
     shapes: drawn.map(({ corners, outline, squares, arcs, parallels, ticks }, i) => ({
       corners: corners.map(at),
       // مغلق حين تُرسم أضلاعه الثلاثة، وإلا فالأضلاع غير المغطاة وحدها

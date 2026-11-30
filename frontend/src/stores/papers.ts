@@ -37,9 +37,19 @@ export interface Triangle {
   part_labels?: { side: [string, string]; text: string }[]; // أجزاء من أضلاع في المتداخلين
 }
 
+// قطع بين نقاط مسماة: قطع المثلث الداخلية، أو المتوازيات والقواطع
+export interface Cuts {
+  points: { name: string; x: number; y: number }[];
+  segments: { ends: [[number, number], [number, number]]; arrows: number }[];
+  labels: { side: [string, string]; text: string }[];
+  ticks: { side: [string, string]; count: number }[];
+  squares: { vertex: string; arms: [string, string] }[];
+  arcs: { vertex: string; arms: [string, string]; count: number }[];
+}
+
 export interface Graph {
   kind?: "plane" | "number_line" | "triangle"; // الغائب رسم مستوى (الأوراق المحفوظة قبله)
-  figure?: { triangles: Triangle[] }; // محتوى المثلث؛ فارغ أو غائب في غيره
+  figure?: { triangles: Triangle[]; cuts?: Cuts }; // محتوى الأشكال؛ فارغ أو غائب في غيرها
   intervals?: [number | null, number | null, boolean, boolean][]; // فترات خط الأعداد، null طرف غير محدود
   window: [number, number, number, number];
   label: string;

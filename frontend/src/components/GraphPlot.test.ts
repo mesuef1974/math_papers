@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
+import { CUT_FIGURES, type CutName } from "@/utils/cutShapes.fixture";
 import { PAIRS } from "@/utils/trianglePairs.fixture";
 import GraphPlot from "./GraphPlot.vue";
 
@@ -246,6 +247,37 @@ describe("GraphPlot المثلث", () => {
       // المتداخلان: لا يُرسم من الصغير إلا ضلعه الثالث
       expect(small.match(/[ML]/g)).toHaveLength(mode === "nested" ? 2 : 3);
       expect(wrapper.findAll("text.side-label")).toHaveLength(mode === "nested" ? 5 : 2);
+    });
+  }
+
+  const cutPlot = (name: CutName) =>
+    mount(GraphPlot, { props: { graph: { ...triangle, figure: CUT_FIGURES[name] } } });
+
+  it("العمود: قطعته ومربع القائمة عند قدمه واسم القدم", () => {
+    const wrapper = cutPlot("altitude");
+    expect(wrapper.findAll("line.cut")).toHaveLength(1);
+    expect(wrapper.findAll("path.right-angle").map((p) => p.attributes("data-vertex")).sort()).toEqual(["C", "D"]);
+    expect(wrapper.findAll("text.vertex-name").map((t) => t.text()).sort()).toEqual(["A", "B", "C", "D"]);
+    expect(wrapper.findAll("text.side-label")).toHaveLength(4);
+  });
+
+  it("المنصف: قطعته وقوساه عند رأسه", () => {
+    const wrapper = cutPlot("bisector");
+    expect(wrapper.findAll("line.cut")).toHaveLength(1);
+    expect(wrapper.findAll("path.arc").map((p) => p.attributes("data-vertex"))).toEqual(["A", "A"]);
+    expect(wrapper.find("path.right-angle").exists()).toBe(false);
+  });
+
+  for (const [name, count] of [["two", 2], ["three", 3]] as const) {
+    it(`${name}: المتوازيات بأسهمها والقاطعان وأسماء النقاط بلا مثلث`, () => {
+      const wrapper = cutPlot(name);
+      expect(wrapper.find("path.shape").exists()).toBe(false);
+      expect(wrapper.findAll("line.cut")).toHaveLength(count + 2);
+      expect(wrapper.findAll("path.parallel")).toHaveLength(count);
+      expect(wrapper.findAll("text.vertex-name")).toHaveLength(count * 2);
+      expect(wrapper.find("svg").attributes("aria-label")).toBe("رسم متوازيات وقواطع");
+      const tags = wrapper.findAll("path, line, text").map((e) => e.element.tagName.toLowerCase());
+      expect(tags.indexOf("text")).toBeGreaterThan(Math.max(tags.lastIndexOf("path"), tags.lastIndexOf("line")));
     });
   }
 
