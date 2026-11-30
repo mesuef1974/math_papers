@@ -11,7 +11,7 @@ SLUG = "g12-sci-s1-2026-27-forecast"
 def test_plan_counts_follow_blueprint_weight_and_levels_cover_every_available_level():
     plan = {row["lesson"]: row for row in services.bundle_plan(SLUG)}
     assert len(plan) == 18 and plan["3.4"]["count"] == 6  # 3.4 بلا درجات في الجدول لكنه في المنهج
-    assert plan["3.3"]["count"] == 10 and plan["2.5"]["count"] == 8
+    assert plan["3.3"]["count"] == 12 and plan["2.5"]["count"] == 6
     assert plan["2.2"]["count"] == 6 and plan["1.2"]["count"] == 10
     for code, row in plan.items():
         assert sum(row["levels"].values()) == row["count"]
@@ -35,7 +35,7 @@ def test_bundle_item_is_ordered_easy_to_hard_and_deterministic(client):
     levels = [q["parts"][0]["level"] for q in data["questions"]]
     order = list(LEVEL_NAMES)
     assert levels == sorted(levels, key=order.index)
-    assert len(levels) == 10 and data["level_counts"] and data["lesson_code"] == "3.3"
+    assert len(levels) == 12 and data["level_counts"] and data["lesson_code"] == "3.3"
     again = client.get("/api/v1/papers/bundle-item", {"blueprint": SLUG, "lesson": "3.3", "seed": 5}).json()
     assert again == data
     other = client.get("/api/v1/papers/bundle-item", {"blueprint": SLUG, "lesson": "3.3", "seed": 6}).json()

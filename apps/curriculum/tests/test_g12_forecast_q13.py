@@ -1,4 +1,4 @@
-"""توقع الثاني عشر بعد 0019: السؤال 13 بست خانات، ومستوى السؤالين 2 و7 متوسط."""
+"""توقع الثاني عشر بعد 0021: السؤال 13 بخمس خانات من الرسمية وحدها، ومستوى السؤالين 2 و7 متوسط."""
 
 from collections import Counter
 from importlib import import_module
@@ -10,8 +10,8 @@ from apps.curriculum.models import Blueprint, BlueprintItem
 from apps.papers import services
 
 SLUG = "g12-sci-s1-2026-27-forecast"
-MIGRATION = import_module("apps.curriculum.migrations.0019_g12_forecast_q13_six_slots")
-NEW_Q13 = [
+MIGRATION = import_module("apps.curriculum.migrations.0021_g12_forecast_q13_official")
+SIX_Q13 = [
     (1, "2.1", 1, "A", True),
     (2, "2.5", 1, "A", False),
     (3, "3.1", 2, "A", False),
@@ -19,7 +19,7 @@ NEW_Q13 = [
     (5, "3.3", 2, "A", False),
     (6, "3.5", 2, "R", False),
 ]
-OLD_Q13 = [
+OFFICIAL_Q13 = [
     (1, "2.1", 1, "A", True),
     (2, "3.1", 2, "A", False),
     (3, "3.2", 2, "R", True),
@@ -59,7 +59,7 @@ def lesson_marks():
 @pytest.mark.django_db
 def test_forecast_slots_after_migration():
     blueprint = Blueprint.objects.get(slug=SLUG)
-    assert question_13() == NEW_Q13
+    assert question_13() == OFFICIAL_Q13
     assert {(i.kind, i.lesson.course_id) for i in items().filter(question_number=13)} == {
         ("essay", blueprint.course_id)
     }
@@ -67,7 +67,7 @@ def test_forecast_slots_after_migration():
     assert levels == {2: ("1.2", "A"), 7: ("3.1", "A")}
     marks = lesson_marks()
     assert sum(marks.values()) == blueprint.total_marks == 40
-    assert (marks["2.5"], marks["3.3"]) == (2, 3)
+    assert (marks["2.5"], marks["3.3"]) == (1, 4)
     assert items().filter(needs_graph=True).count() == 5
 
 
@@ -78,10 +78,10 @@ def test_migration_is_repeatable_and_reversible():
     assert snapshot() == after
 
     MIGRATION.backward(apps, None)
-    assert question_13() == OLD_Q13
+    assert question_13() == SIX_Q13
     assert dict(items().filter(question_number__in=[2, 7]).values_list("question_number", "level")) == {
-        2: "K",
-        7: "R",
+        2: "A",
+        7: "A",
     }
     MIGRATION.forward(apps, None)
     assert snapshot() == after
@@ -101,4 +101,4 @@ def test_exam_follows_forecast(seed):
     assert paper["level_marks"] == {"K": 3, "A": 28, "R": 9}
     # الصيغة قد ترسم دون أن تطلب الخانة رسمًا، فخمس خانات الرسم حد أدنى للأجزاء المرسومة
     assert graphs >= 5
-    assert len(paper["questions"][12]["parts"]) == 6
+    assert len(paper["questions"][12]["parts"]) == 5
