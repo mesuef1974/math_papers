@@ -274,15 +274,20 @@ class Triangle:
         """تسمية ضلع، أو جزء منه أو قطعة داخلية بعد إضافة القطع."""
         part = self._is_part(start, end)
         self._check_text(text)
+        self._check_whole_or_halves(start, end, self.labels, self.part_labels, "تسمية")
+        (self.part_labels if part else self.labels)[frozenset((start, end))] = (start, end, text)
+        return self
+
+    def _check_whole_or_halves(self, start: str, end: str, wholes: dict, parts: dict, what: str) -> None:
+        """الضلع المقسوم يحمل العلامة كاملًا أو على جزأيه، لا الاثنين: منتصف الضلع قد يقع على منتصف جزء."""
+        side = frozenset((start, end))
         for name, (vertex, _, _) in self.cuts.items():
             whole = frozenset(self._opposite(vertex))
             halves = [frozenset((name, other)) for other in whole]
-            if (frozenset((start, end)) in halves and whole in self.labels) or (
-                frozenset((start, end)) == whole and any(half in self.part_labels for half in halves)
+            if (side in halves and whole in wholes) or (
+                side == whole and any(half in parts for half in halves)
             ):
-                raise ValueError("تسمية الضلع كاملًا لا تجتمع مع تسمية جزأيه")
-        (self.part_labels if part else self.labels)[frozenset((start, end))] = (start, end, text)
-        return self
+                raise ValueError(f"{what} الضلع كاملًا لا تجتمع مع {what} جزأيه")
 
     def mark_right_angle(self, name: str) -> Triangle:
         self._vertex(name)
@@ -303,6 +308,7 @@ class Triangle:
         part = self._is_part(start, end)
         if count not in (1, 2, 3):
             raise ValueError("علامة التطابق شرطة أو اثنتان أو ثلاث")
+        self._check_whole_or_halves(start, end, self.ticks, self.part_ticks, "شرطات")
         (self.part_ticks if part else self.ticks)[frozenset((start, end))] = (start, end, count)
         return self
 

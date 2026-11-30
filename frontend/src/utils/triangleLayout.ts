@@ -281,7 +281,7 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
   [...lines, ...cutArrows, ...[...cutTicks, ...cutSquares, ...cutArcs].map((item) => item.points)].forEach(strokes);
 
   const boxes: Box[] = [];
-  const free =(box: Box) => {
+  const free = (box: Box) => {
     const grown = grow(box, GAP);
     return !boxes.some((other) => boxesOverlap(grown, other)) && !segments.some(([a, b]) => segmentHitsBox(a, b, grown));
   };

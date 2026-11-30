@@ -812,6 +812,9 @@ def test_altitude_splits_the_3_4_5_hypotenuse():
         lambda: scalene().add_altitude("A", "D").add_altitude("B", "E").add_altitude("C", "F"),
         lambda: scalene().label_side("B", "C", "7").add_altitude("A", "D").label_side("B", "D", "2"),
         lambda: scalene().add_altitude("A", "D").label_side("D", "C", "5").label_side("C", "B", "7"),
+        # الشرطات كالتسمية: على الضلع كاملًا أو على جزأيه، لا الاثنين
+        lambda: scalene().mark_congruent("B", "C").add_altitude("A", "D").mark_congruent("B", "D"),
+        lambda: scalene().add_altitude("A", "D").mark_congruent("D", "C", 2).mark_congruent("C", "B"),
         lambda: scalene().add_altitude("A", "D").label_side("B", "E", "1"),
         lambda: scalene().add_altitude("A", "D").mark_parallel("B", "D"),
         lambda: TriangleFigure.separate(
@@ -839,7 +842,8 @@ def test_transversal_points_are_collinear_parallel_and_proportional(name):
         (x0, y0), (x1, y1) = segment["ends"]
         assert at[a][1] == at[b][1] == y0 == y1
         assert x0 < min(at[a][0], at[b][0]) and max(at[a][0], at[b][0]) < x1
-    if name == "three":  # طاليس من الإحداثيات نفسها
+    # طاليس من الإحداثيات نفسها. بمتوازيين لكل قاطع جزء واحد، فلا نسبة تُقارن
+    if name == "three":
         ratios = [math.dist(at[c[0]], at[c[1]]) / math.dist(at[c[1]], at[c[2]]) for c in (first, second)]
         assert ratios[0] == pytest.approx(ratios[1], rel=1e-3)
 
