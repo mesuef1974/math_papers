@@ -40,3 +40,33 @@ export function splitMath(text: string): Segment[] {
   flush();
   return out;
 }
+
+// المعادلة السطرية وما يلاصقها وحدة واحدة لا يفصلها سطر: علامة الترقيم والقوس المغلق بعدها، والقوس المفتوح قبلها.
+// بين الصندوق السطري والحرف الملاصق له فرصة كسر دائمًا، فكانت «.» أو «،» تنزل وحدها إلى سطر جديد.
+export interface Unit extends Segment {
+  lead: string;
+  tail: string;
+}
+
+const TAIL = /^[.,;:!?،؛؟)\]»]+/;
+const LEAD = /[([«]+$/;
+
+export function attachPunctuation(segments: Segment[]): Unit[] {
+  const units: Unit[] = segments.map((segment) => ({ ...segment, lead: "", tail: "" }));
+  units.forEach((unit, index) => {
+    if (!unit.math || unit.display) return;
+    const next = units[index + 1];
+    const tail = next && !next.math ? TAIL.exec(next.value)?.[0] : undefined;
+    if (next && tail) {
+      unit.tail = tail;
+      next.value = next.value.slice(tail.length);
+    }
+    const previous = units[index - 1];
+    const lead = previous && !previous.math ? LEAD.exec(previous.value)?.[0] : undefined;
+    if (previous && lead) {
+      unit.lead = lead;
+      previous.value = previous.value.slice(0, -lead.length);
+    }
+  });
+  return units.filter((unit) => unit.math || unit.value);
+}

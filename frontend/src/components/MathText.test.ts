@@ -52,21 +52,49 @@ describe("MathText", () => {
     expect(inline).toBe(display);
   });
 
-  // jsdom لا يرسم، فالحارس على القاعدة نفسها: صندوق سطري للمعادلة السطرية وحدها، وبلا nowrap الذي يُخرج الأعرض
-  // من السطر عن الهامش. السلوك المرسوم (لا انكسار عند «=»، والأعرض من السطر تنكسر) يقيسه المتصفح الحقيقي.
-  it("المعادلة السطرية صندوق سطري لا ينكسر بين سطرين، والمعروضة كتلة كما هي", () => {
+  // jsdom لا يرسم، فالحارس على القواعد نفسها: الوحدة صندوق سطري يلصق ما فيه، والمعادلة داخله تحتفظ بكسرها
+  // الداخلي فلا تخرج الأعرض من السطر عن الهامش. السلوك المرسوم يقيسه المتصفح الحقيقي.
+  it("المعادلة السطرية في وحدة صندوق سطري لا تنكسر بين سطرين، والمعروضة كتلة خارجها", () => {
     const style = readFileSync(join(process.cwd(), "src", "components", "MathText.vue"), "utf-8").split("<style")[1];
-    const block = (selector: string) => new RegExp(`\\n${selector.replace(/[.()]/g, "\\$&")} \\{([^}]*)\\}`).exec(style)?.[1] ?? "";
-    expect(block(".math:not(.display)")).toContain("display: inline-block;");
+    const block = (selector: string) => new RegExp(`\\n${selector.replace(/[.()>]/g, "\\$&")} \\{([^}]*)\\}`).exec(style)?.[1] ?? "";
+    expect(block(".math-unit")).toContain("display: inline-block;");
+    expect(block(".math-unit")).toContain("white-space: nowrap;");
+    expect(block(".math-unit > .math")).toContain("white-space: normal;");
     expect(block(".math.display")).toContain("display: block;");
-    expect(style.replace(/\/\*[\s\S]*?\*\//g, "")).not.toContain("nowrap");
 
     const wrapper = mount(MathText, { props: { text: "للدالة $f(x) = 2x^2 + 3x - 5$ ثم $$x$$" } });
     const [inline, display] = wrapper.findAll("bdi.math");
-    expect(inline.classes()).not.toContain("display");
+    expect(inline.element.parentElement?.className).toBe("math-unit");
     expect(display.classes()).toContain("display");
+    expect(display.element.parentElement?.className).toBe("math-text");
     // KaTeX يقسم السطرية إلى قواعد عند «=» و«+»: الكسر بينها هو ما يمنعه الصندوق
     expect(inline.findAll(".katex-base").length).toBeGreaterThan(1);
+  });
+
+  it("علامة الترقيم والقوس الملاصقان للمعادلة داخل وحدتها، فلا ينزلان وحدهما إلى سطر", () => {
+    // الوحدة كما في المستند: نصها الملاصق حرفيًا، والمعادلة «$»
+    const flat = (nodes: NodeListOf<ChildNode>): string =>
+      [...nodes]
+        .map((node) => (node.nodeType === 3 ? node.textContent : (node as Element).tagName === "BDI" ? "$" : flat(node.childNodes)))
+        .join("");
+    const units = (text: string) =>
+      mount(MathText, { props: { text } })
+        .findAll(".math-unit")
+        .map((unit) => flat(unit.element.childNodes));
+    expect(units("للدالة $f$. ثم")).toEqual(["$."]);
+    expect(units("إذا كان $a=1$، $b=2$ فأوجد $c$؟")).toEqual(["$،", "$", "$؟"]);
+    expect(units("النقطة ($x$) و«$y$»:")).toEqual(["($)", "«$»:"]);
+    // ما يفصله فراغ عن المعادلة ليس ملاصقًا
+    expect(units("قيمة $x$ . ثم ( $y$ )")).toEqual(["$", "$"]);
+    // النص المقروء لا يتغير: العلامة تنتقل إلى الوحدة ولا تتكرر ولا تضيع
+    const root = mount(MathText, { props: { text: "للدالة $f$. ثم ($g$)؟" } }).find(".math-text");
+    expect(flat(root.element.childNodes)).toBe("للدالة $. ثم ($)؟");
+  });
+
+  it("علامة الترقيم ليست كلامًا: ضمّها إلى الوحدة لا يغيّر اتجاه الجملة", () => {
+    const dir = (text: string) => mount(MathText, { props: { text } }).find(".math-text").attributes("dir");
+    expect(dir("$a=1$، $b=2$")).toBeUndefined();
+    expect(dir("للدالة $g$.")).toBe("rtl");
   });
 
   it("المعروض لا يُكرَّر فيه displaystyle", () => {

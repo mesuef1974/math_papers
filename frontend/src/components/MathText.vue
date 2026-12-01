@@ -3,13 +3,13 @@ import { computed } from "vue";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { hasArabic } from "@/utils/bidi";
-import { splitMath } from "@/utils/mathText";
+import { attachPunctuation, splitMath } from "@/utils/mathText";
 
 const props = defineProps<{ text: string }>();
 
 // صيغة غير صالحة تُعرض كنص بلون الخطر؛ لون الخطر من متغيرات الهوية (ومنها print.css على الورق)، لا أحمر KaTeX الافتراضي.
-const segments = computed(() =>
-  splitMath(props.text).map((segment) =>
+const units = computed(() =>
+  attachPunctuation(splitMath(props.text)).map((segment) =>
     segment.math
       ? {
           ...segment,
@@ -28,15 +28,18 @@ const segments = computed(() =>
 // من اليسار (حاوٍ LTR)، ولو ورثت الجملة اتجاهه لانقلب «للدالة $g$» ووقع الرمز في غير آخر الجملة.
 // الرياضي الخالص بلا اتجاه خاص: يبقى على اتجاه حاويه.
 const dir = computed(() =>
-  segments.value.some((segment) => !segment.math && hasArabic(segment.value)) ? "rtl" : undefined,
+  units.value.some((unit) => !unit.math && hasArabic(unit.value)) ? "rtl" : undefined,
 );
 </script>
 
 <template>
   <span class="math-text" :dir="dir">
-    <template v-for="(segment, index) in segments" :key="index">
-      <bdi v-if="segment.math" class="math" :class="{ display: segment.display }" dir="ltr" v-html="segment.value" />
-      <template v-else>{{ segment.value }}</template>
+    <template v-for="(unit, index) in units" :key="index">
+      <bdi v-if="unit.math && unit.display" class="math display" dir="ltr" v-html="unit.value" />
+      <span v-else-if="unit.math" class="math-unit"
+        >{{ unit.lead }}<bdi class="math" dir="ltr" v-html="unit.value" />{{ unit.tail }}</span
+      >
+      <template v-else>{{ unit.value }}</template>
     </template>
   </span>
 </template>
@@ -45,11 +48,16 @@ const dir = computed(() =>
 .math {
   unicode-bidi: isolate;
 }
-/* المعادلة السطرية قطعة واحدة: KaTeX يسمح بالكسر بعد «=» و«+»، فكانت تنقسم بين سطرين في نص السؤال الطويل.
-   الصندوق السطري ينزل كله إلى السطر التالي، وعرضه لا يتجاوز عرض السطر، فالأعرض من السطر وحدها تنكسر داخله
-   ولا تخرج عن الهامش (ولهذا لا white-space: nowrap). */
-.math:not(.display) {
+/* المعادلة السطرية وما يلاصقها (علامة الترقيم والقوس) وحدة واحدة: KaTeX يسمح بالكسر بعد «=» و«+» فكانت المعادلة
+   تنقسم بين سطرين في نص السؤال الطويل، وبين الصندوق والحرف الملاصق له فرصة كسر فكانت «.» تنزل وحدها.
+   الصندوق السطري ينزل كله إلى السطر التالي، وعرضه لا يتجاوز عرض السطر، فالأعرض من السطر وحدها تنكسر داخله ولا
+   تخرج عن الهامش. nowrap على الوحدة يلصق العلامة بالمعادلة، وnormal على المعادلة يُبقي لها كسرها الداخلي. */
+.math-unit {
   display: inline-block;
+  white-space: nowrap;
+}
+.math-unit > .math {
+  white-space: normal;
 }
 .math.display {
   display: block;

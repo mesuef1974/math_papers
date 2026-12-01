@@ -48,7 +48,10 @@ describe("اتجاه نص البديل", () => {
   it("الرمز آخر الجملة في ترتيب المستند: مقطع LTR معزول داخل نص RTL", () => {
     const wrapper = mount(PaperPart, { props: { part: part([SENTENCE, "$1$", "$2$", "$3$"]), number: 1, booklet: false } });
     const text = wrapper.find(".options li .math-text");
-    const last = text.element.lastElementChild;
+    // المعادلة السطرية داخل وحدتها (`.math-unit`)، والوحدة آخر عنصر في الجملة
+    const unit = text.element.lastElementChild;
+    expect(unit?.className).toBe("math-unit");
+    const last = unit?.lastElementChild;
     expect(last?.tagName).toBe("BDI");
     expect(last?.getAttribute("dir")).toBe("ltr");
     expect(text.text().startsWith("يفتح إلى الأعلى")).toBe(true);
