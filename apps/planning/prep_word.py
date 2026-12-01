@@ -102,7 +102,8 @@ def _token_cell(element, token: str):
 
 def _add_graphs(table, tc, graphs: Graphs) -> None:
     """صورة كل رسم فقرة موسَّطة في نهاية خلية سؤاله، تُصغَّر بعرض الخلية وبسقف ارتفاعها. رسوم الخيارات صورتان في
-    الفقرة بحرف كلٍّ منهما، فلا تطول الخلية بأربع صور متتالية."""
+    الفقرة بحرف كلٍّ منهما، فلا تطول الخلية بأربع صور متتالية؛ وفقرتها من اليمين كشبكة الشريحة (`_option_grid`):
+    «أ» يمين «ب» و«ج» يمين «د»، وكل حرف يمين صورته."""
     if not graphs:
         return
     cell = _Cell(tc, table)
@@ -115,7 +116,7 @@ def _add_graphs(table, tc, graphs: Graphs) -> None:
         room = room_cm / 2 - OPTION_LETTER_CM if letter else room_cm
         scale = min(1.0, room / width_cm, MAX_GRAPH_HEIGHT_CM / height_cm)
         if not letter or paired % 2 == 0:
-            paragraph = x.new_paragraph(cell, rtl=False, align="center", before=2, after=2, line=None)
+            paragraph = x.new_paragraph(cell, rtl=bool(letter), align="center", before=2, after=2, line=None)
         paired = paired + 1 if letter else 0
         if letter:
             x.add_text(paragraph, f" {letter}) ", size=9)
