@@ -11,6 +11,7 @@ export interface PackageEntry {
   graph: Graph | null;
   answer_graph: Graph | null;
   options: string[];
+  option_graphs?: Graph[];
   answer: string;
   answer_index: number;
   steps: string[];

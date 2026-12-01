@@ -181,6 +181,10 @@ class SuggestionOut(Schema):
     created_at: datetime
 
 
+class PrepGraphOut(GraphOut):
+    option: str = ""  # حرف الخيار حين يكون الرسم خيارًا في «اختر الرسم الصحيح»
+
+
 class ObjectiveOut(Schema):
     example: int | None
     text: str
@@ -196,8 +200,8 @@ class ObjectiveOut(Schema):
     check_activity: str
     check_assessment: str
     check_minutes: int
-    teach_assessment_graphs: list[GraphOut] = []  # رسوم أسئلة الحقل بترتيبها
-    check_assessment_graphs: list[GraphOut] = []
+    teach_assessment_graphs: list[PrepGraphOut] = []  # رسوم أسئلة الحقل بترتيبها
+    check_assessment_graphs: list[PrepGraphOut] = []
 
 
 class StageOut(Schema):
@@ -274,11 +278,11 @@ class PrepOut(Schema):
     terms: list[tuple[str, str]] = []
     warmup: str
     warmup_minutes: int
-    warmup_graphs: list[GraphOut] = []
+    warmup_graphs: list[PrepGraphOut] = []
     objectives: list[ObjectiveOut]
     closing: str
     closing_minutes: int
-    closing_graphs: list[GraphOut] = []
+    closing_graphs: list[PrepGraphOut] = []
     homework: str
     basic: str
     advanced: str
@@ -532,6 +536,7 @@ class EntryItemOut(Schema):
     stem: str
     options: list[str]
     graph: GraphOut | None = None  # رسم السؤال وحده
+    option_graphs: list[GraphOut] = []  # رسوم الخيارات بترتيبها، بلا دلالة على الصحيح
 
 
 class EntryItemsOut(Schema):

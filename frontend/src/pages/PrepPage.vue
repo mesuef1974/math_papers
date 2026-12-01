@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import AppIcon from "@/components/AppIcon.vue";
 import CourseSelect from "@/components/CourseSelect.vue";
 import EmptyState from "@/components/EmptyState.vue";
-import GraphPlot from "@/components/GraphPlot.vue";
+import LetteredGraph from "@/components/LetteredGraph.vue";
 import ObjectiveEditor from "@/components/ObjectiveEditor.vue";
 import PrepOverridePanel from "@/components/PrepOverridePanel.vue";
 import LessonPackagePanel from "@/components/LessonPackagePanel.vue";
@@ -255,7 +255,7 @@ watch(selected, (value, previous) => {
         <dt>التهيئة ({{ sheet.warmup_minutes }} د)</dt>
         <dd class="activity">{{ sheet.warmup }}</dd>
         <dd v-if="sheet.warmup_graphs?.length">
-          <GraphPlot v-for="(graph, g) in sheet.warmup_graphs" :key="g" :graph="graph" compact />
+          <LetteredGraph v-for="(graph, g) in sheet.warmup_graphs" :key="g" :graph="graph" />
         </dd>
       </div>
     </dl>
@@ -368,12 +368,7 @@ watch(selected, (value, previous) => {
                 {{ objective.teach_assessment }}
                 <!-- كتلة تحت النص: جذر GraphPlot سطري فلا يلتصق بآخر سطر من السؤال -->
                 <div v-if="objective.teach_assessment_graphs?.length" class="question-graphs">
-                  <GraphPlot
-                    v-for="(graph, g) in objective.teach_assessment_graphs"
-                    :key="g"
-                    :graph="graph"
-                    compact
-                  />
+                  <LetteredGraph v-for="(graph, g) in objective.teach_assessment_graphs" :key="g" :graph="graph" />
                 </div>
               </td>
               <td rowspan="2">
@@ -386,12 +381,7 @@ watch(selected, (value, previous) => {
                 {{ objective.check_assessment }}
                 <!-- كتلة تحت النص: جذر GraphPlot سطري فلا يلتصق بآخر سطر من السؤال -->
                 <div v-if="objective.check_assessment_graphs?.length" class="question-graphs">
-                  <GraphPlot
-                    v-for="(graph, g) in objective.check_assessment_graphs"
-                    :key="g"
-                    :graph="graph"
-                    compact
-                  />
+                  <LetteredGraph v-for="(graph, g) in objective.check_assessment_graphs" :key="g" :graph="graph" />
                 </div>
               </td>
             </tr>
@@ -419,7 +409,7 @@ watch(selected, (value, previous) => {
         <dt>الغلق الختامي ({{ sheet.closing_minutes }} د)</dt>
         <dd class="activity">{{ sheet.closing }}</dd>
         <dd v-if="sheet.closing_graphs?.length">
-          <GraphPlot v-for="(graph, g) in sheet.closing_graphs" :key="g" :graph="graph" compact />
+          <LetteredGraph v-for="(graph, g) in sheet.closing_graphs" :key="g" :graph="graph" />
         </dd>
       </div>
       <div v-if="isLesson">

@@ -234,8 +234,15 @@ def entry_graph(entry: Entry) -> dict | None:
     return entry.problem.graph if isinstance(entry, GeneratedEntry) else None
 
 
+def entry_option_graphs(entry: Entry) -> tuple[dict, ...]:
+    """رسوم خيارات البند؛ بند التحضير وحده موضوعي في الباقة."""
+    return entry.item.option_graphs if isinstance(entry, ItemEntry) else ()
+
+
 def cards_per_page(kind: str, entries: Collection[Entry]) -> int:
-    """نسخ الورقة في الصفحة: المصدر الوحيد، ويقل العدد حين تحمل البطاقة رسمًا."""
+    """نسخ الورقة في الصفحة: المصدر الوحيد، ويقل العدد حين تحمل البطاقة رسمًا، وصفّا رسوم الخيارات يملآن صفحة."""
+    if any(entry_option_graphs(entry) for entry in entries):
+        return 1
     drawn = any(entry_graph(entry) is not None for entry in entries)
     return (DRAWN_CARDS_PER_PAGE if drawn else CARDS_PER_PAGE).get(kind, 1)
 
@@ -314,6 +321,9 @@ def package_problems(
                     found["B6"].append(f"{sheet.title}: {entry.variant} بلا رسم الإجابة")
             if (graph := entry_graph(entry)) is not None and entry_snapshot(entry).get("graph") != graph:
                 found["B6"].append(f"{sheet.title}: بند المثال {entry.example} بلا رسم سؤاله")
+            if options := entry_option_graphs(entry):
+                if entry_snapshot(entry).get("option_graphs") != list(options):
+                    found["B6"].append(f"{sheet.title}: بند المثال {entry.example} بلا رسوم خياراته")
             if isinstance(entry, BookEntry) and entry.number in blocked:
                 found["B4"].append(f"{sheet.title}: التمرين {entry.number}")
             if entry.example not in described:

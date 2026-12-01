@@ -35,6 +35,7 @@ class Option:
     text: str
     correct: bool
     kind: str | None  # مفتاح من ERROR_KINDS للمشتتّ، وNone للصحيح
+    graph: dict | None = None  # رسم الخيار («اختر الرسم الصحيح»)، ونصه حينها فارغ
 
     @property
     def misconception(self) -> str | None:
@@ -55,6 +56,11 @@ class Item:
     graph: dict | None = None
 
     @property
+    def option_graphs(self) -> tuple[dict, ...]:
+        """رسوم الخيارات بترتيبها؛ فارغة لبند نصّي الخيارات."""
+        return tuple(option.graph for option in self.options if option.graph is not None)
+
+    @property
     def answer_index(self) -> int:
         return next(i for i, option in enumerate(self.options) if option.correct)
 
@@ -64,13 +70,9 @@ class Item:
 
 
 def usable(fn: Generator) -> bool:
-    """صيغة تعطي بندًا موضوعيًا نصّي الخيارات، ولو برسم معطى (مستوى أو خط أعداد أو شكل هندسي)؛ المستثنى ما لا يحمله
-    مخرج: الرسوم الخيارية."""
+    """صيغة تعطي بندًا موضوعيًا: خياراته نصوص أو رسوم، ولو برسم معطى (مستوى أو خط أعداد أو شكل هندسي)."""
     _, mcq_ok, _, _ = variant_profile(fn)
-    if not mcq_ok:
-        return False
-    sample = fn(random.Random(0))  # noqa: S311 — عينة ثابتة لا أمنية
-    return not sample.option_graphs
+    return mcq_ok
 
 
 def _rng(course: str, lesson: str, name: str, seed: int, index: int) -> random.Random:
@@ -81,14 +83,20 @@ def build_item(
     problem: Problem, *, course: str, example: int | None, position: int, rng: random.Random
 ) -> Item:
     """يحوّل مسألة موسومة إلى بند، والصحيح في الموضع `position` والمشتتات مخلوطة في الباقي."""
-    if problem.option_graphs or not problem.wrong:
-        raise ItemBankError(f"{problem.lesson}/{problem.variant}: لا خيارات نصية")
+    if not problem.wrong:
+        raise ItemBankError(f"{problem.lesson}/{problem.variant}: لا خيارات")
     if len(problem.wrong_kinds) != len(problem.wrong):
         raise ItemBankError(f"{problem.lesson}/{problem.variant}: مشتتات بلا وسم")
-    wrong = [Option(text, False, kind) for text, kind in zip(problem.wrong, problem.wrong_kinds, strict=True)]
+    # «اختر الرسم الصحيح»: أول الرسوم هو الصحيح، والرسم يلازم خياره في الخلط ونصه فارغ
+    graphs = problem.option_graphs or (None,) * (len(problem.wrong) + 1)
+    texts = ("",) * len(graphs) if problem.option_graphs else (problem.answer, *problem.wrong)
+    wrong = [
+        Option(text, False, kind, graph)
+        for text, kind, graph in zip(texts[1:], problem.wrong_kinds, graphs[1:], strict=True)
+    ]
     rng.shuffle(wrong)
     options = [*wrong]
-    options.insert(position, Option(problem.answer, True, None))
+    options.insert(position, Option(texts[0], True, None, graphs[0]))
     return Item(
         course=course,
         lesson=problem.lesson,
@@ -178,7 +186,9 @@ def prerequisite(course: str, index: int, *, seed: int = 0) -> Item:
 
 
 def open_problems(course: str, lesson: str, example: int, *, seed: str, attempts: int = 24):
-    """مسائل مقالية بلا رسم لمهارة المثال بالترتيب: (المسألة، بذرتها النصية). سؤال يُجاب بلا خيارات، حتمي بالبذرة."""
+    """مسائل مقالية لمهارة المثال بالترتيب: (المسألة، بذرتها النصية). سؤال يُجاب بلا خيارات، حتمي بالبذرة.
+
+    بلا رسم معطى؛ و«مثّل بيانيًا» منها (رسمها شبكة فارغة، ورسم إجابتها `answer_graph`)."""
     pool = [
         fn
         for fn in REGISTRY.get((course, lesson), [])
@@ -188,7 +198,7 @@ def open_problems(course: str, lesson: str, example: int, *, seed: str, attempts
         for fn in pool:
             used = f"{seed}|{fn.__name__}|{attempt}"
             problem = replace(fn(random.Random(used)), variant=fn.__name__)  # noqa: S311 — بذرة ثابتة
-            if problem.graph is None and not problem.option_graphs and problem.answer_graph is None:
+            if not problem.option_graphs and (problem.graph is None or problem.answer_graph is not None):
                 yield problem, used
 
 

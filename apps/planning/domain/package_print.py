@@ -44,6 +44,8 @@ def entry_snapshot(entry: Entry) -> dict:
         "example": item.example,
         "variant": item.variant,
         "options": [o.text for o in item.options],
+        # المفتاح يُضاف حين توجد رسوم فقط: لقطات البنود النصّية كما كانت
+        **({"option_graphs": list(item.option_graphs)} if item.option_graphs else {}),
         "answer_index": item.answer_index,
         **_question(item),
     }

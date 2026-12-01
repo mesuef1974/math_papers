@@ -271,11 +271,14 @@ def function_from_derivative_graph(rng: random.Random) -> Problem:
         Graph(WINDOW).add_curve(f.subs(x, x - shift), -5, 5),
         Graph(WINDOW).add_curve(fprime, -5, 5),
     ]
+    wrong, kinds = tagged_wrongs(
+        "graph:0", ("sign", "graph:1"), ("direction", "graph:2"), ("concept", "graph:3")
+    )
     return Problem(
         "3.1",
         "يبيّن الشكل التمثيل البياني للمشتقة $f'$. أي التمثيلات البيانية الآتية يمكن أن يكون للدالة $f$؟",
         "graph:0",
-        ("graph:1", "graph:2", "graph:3"),
+        wrong,
         (
             "$f'>0$ حيث المنحنى فوق المحور x، فتكون $f$ متزايدة هناك، و$f'<0$ حيث تحته فتكون متناقصة.",
             f"إذن لـ $f$ قيمتان قصويان عند $x={p}$ و$x={q}$ بالترتيب الذي تحدده إشارة $f'$.",
@@ -290,7 +293,7 @@ def function_from_derivative_graph(rng: random.Random) -> Problem:
         },
         graph=graph.as_dict(),
         option_graphs=tuple(g.as_dict() for g in options),
-        wrong_kinds=("sign", "direction", "concept"),
+        wrong_kinds=kinds,
         essay_ok=False,
     )
 

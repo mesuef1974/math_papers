@@ -18,6 +18,7 @@ from apps.papers.domain.generators import Problem
 from apps.papers.domain.item_bank import Item
 
 from .check_items import (
+    OPTION_LETTERS,
     OpenQuestion,
     PeriodItems,
     book_exercise,
@@ -189,19 +190,43 @@ def _outcomes(codes: Sequence[str], texts: Mapping[str, str]) -> str:
 
 
 def _graphs(*sources: Item | Problem) -> Graphs:
-    """رسم السؤال وحده، لا رسم إجابته."""
+    """رسم السؤال المعطى."""
     return tuple(s.graph for s in sources if s.graph is not None)
 
 
+def _item_graphs(*items: Item) -> Graphs:
+    """رسم كل سؤال ثم رسوم خياراته، و`option` حرف الخيار على رسمه."""
+    return tuple(
+        graph
+        for item in items
+        for graph in (
+            *_graphs(item),
+            *({**g, "option": OPTION_LETTERS[i]} for i, g in enumerate(item.option_graphs)),
+        )
+    )
+
+
+def _answer_text(item: Item) -> str:
+    """إجابة البند: نص خيارها الصحيح، أو حرفه حين تكون الخيارات رسومًا."""
+    if item.option_graphs:
+        return f"الخيار ({OPTION_LETTERS[item.answer_index]})"
+    return option_text(item.options[item.answer_index].text)
+
+
 def _item_question(item: Item) -> Asked:
-    options = "، ".join(option_label(i, o.text) for i, o in enumerate(item.options))
-    text = f"{item_stem(item)} [{options}] (الإجابة: {option_text(item.options[item.answer_index].text)})"
-    return text, _graphs(item)
+    if item.option_graphs:
+        options = "الخيارات رسوم بحروفها: " + "، ".join(OPTION_LETTERS)
+    else:
+        options = "، ".join(option_label(i, o.text) for i, o in enumerate(item.options))
+    text = f"{item_stem(item)} [{options}] (الإجابة: {_answer_text(item)})"
+    return text, _item_graphs(item)
 
 
 def _open_question(question: OpenQuestion) -> Asked:
     text = f"{item_stem(question.problem)} (الإجابة: {option_text(question.problem.answer)})"
-    return text, _graphs(question.problem)
+    # «مثّل بيانيًا»: ورقة المعلم تحمل رسم الإجابة مع الإجابة لا الشبكة الفارغة
+    drawn = question.problem.answer_graph
+    return text, (drawn,) if drawn else _graphs(question.problem)
 
 
 def _book_question(prep: PeriodPrep, n: int, *, exit: bool = False) -> str:
@@ -307,10 +332,9 @@ def _warmup_questions(prep: PeriodPrep) -> Asked:
     """سؤالا التهيئة بإجابتيهما (بندا شريحتي التذكّر نفسهما)."""
     items = period_items(prep).warmup
     text = "".join(
-        f" — السؤال {i}: {item_stem(item)} (الإجابة: {option_text(item.options[item.answer_index].text)})"
-        for i, item in enumerate(items, 1)
+        f" — السؤال {i}: {item_stem(item)} (الإجابة: {_answer_text(item)})" for i, item in enumerate(items, 1)
     )
-    return text, _graphs(*items)
+    return text, _item_graphs(*items)
 
 
 def _closing(prep: PeriodPrep, strategy: Strategy | None) -> Asked:

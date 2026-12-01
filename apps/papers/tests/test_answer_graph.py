@@ -1,4 +1,4 @@
-"""رسم الإجابة لسؤال «مثّل بيانيًا»: السؤال بشبكة فارغة، ورسم الإجابة يرافق الجزء إلى المفتاح وحده (الشاشة وWord)، ولا يدخل ورقة الطالب ولا الشرائح."""
+"""رسم الإجابة لسؤال «مثّل بيانيًا»: السؤال بشبكة فارغة، ورسم الإجابة يرافق الجزء إلى المفتاح وحده (الشاشة وWord)، ولا يدخل ورقة الطالب ولا الشرائح (التي تعرض السؤال بشبكته)."""
 
 import functools
 import io
@@ -76,18 +76,18 @@ def test_part_schema_keeps_the_answer_graph_for_saving_and_printing(loaded_cours
 
 
 @pytest.mark.parametrize(("lesson", "generator"), DRAWINGS)
-def test_slides_never_ask_an_open_question_that_needs_a_drawn_answer(monkeypatch, lesson, generator):
-    """مثال الصيغة نفسها لا أول مثال؛ ثم السؤال بلا شبكة، فالذي يستبعده رسم الإجابة وحده."""
+def test_open_questions_take_a_drawing_but_not_a_given_graph(monkeypatch, lesson, generator):
+    """«مثّل بيانيًا» سؤال مفتوح بشبكته؛ والسؤال ذو الرسم المعطى (بلا رسم إجابة) يبقى خارج الأسئلة المفتوحة."""
     example = skill_example(GRADE10_SLUG, lesson, generator.__name__)
     asked = [problem for problem, _ in open_problems(GRADE10_SLUG, lesson, example, seed="s")]
-    assert generator.__name__ not in {problem.variant for problem in asked}
-    assert all(problem.answer_graph is None for problem in asked)
+    assert generator.__name__ in {problem.variant for problem in asked}
+    assert all(problem.graph is None or problem.answer_graph for problem in asked)
 
     @functools.wraps(generator)
-    def bare(rng):
-        return replace(generator(rng), graph=None)
+    def given(rng):
+        return replace(generator(rng), answer_graph=None)
 
-    monkeypatch.setitem(REGISTRY, (GRADE10_SLUG, lesson), [bare])
+    monkeypatch.setitem(REGISTRY, (GRADE10_SLUG, lesson), [given])
     assert not list(open_problems(GRADE10_SLUG, lesson, example, seed="s"))
 
 

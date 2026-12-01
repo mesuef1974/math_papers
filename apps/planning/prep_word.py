@@ -39,6 +39,7 @@ DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessin
 
 GAP_TWIPS, TAIL_TWIPS = 120, 20  # الفاصل بين جداول القالب 6pt، والفقرة الختامية 1pt
 CELL_MARGINS_TWIPS = 216  # هامشا خلية Word الافتراضيان (108 لكل جانب)
+OPTION_LETTER_CM = 0.6  # حرف الخيار بجانب رسمه
 MAX_GRAPH_HEIGHT_CM = 4.5  # حتى لا يدفع الرسم صفَّي الهدف إلى ما يزيد على صفحة
 
 
@@ -100,18 +101,27 @@ def _token_cell(element, token: str):
 
 
 def _add_graphs(table, tc, graphs: Graphs) -> None:
-    """صورة كل رسم فقرة موسَّطة في نهاية خلية سؤاله، تُصغَّر بعرض الخلية وبسقف ارتفاعها."""
+    """صورة كل رسم فقرة موسَّطة في نهاية خلية سؤاله، تُصغَّر بعرض الخلية وبسقف ارتفاعها. رسوم الخيارات صورتان في
+    الفقرة بحرف كلٍّ منهما، فلا تطول الخلية بأربع صور متتالية."""
     if not graphs:
         return
     cell = _Cell(tc, table)
     room_cm = (int(tc.tcPr.find(qn("w:tcW")).get(qn("w:w"))) - CELL_MARGINS_TWIPS) / 1440 * 2.54
+    paragraph, paired = None, 0
     for graph in graphs:
         png, width, height = render_graph(graph, compact=True)
         width_cm, height_cm = width / 96 * 2.54, height / 96 * 2.54
-        scale = min(1.0, room_cm / width_cm, MAX_GRAPH_HEIGHT_CM / height_cm)
-        paragraph = x.new_paragraph(cell, rtl=False, align="center", before=2, after=2, line=None)
+        letter = graph.get("option")
+        room = room_cm / 2 - OPTION_LETTER_CM if letter else room_cm
+        scale = min(1.0, room / width_cm, MAX_GRAPH_HEIGHT_CM / height_cm)
+        if not letter or paired % 2 == 0:
+            paragraph = x.new_paragraph(cell, rtl=False, align="center", before=2, after=2, line=None)
+        paired = paired + 1 if letter else 0
+        if letter:
+            x.add_text(paragraph, f" {letter}) ", size=9)
         x.add_picture(paragraph, png, width_cm * scale)
-        paragraph._p.find(".//" + qn("wp:docPr")).set("descr", graph_alt(graph))
+        alt = f"{letter}) {graph_alt(graph)}" if letter else graph_alt(graph)
+        paragraph._p.findall(".//" + qn("wp:docPr"))[-1].set("descr", alt)
 
 
 def _keep_objective_rows_together(rows) -> None:

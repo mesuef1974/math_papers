@@ -3,6 +3,7 @@ import { bookRef } from "@/utils/bookRef";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import EmptyState from "@/components/EmptyState.vue";
 import GraphPlot from "@/components/GraphPlot.vue";
+import OptionValue from "@/components/OptionValue.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useCoursesStore } from "@/stores/courses";
 import { useMisconceptionsStore } from "@/stores/misconceptions";
@@ -277,7 +278,7 @@ async function save() {
             <ol class="options">
               <li v-for="(option, i) in item.options" :key="i">
                 <span class="option-key">{{ i + 1 }} ({{ LETTERS[i] }})</span>
-                <span>{{ option }}</span>
+                <OptionValue plain :text="option" :graph="item.option_graphs?.[i]" />
               </li>
             </ol>
           </li>

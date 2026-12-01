@@ -204,16 +204,17 @@ def graph_choice(
     level: str,
 ) -> Problem:
     """«اختر الرسم الصحيح»: أربعة رسوم أولها الصحيح، وkinds أنواع أخطاء الثلاثة الأخرى."""
+    wrong, tagged = tagged_wrongs("graph:0", *zip(kinds, OPTIONS, strict=True))
     return Problem(
         lesson,
         stem,
         "graph:0",
-        OPTIONS,
+        wrong,
         steps,
         level,
         check | {"options": graphs},
         option_graphs=graphs,
-        wrong_kinds=kinds,
+        wrong_kinds=tagged,
         essay_ok=False,
     )
 

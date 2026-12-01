@@ -24,8 +24,8 @@ from .check_items import (
     book_exercise,
     lettered_options,
     period_items,
+    question_parts,
     split_check_questions,
-    split_stem,
 )
 from .graph_alt import GRAPH_ALT_TEXT, graph_alt
 from .plain_math import plain_math
@@ -72,7 +72,7 @@ class ExampleClip:
 # ---- عرض الحصة من تحضيرها ----
 
 # الإعداد: أرقام التصميم في مكان واحد (افتراضات تُراجع بعد أول تجربة في الصف)
-PERIOD_DECK_FORMAT = 20  # 20: بنود الرسم المعطى تدخل شرائح البنود (فُتحت البوابة)؛ 19:نص البند ببدائل «أيّ مما يأتي …؟» (الصياغة من المولّد لا من التحضير، فلا يتغير المفتاح بتغيرها وحدها)؛ 18: صيغ الرسم في بنك العاشر؛ 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
+PERIOD_DECK_FORMAT = 21  # 21: «اختر الرسم الصحيح» بشبكة خيارات 2×2، و«مثّل بيانيًا» سؤالًا مفتوحًا بشبكته؛ 20: بنود الرسم المعطى تدخل شرائح البنود (فُتحت البوابة)؛ 19:نص البند ببدائل «أيّ مما يأتي …؟» (الصياغة من المولّد لا من التحضير، فلا يتغير المفتاح بتغيرها وحدها)؛ 18: صيغ الرسم في بنك العاشر؛ 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
 MINUTES_PER_SLIDE = 2
 TITLE_PT, BODY_PT = 36, 28
 MIN_TITLE_PT, MIN_BODY_PT = 32, 24
@@ -174,6 +174,7 @@ class PeriodSlide:
     body_pt: int = BODY_PT
     rtl: bool = True
     graph: dict | None = field(default=None, hash=False)  # رسم البند (`Item.graph`)؛ غير المقطع
+    option_graphs: tuple[dict, ...] = field(default=(), hash=False)  # رسوم الخيارات بترتيب حروفها
 
     @property
     def texts(self) -> tuple[str, ...]:
@@ -321,7 +322,10 @@ def _exercise_notes(prep: PeriodPrep, exercises: Sequence[int]) -> tuple[str, ..
 
 
 def item_bullets(item) -> tuple[str, ...]:
-    """السؤال وخياراته الأربعة (أ-د) على الشريحة؛ المفتاح ونوع الخطأ في الملاحظات وحدها."""
+    """السؤال وخياراته الأربعة (أ-د) على الشريحة؛ المفتاح ونوع الخطأ في الملاحظات وحدها. الخيارات الرسومية صور بحروفها
+    (`option_graphs`) لا نقاط."""
+    if item.option_graphs:
+        return (isolate_outside_math(item.stem),)
     return (
         isolate_outside_math(item.stem),
         *(isolate_outside_math(option) for option in lettered_options(item)),
@@ -344,7 +348,7 @@ def _open_texts(
     """(بنود السؤال على الشريحة، ملاحظاته): سؤال مقالي بإجابته، وإلا تمرين الكتاب برقمه وصفحته، وإلا مرجع المثال."""
     ref = book_ref("المثال", n, prep.pages.get(n))
     if question is not None:
-        parts = tuple(isolate_outside_math(part) for part in split_stem(question.problem.stem))
+        parts = tuple(isolate_outside_math(part) for part in question_parts(question.problem))
         answer = isolate_number_ranges(plain_math(question.problem.answer))
         return parts, (_t("open_note", ref=ref, answer=answer),)
     number = book_exercise(prep, n, exit=exit)
@@ -358,6 +362,12 @@ def _slide(kind: str, title: str, **fields) -> PeriodSlide:
     return PeriodSlide(kind=kind, phase=SLIDE_PHASE[kind], title=title, **fields)
 
 
+def _drawn_open(*questions: OpenQuestion | None) -> dict:
+    """حقلا الشبكة الفارغة ونصها البديل لشريحة سؤال «مثّل بيانيًا»؛ رسم الإجابة لا يدخل العرض."""
+    graph = next((q.problem.graph for q in questions if q and q.problem.answer_graph), None)
+    return {} if graph is None else {"graph": graph, "alt": graph_alt(graph)}
+
+
 def item_slide(kind: str, item, *, head: tuple[str, ...] = (), refs: tuple[int, ...] = ()) -> PeriodSlide:
     """شريحة بند (تذكّر أو تحقّق أو خروج): سؤاله وخياراته ورسمه إن كان له رسم بنصه البديل، و`head` ملاحظات تسبق
     ملاحظات البند."""
@@ -369,6 +379,7 @@ def item_slide(kind: str, item, *, head: tuple[str, ...] = (), refs: tuple[int, 
         refs=refs,
         graph=item.graph,
         alt="" if item.graph is None else graph_alt(item.graph),
+        option_graphs=item.option_graphs,
     )
 
 
@@ -459,15 +470,25 @@ def _draft_slides(
             parts, note = _open_texts(prep, n, items.open.get(n))
             questions.extend(parts)
             notes.extend(note)
+        drawn = _drawn_open(*(items.open.get(n) for n in as_open))
         slides.append(
-            _slide("check", _t("check_title"), bullets=tuple(questions), refs=as_open, notes=tuple(notes))
+            _slide(
+                "check",
+                _t("check_title"),
+                bullets=tuple(questions),
+                refs=as_open,
+                notes=tuple(notes),
+                **drawn,
+            )
         )
     if prep.exit_ticket:
         n, dok = prep.exit_ticket.example, prep.exit_ticket.dok
         depth = _t("depth_note", depths=f"DOK {dok}")
         if items.exit is None:
             parts, note = _open_texts(prep, n, items.exit_open, exit=True)
-            slides.append(_slide("exit", _t("exit_title"), bullets=parts, refs=(n,), notes=(depth, *note)))
+            drawn = _drawn_open(items.exit_open)
+            notes = (depth, *note)
+            slides.append(_slide("exit", _t("exit_title"), bullets=parts, refs=(n,), notes=notes, **drawn))
         else:
             slides.append(item_slide("exit", items.exit, head=(depth,), refs=(n,)))
     if prep.quiz:

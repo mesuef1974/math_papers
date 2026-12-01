@@ -731,6 +731,7 @@ class PackageEntryOut(Schema):
     graph: GraphOut | None = None
     answer_graph: GraphOut | None = None  # للمفتاح وحده؛ اللقطات المحفوظة قبله بلا رسم
     options: list[str] = []
+    option_graphs: list[GraphOut] = []  # «اختر الرسم الصحيح»؛ اللقطات المحفوظة قبله بلا رسوم
     answer: str = ""
     answer_index: int = -1
     steps: list[str] = []

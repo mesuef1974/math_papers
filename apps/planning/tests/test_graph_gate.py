@@ -1,7 +1,7 @@
-"""فتح البوابة لبنود الرسم المعطى (المرحلة 5، 4 من 5) وحارسها.
+"""فتح البوابة لبنود الرسم (المرحلة 5، 4 و5 من 5) وحارسها.
 
-الحارس مصدر القاعدة الواحد: `GATE` أين يُسمح بكل صيغة برسم، و`lost_graphs` يفشل إن دخل بند برسم مسارًا لا يحمل
-مخرجه الرسم. القيم المثبتة في `gate_pins.py` قيست قبل فتح البوابة.
+الحارس مصدر القاعدة الواحد: `GATE` أين يُسمح بكل صيغة موضوعية برسم (معطى أو خياري)، و`lost_graphs` يفشل إن دخل رسم
+بند أو خيار أو سؤال «مثّل بيانيًا» مسارًا لا يحمله مخرجه. القيم المثبتة في `gate_pins.py` قيست قبل فتح البوابة.
 """
 
 import random
@@ -12,18 +12,25 @@ import pytest
 
 from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import REGISTRY, skill_example, variant_profile
-from apps.papers.domain.item_bank import exit_ticket, usable
+from apps.papers.domain.item_bank import exit_ticket, open_problems, usable
 from apps.planning import selectors
 from apps.planning.domain import check_items, package_print
 from apps.planning.domain import deck as deck_module
 from apps.planning.domain import prep_sheet as sheet_domain
-from apps.planning.domain.check_items import fits_slide, item_stem, split_check_questions
+from apps.planning.domain.check_items import (
+    OPTION_LETTERS,
+    OpenQuestion,
+    fits_slide,
+    item_stem,
+    split_check_questions,
+)
 from apps.planning.domain.deck import build_period_deck
 from apps.planning.domain.deck_checks import check_deck
 from apps.planning.domain.item_results import Entry, mark
 from apps.planning.domain.lesson_package import (
     EXIT,
     FORMATIVE,
+    GeneratedEntry,
     ItemEntry,
     cards_per_page,
     entry_graph,
@@ -42,34 +49,33 @@ pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses")]
 G10, G12 = "g10-s1", "g12-sci-s1"
 COURSES = (G10, G12)
 
-OPTIONS_ONLY = "options"  # رسوم خيارية: لا يحملها مخرج، فخارج البنك
 SLIDE = "slide"  # في البنك ويتسع للشريحة، فيدخل الحصة والباقة
-TOO_LONG = "dense"  # في البنك، ونصه أكثر من سطرين بجانب الرسم: لا يدخل الحصة
+TOO_LONG = "dense"  # في البنك، ونصه أكثر من سطرين في موضعه: لا يدخل الحصة
 # كل صيغة موضوعية برسم في المقررين: (المقرر، الصيغة) -> أين تصل
 GATE = {
     (G10, "coefficient_from_graph"): SLIDE,
     (G10, "vertex_form_rule_from_graph"): TOO_LONG,
-    (G10, "graph_of_vertex_form"): OPTIONS_ONLY,
-    (G10, "graph_of_standard_form"): OPTIONS_ONLY,
+    (G10, "graph_of_vertex_form"): SLIDE,
+    (G10, "graph_of_standard_form"): SLIDE,
     (G10, "vertex_and_axis_from_graph"): TOO_LONG,
     (G10, "solutions_read_from_graph"): SLIDE,
     (G10, "center_and_radius_from_graph"): TOO_LONG,
     (G10, "circle_equation_from_graph"): TOO_LONG,
-    (G10, "graph_of_circle_equation"): OPTIONS_ONLY,
+    (G10, "graph_of_circle_equation"): SLIDE,
     (G10, "factored_form_from_graph"): TOO_LONG,
-    (G10, "graph_after_completing_square"): OPTIONS_ONLY,
+    (G10, "graph_after_completing_square"): SLIDE,
     (G10, "discriminant_sign_from_graph"): TOO_LONG,
     (G10, "system_solutions_from_graph"): TOO_LONG,
     (G10, "inequality_read_from_graph"): SLIDE,
     (G10, "inequality_interval_from_number_line"): TOO_LONG,
-    (G10, "number_line_of_quadratic_inequality"): OPTIONS_ONLY,
+    (G10, "number_line_of_quadratic_inequality"): SLIDE,
     (G10, "similarity_criterion_from_figure"): TOO_LONG,
     (G10, "similarity_statement_from_figure"): TOO_LONG,
     (G12, "limit_from_graph"): SLIDE,
     (G12, "discontinuity_type_from_graph"): SLIDE,
     (G12, "tangent_slope_from_graph"): TOO_LONG,
     (G12, "monotonic_from_derivative_graph"): SLIDE,
-    (G12, "function_from_derivative_graph"): OPTIONS_ONLY,
+    (G12, "function_from_derivative_graph"): SLIDE,
     (G12, "monotonic_from_piecewise_graph"): TOO_LONG,
     (G12, "extremum_from_derivative_graph"): TOO_LONG,
     (G12, "extrema_from_corner_graph"): TOO_LONG,
@@ -79,6 +85,12 @@ GATE = {
 
 # الحصص التي تغيّرت بنودها بفتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة
 CHANGED = {
+    (G10, "1.3", 1): ("formative",),
+    (G10, "1.3", 3): ("formative",),
+    (G10, "2.2", 3): ("open",),
+    (G10, "2.5", 3): ("formative",),
+    (G10, "2.5", 4): ("formative",),
+    (G10, "2.8", 1): ("open",),
     (G10, "2.9", 1): ("formative",),
     (G10, "2.9", 3): ("formative",),
     (G12, "1.1", 2): ("formative",),
@@ -105,58 +117,98 @@ def drawn_forms() -> Iterator[tuple[str, str, int, object]]:
 def test_every_drawn_form_is_allowed_where_the_gate_says():
     found = {}
     for course, lesson, example, fn in drawn_forms():
-        if not usable(fn):
-            assert fn(random.Random(0)).option_graphs, fn.__name__  # noqa: S311 — لا مستثنى غيرها
-            found[course, fn.__name__] = OPTIONS_ONLY
-            continue
+        assert usable(fn), fn.__name__
         pool = [
             f
             for f in REGISTRY[course, lesson]
             if usable(f) and skill_example(course, lesson, f.__name__) == example
         ]
         items = [exit_ticket(course, lesson, example, seed=s, variant=pool.index(fn)) for s in range(8)]
-        assert all(item.graph is not None for item in items)
+        assert all(item.graph is not None or len(item.option_graphs) == 4 for item in items)
         fits = {fits_slide(item) for item in items}
         assert len(fits) == 1, fn.__name__
         found[course, fn.__name__] = SLIDE if fits.pop() else TOO_LONG
     assert found == GATE
 
 
-def shown_items(prep):
-    """(المسار، بنوده) كما يختارها كل مخرج من `period_items`."""
+def figures(graph, options) -> tuple | None:
+    """رسوم سؤال في مخرج: (رسمه، رسوم خياراته)، وNone لسؤال بلا رسم."""
+    return None if graph is None and not options else (graph, tuple(options))
+
+
+def item_figures(items) -> list[tuple]:
+    return [f for i in items if (f := figures(i.graph, i.option_graphs))]
+
+
+def shown(prep) -> dict[str, list]:
+    """(المسار، رسوم أسئلته) كما يختارها كل مخرج من `period_items`."""
     items = check_items.period_items(prep)
-    asked, _ = split_check_questions(prep, items)
-    exits = [items.exit] if items.exit else []
+    asked, as_open = split_check_questions(prep, items)
     checks = [items.formative[n] for n in asked]
+    exits = [items.exit] if items.exit else []
+    open_checks = [q for n in as_open if (q := items.open.get(n)) and q.problem.answer_graph]
+    exit_open = items.exit_open if prep.exit_ticket and items.exit is None else None
+    open_exit = [exit_open] if exit_open and exit_open.problem.answer_graph else []
+
+    def blank(questions):
+        return [(q.problem.graph, ()) for q in questions]
+
+    # الباقة: بند المثال إن وُجد، وإلا سؤاله المفتوح نفسه
+    cards = [items.formative.get(n) or items.open.get(n) for n in sorted(prep.formative)]
+    cards.append(items.exit or exit_open)
     return {
-        "slide": [*items.warmup, *checks, *exits],
-        "entry": exits,
-        "package": [*items.formative.values(), *exits],
+        "slide": [
+            *item_figures(items.warmup),
+            *item_figures(checks),
+            *blank(open_checks),
+            *item_figures(exits),
+            *blank(open_exit),
+        ],
+        "entry": item_figures(exits),
+        "package": [
+            f
+            for card in cards
+            if card is not None
+            and (
+                f := (card.problem.graph, card.problem.answer_graph)
+                if isinstance(card, OpenQuestion) and card.problem.answer_graph
+                else None
+                if isinstance(card, OpenQuestion)
+                else figures(card.graph, card.option_graphs)
+            )
+        ],
     }
 
 
-def graphs_of(items) -> list[dict]:
-    return [item.graph for item in items if item.graph is not None]
-
-
 def sheet_graphs_by_text(prep, sheet) -> list[dict]:
-    """رسوم ورقة التحضير المتوقعة من نصها: كل بند يظهر سؤاله (`item_stem`) في خانة منها يحمل رسمه فيها، بترتيب
-    الخانات. لا يعيد منطق اختيار الورقة لبنودها، فيبقى صحيحًا إن تغيّر."""
+    """رسوم ورقة التحضير المتوقعة من نصها: كل سؤال يظهر في خانة منها يحمل رسمه فيها (ورسوم خياراته بحروفها، ورسم
+    إجابة «مثّل بيانيًا»). لا يعيد منطق اختيار الورقة لأسئلتها، فيبقى صحيحًا إن تغيّر."""
     items = check_items.period_items(prep)
     pool = [*items.warmup, *items.formative.values(), *([items.exit] if items.exit else [])]
+    opened = [*items.open.values(), *([items.exit_open] if items.exit_open else [])]
     fields = [sheet.warmup, *(r.check_assessment for r in sheet.objectives), sheet.closing]
-    return [i.graph for text in fields for i in pool if i.graph is not None and item_stem(i) in text]
+    found = []
+    for text in fields:
+        for item in pool:
+            if item_stem(item) not in text:
+                continue
+            found.extend([item.graph] if item.graph is not None else [])
+            found.extend({**g, "option": OPTION_LETTERS[i]} for i, g in enumerate(item.option_graphs))
+        found.extend(
+            q.problem.answer_graph for q in opened if q.problem.answer_graph and item_stem(q.problem) in text
+        )
+    return found
 
 
 def lost_graphs(row, teacher) -> list[str]:
-    """المسارات التي دخلها بند برسم ولا يحمل مخرجها رسمه."""
+    """المسارات التي دخلها سؤال برسم ولا يحمل مخرجها رسمه."""
     prep = row.prep
     course, lesson, k = prep.course, prep.lesson, prep.k
-    shown = {path: graphs_of(items) for path, items in shown_items(prep).items()}
+    expected = shown(prep)
     lost = []
 
     deck = build_period_deck(prep, fake_clips(prep))
-    if [s.graph for s in deck.slides if s.graph is not None] != shown["slide"] or any(
+    if [f for s in deck.slides if (f := figures(s.graph, s.option_graphs))] != expected["slide"] or any(
         s.graph is not None and not s.alt for s in deck.slides
     ):
         lost.append("slide")
@@ -171,21 +223,31 @@ def lost_graphs(row, teacher) -> list[str]:
         lost.append("sheet")
 
     entries = selectors.entry_items(teacher, course, lesson)["items"]
-    if [e["graph"] for e in entries if e["k"] == k and e["graph"] is not None] != shown["entry"]:
+    if [f for e in entries if e["k"] == k and (f := figures(e["graph"], e["option_graphs"]))] != expected[
+        "entry"
+    ]:
         lost.append("entry")
 
     siblings = [p for p in selectors.lesson_preps(course) if p.prep.lesson == lesson]
     package = selectors.period_package(row, siblings)
-    cards = [
-        package_print.entry_snapshot(e)["graph"]
-        for kind in (FORMATIVE, EXIT)
-        if (found := package.sheet(kind))
-        for e in found.entries
-        if isinstance(e, ItemEntry)
-    ]
-    if [g for g in cards if g is not None] != shown["package"]:
+    cards = []
+    for kind in (FORMATIVE, EXIT):
+        for entry in sheet_entries(package, kind):
+            if not isinstance(entry, ItemEntry | GeneratedEntry):
+                continue
+            snapshot = package_print.entry_snapshot(entry)
+            if snapshot.get("answer_graph"):
+                cards.append((snapshot["graph"], snapshot["answer_graph"]))
+            elif found := figures(snapshot["graph"], snapshot.get("option_graphs", ())):
+                cards.append(found)
+    if cards != expected["package"]:
         lost.append("package")
     return lost
+
+
+def sheet_entries(package, kind):
+    found = package.sheet(kind)
+    return found.entries if found else ()
 
 
 @pytest.fixture
@@ -198,7 +260,7 @@ def rows():
 
 
 def has_graph(row) -> bool:
-    return any(graphs_of(items) for items in shown_items(row.prep).values())
+    return any(shown(row.prep).values())
 
 
 def test_every_graph_item_keeps_its_graph_in_every_output(teacher):
@@ -266,29 +328,62 @@ def test_saved_result_is_marked_as_before_the_gate(course, lesson, example, seed
 # ---- الحارس يفشل حين يسقط الرسم من مسار ----
 
 
-def _drawn_exit(monkeypatch):
-    """لا بطاقة خروج برسم تتسع لشريحتها اليوم، فيُحقن رسم في خروج حصة لتُختبر مساراته كلها."""
+def _inject(monkeypatch, change):
+    """لا بطاقة خروج برسم في الخطة اليوم، فتُغيَّر خروج حصة لتُختبر مساراتها كلها."""
     build = check_items.period_items
     row = next(r for r in selectors.lesson_preps(G10) if build(r.prep).exit and not r.prep.is_last)
 
     def injected(prep):
         items = build(prep)
-        return replace(items, exit=items.exit and replace(items.exit, graph=GRAPHS["plane"]))
+        return change(prep, items) if items.exit else items
 
     for module in (check_items, deck_module, sheet_domain, selectors):
         monkeypatch.setattr(module, "period_items", injected)
     return row
 
 
+def given_graph(prep, items):
+    return replace(items, exit=replace(items.exit, graph=GRAPHS["plane"]))
+
+
+def option_graphs(prep, items):
+    """خيارات الخروج رسومًا."""
+    graphs = (GRAPHS["plane"], GRAPHS["number_line"], GRAPHS["triangle"], GRAPHS["rectangle"])
+    options = tuple(replace(o, text="", graph=g) for o, g in zip(items.exit.options, graphs, strict=True))
+    return replace(items, exit=replace(items.exit, options=options))
+
+
+def drawn_exit_open(prep, items):
+    """خروج الحصة سؤال «مثّل بيانيًا» مفتوح."""
+    problem, seed = next(
+        found for found in open_problems(G10, "1.2", 3, seed="gate") if found[0].answer_graph
+    )
+    question = OpenQuestion(prep.exit_ticket.example, seed, problem)
+    return replace(items, exit=None, exit_seed=None, exit_open=question)
+
+
+# (التغيير، المسارات التي يدخلها رسمه)
+INJECTED = {
+    "given": (given_graph, ("slide", "sheet", "entry", "package")),
+    "options": (option_graphs, ("slide", "sheet", "entry", "package")),
+    "drawn": (drawn_exit_open, ("slide", "sheet", "package")),
+}
+
+
 def _drop_slide(monkeypatch):
-    build = deck_module.item_slide
+    build = deck_module._slide
     monkeypatch.setattr(
-        deck_module, "item_slide", lambda *a, **kw: replace(build(*a, **kw), graph=None, alt="")
+        deck_module,
+        "_slide",
+        lambda *a, **kw: replace(build(*a, **kw), graph=None, option_graphs=(), alt=""),
     )
 
 
 def _drop_sheet(monkeypatch):
     monkeypatch.setattr(sheet_domain, "_graphs", lambda *sources: ())
+    monkeypatch.setattr(sheet_domain, "_item_graphs", lambda *items: ())
+    question = sheet_domain._open_question
+    monkeypatch.setattr(sheet_domain, "_open_question", lambda q: (question(q)[0], ()))
 
 
 def _drop_entry(monkeypatch):
@@ -296,38 +391,51 @@ def _drop_entry(monkeypatch):
 
     def bare(*args):
         found = build(*args)
-        return {**found, "items": [{**item, "graph": None} for item in found["items"]]}
+        return {**found, "items": [{**item, "graph": None, "option_graphs": []} for item in found["items"]]}
 
     monkeypatch.setattr(selectors, "entry_items", bare)
 
 
 def _drop_package(monkeypatch):
     build = package_print.entry_snapshot
-    monkeypatch.setattr(package_print, "entry_snapshot", lambda entry: {**build(entry), "graph": None})
+    monkeypatch.setattr(
+        package_print,
+        "entry_snapshot",
+        lambda entry: {**build(entry), "graph": None, "option_graphs": [], "answer_graph": None},
+    )
 
 
-def test_exit_with_a_graph_passes_every_path_and_halves_the_cards(monkeypatch, teacher):
-    row = _drawn_exit(monkeypatch)
+DROPS = {"slide": _drop_slide, "sheet": _drop_sheet, "entry": _drop_entry, "package": _drop_package}
+
+
+@pytest.mark.parametrize("name", INJECTED)
+def test_injected_graph_passes_every_path(monkeypatch, teacher, name):
+    row = _inject(monkeypatch, INJECTED[name][0])
     assert lost_graphs(row, teacher) == []
-    siblings = [p for p in selectors.lesson_preps(G10) if p.prep.lesson == row.prep.lesson]
-    package = selectors.period_package(row, siblings)
-    sheet = package.sheet(EXIT)
-    assert entry_graph(sheet.entries[0]) == GRAPHS["plane"]
-    assert sheet.per_page == 2 == cards_per_page(EXIT, sheet.entries)
 
 
 @pytest.mark.parametrize(
-    ("path", "drop"),
-    [("slide", _drop_slide), ("sheet", _drop_sheet), ("entry", _drop_entry), ("package", _drop_package)],
+    ("name", "path"), [(name, path) for name, (_, paths) in INJECTED.items() for path in paths]
 )
-def test_guard_fails_when_a_path_drops_the_graph(monkeypatch, teacher, path, drop):
-    row = _drawn_exit(monkeypatch)
-    drop(monkeypatch)
+def test_guard_fails_when_a_path_drops_the_graph(monkeypatch, teacher, name, path):
+    row = _inject(monkeypatch, INJECTED[name][0])
+    DROPS[path](monkeypatch)
     assert lost_graphs(row, teacher) == [path]
 
 
-def test_package_criteria_fail_when_the_snapshot_drops_the_question_graph(monkeypatch):
-    row = _drawn_exit(monkeypatch)
+@pytest.mark.parametrize(("name", "per_page"), [("given", 2), ("options", 1), ("drawn", 2)])
+def test_exit_cards_with_a_graph_take_fewer_copies(monkeypatch, name, per_page):
+    row = _inject(monkeypatch, INJECTED[name][0])
+    siblings = [p for p in selectors.lesson_preps(G10) if p.prep.lesson == row.prep.lesson]
+    sheet = selectors.period_package(row, siblings).sheet(EXIT)
+    if name == "given":
+        assert entry_graph(sheet.entries[0]) == GRAPHS["plane"]
+    assert sheet.per_page == per_page == cards_per_page(EXIT, sheet.entries)
+
+
+@pytest.mark.parametrize("name", INJECTED)
+def test_package_criteria_fail_when_the_snapshot_drops_the_graph(monkeypatch, name):
+    row = _inject(monkeypatch, INJECTED[name][0])
     siblings = [p for p in selectors.lesson_preps(G10) if p.prep.lesson == row.prep.lesson]
     package = selectors.period_package(row, siblings)
     items = selectors.period_items(row.prep)
