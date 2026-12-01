@@ -1,6 +1,6 @@
-"""معايير عرض الحصة على ملف PPTX الناتج (`docs/lesson_prep_plan.md`، «معايير العرض»): S7 وS8 وS12، وكلها حاجبة.
+"""معايير عرض الحصة على ملف PPTX الناتج (`docs/lesson_prep_plan.md`، «معايير العرض»): S7 وS8 وS12 وS15 وS16، وكلها حاجبة.
 
-تقرأ الملف نفسه لا النموذج، فتشهد على ما سيراه المعلم: هندسة مقطع المثال ودقته، وألوان الأشكال والنص وخط العناوين وتباينها،
+تقرأ الملف نفسه لا النموذج، فتشهد على ما سيراه المعلم: هندسة مقطع المثال ورسم البند ودقتهما، وألوان الأشكال والنص وخط العناوين وتباينها،
 وسلامة الحزمة (كل جزء يُقرأ وكل علاقة تصل ولكل جزء نوع ولا عنصر نائب فارغ) وحتميتها. python-pptx خارج lockfile، فالفتح
 هنا قراءة OPC بـzipfile وElementTree كما يفعل أي قارئ.
 """
@@ -21,6 +21,7 @@ from .pptx_export import (
     CONTENT_BOX,
     EMU_PER_INCH,
     GOLD,
+    GRAPH_PREFIX,
     PALETTE,
     TITLE_FONT,
     WHITE,
@@ -28,6 +29,9 @@ from .pptx_export import (
 
 MIN_CLIP_SHARE = 0.6  # ارتفاع المقطع من ارتفاع منطقة المحتوى
 MIN_CLIP_DPI = 150  # بكسل لكل بوصة عند العرض بملء الشاشة
+# رسم البند في نصف الشريحة: خط الأعداد عريض قصير (نحو 10% من الارتفاع)، والرسم خطوط حادة تكفيها دقة الشاشة القياسية
+MIN_GRAPH_SHARE = 0.08
+MIN_GRAPH_DPI = 96
 MIN_CONTRAST = 4.5
 
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -78,8 +82,8 @@ def _box(element: ET.Element) -> tuple[int, int, int, int] | None:
     return int(off.get("x")), int(off.get("y")), int(ext.get("cx")), int(ext.get("cy"))
 
 
-def s7_clip_clarity(data: bytes) -> CheckResult:
-    """وضوح المقطع: ارتفاعه المعروض 60% من منطقة المحتوى فأكثر، ودقته 150 بكسل لكل بوصة فأكثر بملء الشاشة."""
+def _clarity(data: bytes, prefix: str, label: str, min_share: float, min_dpi: int) -> list[str]:
+    """مشكلات صور الأشكال ذات البادئة: ارتفاعها المعروض من منطقة المحتوى ودقتها بملء الشاشة."""
     problems = []
     content_cy = CONTENT_BOX[3]
     with zipfile.ZipFile(BytesIO(data)) as z:
@@ -87,17 +91,27 @@ def s7_clip_clarity(data: bytes) -> CheckResult:
             rels = _rels(z, name)
             root = _xml(z.read(name))
             for pic in root.iter(f"{{{P}}}pic"):
-                if not pic.find(".//p:cNvPr", NS).get("name", "").startswith(CLIP_PREFIX):
+                if not pic.find(".//p:cNvPr", NS).get("name", "").startswith(prefix):
                     continue
                 _, _, cx, cy = _box(pic.find("p:spPr", NS))
-                if cy < MIN_CLIP_SHARE * content_cy:
-                    problems.append(f"الشريحة {k}: المقطع {cy / content_cy:.0%} من ارتفاع منطقة المحتوى")
+                if cy < min_share * content_cy:
+                    problems.append(f"الشريحة {k}: {label} {cy / content_cy:.0%} من ارتفاع منطقة المحتوى")
                 blip = pic.find(".//a:blip", NS).get(f"{{{R}}}embed")
                 width_px, height_px = png_size(z.read(rels[blip]))
                 dpi = min(width_px / (cx / EMU_PER_INCH), height_px / (cy / EMU_PER_INCH))
-                if dpi < MIN_CLIP_DPI:
-                    problems.append(f"الشريحة {k}: دقة المقطع {dpi:.0f} بكسل لكل بوصة")
-    return _result("S7", problems)
+                if dpi < min_dpi:
+                    problems.append(f"الشريحة {k}: دقة {label} {dpi:.0f} بكسل لكل بوصة")
+    return problems
+
+
+def s7_clip_clarity(data: bytes) -> CheckResult:
+    """وضوح المقطع: ارتفاعه المعروض 60% من منطقة المحتوى فأكثر، ودقته 150 بكسل لكل بوصة فأكثر بملء الشاشة."""
+    return _result("S7", _clarity(data, CLIP_PREFIX, "المقطع", MIN_CLIP_SHARE, MIN_CLIP_DPI))
+
+
+def s16_graph_clarity(data: bytes) -> CheckResult:
+    """وضوح رسم البند في الملف: لا يقل عن `MIN_GRAPH_SHARE` من ارتفاع منطقة المحتوى ولا عن `MIN_GRAPH_DPI`."""
+    return _result("S16", _clarity(data, GRAPH_PREFIX, "الرسم", MIN_GRAPH_SHARE, MIN_GRAPH_DPI))
 
 
 def _luminance(hex_color: str) -> float:
@@ -246,4 +260,10 @@ def s15_native_math(data: bytes) -> CheckResult:
 
 def check_pptx(data: bytes, rebuilt: bytes) -> tuple[CheckResult, ...]:
     """معايير الملف بترتيب رموزها."""
-    return (s7_clip_clarity(data), s8_identity(data), s12_package(data, rebuilt), s15_native_math(data))
+    return (
+        s7_clip_clarity(data),
+        s8_identity(data),
+        s12_package(data, rebuilt),
+        s15_native_math(data),
+        s16_graph_clarity(data),
+    )

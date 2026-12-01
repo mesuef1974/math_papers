@@ -1,7 +1,7 @@
 """معايير عرض الحصة على نموذج الشرائح قبل التصدير (`docs/lesson_prep_plan.md`، «معايير العرض»): حتمية، بلا Django.
 
-هنا S1 إلى S6 وS9 إلى S11 وS13. S7 (وضوح المقطع) وS8 (الهوية) وS12 (فتح الملف وحتميته) على ملف PPTX الناتج في
-`apps/planning/pptx_checks.py`، وS14 يدوي. الحاجب الفاشل يمنع التصدير (`blocking_failures`)، والتنبيه (S5 وS11) يظهر للمعلم ولا يمنع.
+هنا S1 إلى S6 وS9 إلى S11 وS13 وS16 (رسم البند في النموذج). S7 (وضوح المقطع) وS8 (الهوية) وS12 (فتح الملف وحتميته)
+وS15 (المعادلات الأصلية) وS16 (صورة الرسم) على ملف PPTX الناتج في `apps/planning/pptx_checks.py`، وS14 يدوي. الحاجب الفاشل يمنع التصدير (`blocking_failures`)، والتنبيه (S5 وS11) يظهر للمعلم ولا يمنع.
 """
 
 from __future__ import annotations
@@ -13,9 +13,10 @@ from collections.abc import Iterable, Sequence
 from apps.knowledge.domain.course_index import REPRESENTATIONS
 from apps.papers.domain.bidi import LRM, NB_HYPHEN, RLM, isolate_number_ranges, range_matches, strip_isolation
 
-from .check_items import item_words_source, period_items
+from .check_items import GRAPH_LINE_CHARS, item_words_source, period_items
 from .deck import (
     CLIP_KINDS,
+    ITEM_KINDS,
     LINE_CHARS,
     MAX_BULLETS,
     MAX_LINES,
@@ -207,8 +208,8 @@ def s5_pace(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
     return _result("S5", problems)
 
 
-def _lines(text: str) -> int:
-    return math.ceil(len(strip_isolation(display(text))) / LINE_CHARS)
+def _lines(text: str, width: int = LINE_CHARS) -> int:
+    return math.ceil(len(strip_isolation(display(text))) / width)
 
 
 def s6_density(deck: PeriodDeck) -> CheckResult:
@@ -217,8 +218,9 @@ def s6_density(deck: PeriodDeck) -> CheckResult:
     for i, s in enumerate(deck.slides, 1):
         if len(s.bullets) > MAX_BULLETS:
             problems.append(f"الشريحة {i}: {len(s.bullets)} نقاط")
+        width = LINE_CHARS if s.graph is None else GRAPH_LINE_CHARS  # نص شريحة الرسم أضيق
         problems += [
-            f"الشريحة {i}: نقطة أطول من {MAX_LINES} سطرين" for b in s.bullets if _lines(b) > MAX_LINES
+            f"الشريحة {i}: نقطة أطول من {MAX_LINES} سطرين" for b in s.bullets if _lines(b, width) > MAX_LINES
         ]
         if _lines(s.title) > 1:
             problems.append(f"الشريحة {i}: العنوان أطول من سطر")
@@ -344,6 +346,21 @@ def s13_no_guide_text(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
     return _result("S13", problems)
 
 
+def s16_item_graph(deck: PeriodDeck) -> CheckResult:
+    """رسم البند في شرائح البنود وحدها، ولا يجتمع مع مقطع، وله نص بديل (صورته في الملف: `pptx_checks`)."""
+    problems = []
+    for i, s in enumerate(deck.slides, 1):
+        if s.graph is None:
+            continue
+        if s.clip is not None:
+            problems.append(f"الشريحة {i}: رسم ومقطع معًا")
+        if s.kind not in ITEM_KINDS:
+            problems.append(f"الشريحة {i}: رسم في غير شريحة بند ({s.kind})")
+        if not s.alt.strip():
+            problems.append(f"الشريحة {i}: رسم بلا نص بديل")
+    return _result("S16", problems)
+
+
 def check_deck(
     deck: PeriodDeck,
     prep: PeriodPrep,
@@ -363,4 +380,5 @@ def check_deck(
         s10_accessibility(deck, prep),
         s11_notes(deck),
         s13_no_guide_text(deck, prep),
+        s16_item_graph(deck),
     )

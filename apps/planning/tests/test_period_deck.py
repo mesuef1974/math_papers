@@ -10,11 +10,16 @@ import pytest
 
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers.domain.bidi import LRM
+from apps.papers.domain.graphs import Graph, NumberLine, Rectangle, Triangle, Window
+from apps.papers.domain.item_bank import Item, Option
+from apps.planning.domain import deck as deck_module
+from apps.planning.domain.check_items import fits_slide, period_items
 from apps.planning.domain.deck import (
     DeckError,
     ExampleClip,
     PeriodSlide,
     build_period_deck,
+    item_slide,
     period_deck_key,
 )
 from apps.planning.domain.deck_checks import (
@@ -30,6 +35,7 @@ from apps.planning.domain.deck_checks import (
     s10_accessibility,
     s11_notes,
     s13_no_guide_text,
+    s16_item_graph,
 )
 from apps.planning.domain.prep import prep_digest
 from apps.planning.domain.prep_checks import FAIL, PASS, CheckResult
@@ -37,6 +43,34 @@ from apps.planning.domain.slide_math import display
 from apps.planning.selectors import lesson_preps
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+GRAPHS = {
+    "plane": Graph(Window(-5, 5, -5, 5)).add_curve(lambda x: x, -4, 4).as_dict(),
+    "number_line": NumberLine(-7, 7).add_interval(-2, 3).as_dict(),
+    "triangle": Triangle(("A", 0, 0), ("B", 4, 0), ("C", 0, 3)).as_dict(),
+    "rectangle": Rectangle(6, 4, "ABCD").as_dict(),
+}
+ALTS = {
+    "plane": "مستوى إحداثي",
+    "number_line": "خط أعداد",
+    "triangle": "شكل هندسي",
+    "rectangle": "شكل هندسي",
+}
+
+
+def graph_item(graph) -> Item:
+    options = tuple(Option(str(i), i == 0, None if i == 0 else "sign") for i in range(4))
+    return Item("g10-s1", "1.1", "v", 1, "K", "5", options, (), "f", graph=graph)
+
+
+def with_graph_slide(deck, graph):
+    """العرض نفسه وشريحة خروجه (أو تذكّره) مبنية من بند برسم، بدقائقها وملاحظتي طورها."""
+    i = next(i for i, s in enumerate(deck.slides) if s.kind in ("exit", "recall"))
+    old = deck.slides[i]
+    new = item_slide(old.kind, graph_item(graph), refs=old.refs)
+    slides = list(deck.slides)
+    slides[i] = replace(new, minutes=old.minutes, notes=(*old.notes[:2], *new.notes))
+    return replace(deck, slides=tuple(slides))
 
 
 def fake_clips(prep, png: bytes = PNG) -> tuple[ExampleClip, ...]:
@@ -269,6 +303,75 @@ def test_s13_no_guide_text_fails(built):
     stranger = replace(clips[0], n=99)
     assert _fails(s13_no_guide_text(_replace_slide(deck, "example", clip=stranger), prep))
     assert isinstance(deck.slides[0], PeriodSlide)
+
+
+# ---- رسم البند ----
+
+
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+def test_item_slide_carries_graph_and_alt_by_shape(name):
+    slide = item_slide("exit", graph_item(GRAPHS[name]))
+    assert slide.graph == GRAPHS[name] and slide.clip is None
+    assert slide.alt == ALTS[name]
+    assert not fits_slide(graph_item(GRAPHS[name]))  # البوابة مغلقة في هذه البطاقة
+    bare = item_slide("exit", graph_item(None))
+    assert bare.graph is None and bare.alt == ""
+
+
+@pytest.mark.django_db
+def test_recall_check_and_exit_slides_take_the_item_graph(built, monkeypatch):
+    prep, _, clips, _ = _with_items(built)
+    items = period_items(prep)
+    graph = GRAPHS["plane"]
+    drawn = replace(
+        items,
+        warmup=tuple(replace(item, graph=graph) for item in items.warmup),
+        formative={n: replace(item, graph=graph) for n, item in items.formative.items()},
+        exit=replace(items.exit, graph=graph),
+    )
+    monkeypatch.setattr(deck_module, "period_items", lambda _: drawn)
+    deck = build_period_deck(prep, clips)
+    with_graph = [s for s in deck.slides if s.graph is not None]
+    assert {s.kind for s in with_graph} == {"recall", "check", "exit"}
+    assert all(s.graph == graph and s.alt for s in with_graph)
+    assert s16_item_graph(deck).status == PASS
+
+
+@pytest.mark.django_db
+def test_s16_item_graph_fails(built):
+    prep, _, clips, deck = _middle(built)
+    deck = with_graph_slide(deck, GRAPHS["triangle"])
+    kind = next(s.kind for s in deck.slides if s.graph is not None)
+    assert s16_item_graph(deck).status == PASS
+    for broken, message in (
+        (_replace_slide(deck, kind, clip=clips[0]), "رسم ومقطع"),
+        (_replace_slide(deck, "classwork", graph=GRAPHS["plane"], alt="خط أعداد"), "غير شريحة بند"),
+        (_replace_slide(deck, kind, alt=" "), "بلا نص بديل"),
+    ):
+        result = s16_item_graph(broken)
+        assert _fails(result) and result.blocking
+        assert any(message in d for d in result.details), result.details
+
+
+@pytest.mark.django_db
+def test_graph_slide_keeps_s10_and_s13(built):
+    prep, _, clips, deck = _middle(built)
+    ticket = period_items(prep).exit or period_items(prep).warmup[0]
+    for graph in GRAPHS.values():
+        slide = item_slide("exit", replace(ticket, graph=graph))
+        only = replace(deck, slides=(slide,))
+        assert s13_no_guide_text(only, prep).status == PASS
+        assert s10_accessibility(only, prep).status == PASS
+    clipped = _replace_slide(deck, "recall", clip=clips[0])
+    assert _fails(s10_accessibility(clipped, prep)) and _fails(s13_no_guide_text(clipped, prep))
+
+
+@pytest.mark.django_db
+def test_s6_uses_the_narrow_width_on_graph_slides(built):
+    _, _, _, deck = _middle(built)
+    long = ("س" * 80,)  # سطران بالعرض الكامل وثلاثة بجانب الرسم
+    assert s6_density(_replace_slide(deck, "recall", bullets=long)).status == PASS
+    assert _fails(s6_density(_replace_slide(deck, "recall", bullets=long, graph=GRAPHS["plane"])))
 
 
 # ---- بنود بنك الأسئلة في شريحتي التحقق والخروج ----

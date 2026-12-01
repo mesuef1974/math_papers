@@ -32,6 +32,8 @@ MAX_ITEM_LINES = 2
 WARMUP_QUESTIONS = 2
 SEED_TRIES = 8
 ITEM_LINE_CHARS = 60  # كـ `deck.LINE_CHARS`: حروف السطر بخط 24pt
+# حروف السطر في شريحة بند برسم: صندوق نصها هذه النسبة من عرض المحتوى والصورة في الباقي (S6 وتخطيط الشريحة)
+GRAPH_LINE_CHARS = 36
 ITEMS_CACHE_SIZE = 512  # حصص تُحفظ بنودها في العملية: مقرران كاملان وزيادة
 
 
