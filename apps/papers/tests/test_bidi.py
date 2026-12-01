@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.papers.domain.bidi import LRM, NB_HYPHEN, RLM, isolate_number_ranges
+from apps.papers.domain.bidi import LRM, NB_HYPHEN, RLM, arabic_prose, isolate_number_ranges
 
 
 @pytest.mark.parametrize(
@@ -44,3 +44,24 @@ def test_number_range_in_arabic_text_stays_isolated(text, number_range):
 def test_isolating_twice_changes_nothing():
     once = isolate_number_ranges("العاشر، 2026-2027")
     assert isolate_number_ranges(f"{once} – 10") == f"{once} – 10"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "$4$ ساعات",
+        "تطابق زاويتين (AA)",
+        "يفتح إلى الأعلى، وهو أضيق من التمثيل البياني للدالة $g$",
+        "غير موجودة",
+    ],
+)
+def test_arabic_words_outside_math_make_the_sentence_arabic(text):
+    assert arabic_prose(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["$x=-3\\pm\\sqrt{3}$", "$]4,8[$", "$5\\text{ سم}$", "(AA)", "", "$a=1$، $b=2$", "$x=1$؛ $x=2$", "٣"],
+)
+def test_pure_math_is_not_an_arabic_sentence(text):
+    assert not arabic_prose(text)

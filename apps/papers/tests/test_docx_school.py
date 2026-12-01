@@ -2,6 +2,7 @@
 
 import io
 import json
+import random
 import re
 import zipfile
 from collections import Counter
@@ -13,6 +14,7 @@ from lxml import etree
 from apps.knowledge.services import load_all
 from apps.papers import services as papers
 from apps.papers.domain.book_source import source_cells
+from apps.papers.domain.grade10_graph_problems import number_line_of_quadratic_inequality
 from apps.papers.word import ooxml as x
 from apps.papers.word import school
 from apps.papers.word.builder import LOGO, build_docx, rich
@@ -121,33 +123,94 @@ def test_latin_options_are_left_to_right_because_the_template_style_loses_its_di
     assert title.find(f"{W}pPr/{W}bidi") is not None
 
 
+OPTION_MARK = re.compile(r"(☐ )?[ABCD]\.?")
+SENTENCE = "يفتح إلى الأعلى، وهو أضيق من التمثيل البياني للدالة $g$"
+
+
 def option_paragraphs(doc) -> dict[str, list]:
-    """فقرة قيمة كل بديل (الخلية الثانية في جدول البديل المتداخل) بنصها المكتوب."""
+    """فقرة قيمة كل بديل بنصها المكتوب، في الإخراجين: الخلية التي تلي خلية حرفه («A» في قالب المدرسة،
+    و«☐ A.» في إخراج «أوراق»)."""
     found: dict[str, list] = {}
-    for tbl in doc.element.body.iter(f"{W}tbl"):
-        if tbl.find(f"{W}tblPr/{W}tblBorders") is not None:
+    for tc in doc.element.body.iter(f"{W}tc"):
+        value = tc.getnext()
+        if value is None or not OPTION_MARK.fullmatch("".join(t.text for t in tc.iter(f"{W}t"))):
             continue
-        rows = tbl.findall(f"{W}tr")
-        cells = rows[0].findall(f"{W}tc") if len(rows) == 1 else []
-        if len(cells) != 2 or "".join(t.text for t in cells[0].iter(f"{W}t")) not in set("ABCD"):
-            continue
-        paragraph = cells[1].find(f"{W}p")
+        paragraph = value.find(f"{W}p")
         # نص المعادلات في m:t
         text = "".join(t.text or "" for t in paragraph.iter() if t.tag.endswith("}t")).strip()
         found.setdefault(text, []).append(paragraph)
     return found
 
 
-def test_arabic_options_read_right_to_left_and_latin_ones_left_to_right():
-    """«$4$ ساعات» في فقرة لاتينية كان يُقرأ «ساعات 4»: البديل الذي فيه كلام عربي فقرته عربية، والرياضي لاتينية."""
-    assert school.arabic_option("$4$ ساعات") and school.arabic_option("تطابق زاويتين (AA)")
-    assert not school.arabic_option("$x=-3\\pm\\sqrt{3}$") and not school.arabic_option("$]4,8[$")
-    options = option_paragraphs(Document(io.BytesIO(build_docx(two_forms()))))
-    arabic = [p for text, ps in options.items() if "ساعات" in text for p in ps]
+def with_sentence_option(payload: dict) -> dict:
+    """يزرع في أول سؤال موضوعي بلا رسوم بديلًا جملةً عربية تنتهي برمز دالة."""
+    part = next(
+        p
+        for q in payload["papers"][0]["questions"]
+        for p in q["parts"]
+        if p["options"] and not p.get("option_graphs")
+    )
+    part["options"] = [SENTENCE, *part["options"][1:]]
+    return payload
+
+
+@pytest.mark.parametrize("template", ["school", ""])
+def test_arabic_options_read_right_to_left_and_latin_ones_left_to_right(template):
+    """«$4$ ساعات» في فقرة لاتينية كان يُقرأ «ساعات 4»، و«للدالة $g$» يُعرض ورمزه في أقصى اليمين: البديل الذي فيه
+    كلام عربي فقرته عربية، والرياضي لاتينية، في قالب المدرسة وفي إخراج «أوراق» (المصدر `option_value`)."""
+    payload = with_sentence_option(two_forms())
+    if not template:
+        del payload["template"]
+    options = option_paragraphs(Document(io.BytesIO(build_docx(payload))))
+    arabic = [p for text, ps in options.items() if "ساعات" in text or "للدالة" in text for p in ps]
     latin = [p for text, ps in options.items() if text and not re.search("[؀-ۿ]", text) for p in ps]
     assert arabic and latin
+    assert any("للدالة" in text for text in options)
     assert all(p.find(f"{W}pPr/{W}bidi") is not None for p in arabic)
     assert all(p.find(f"{W}pPr/{W}bidi") is None for p in latin)
+    # المحاذاة يسار فيزيائيًا في الاتجاهين (w:jc في الفقرة العربية معكوس المعنى): القيمة تلاصق حرفها
+    assert {p.find(f"{W}pPr/{W}jc").get(f"{W}val") for p in arabic} == {"right"}
+    assert {p.find(f"{W}pPr/{W}jc").get(f"{W}val") for p in latin} == {"left"}
+
+
+def test_option_letter_never_shares_the_paragraph_of_its_value():
+    """حرف البديل في خليته: لو عاد مع قيمته في فقرة واحدة لاتينية (ليبقى يسارًا) لانقلبت الجملة العربية."""
+    payload = with_sentence_option(two_forms())
+    del payload["template"]
+    doc = Document(io.BytesIO(build_docx(payload)))
+    for paragraph in doc.element.body.iter(f"{W}p"):
+        text = "".join(t.text or "" for t in paragraph.iter(f"{W}t"))
+        assert not (text.startswith("☐") and len(text.strip()) > len("☐ A.")), text
+
+
+@pytest.mark.parametrize("template", ["school", ""])
+def test_option_picture_fits_the_cell_of_its_value(template):
+    """خط الأعداد بحجمه الطبيعي (7.46 سم) أعرض من خلية قيمة البديل بعد فصل الحرف في خليته: الرسم يُصغَّر
+    بالعرض كما بالارتفاع، في الإخراجين، فلا يخرج من خليته."""
+    payload = two_forms()
+    if not template:
+        del payload["template"]
+    part = next(
+        p for q in payload["papers"][0]["questions"] for p in q["parts"] if len(p["options"] or []) == 4
+    )
+    part["option_graphs"] = list(number_line_of_quadratic_inequality(random.Random(3)).option_graphs)
+    doc = Document(io.BytesIO(build_docx(payload)))
+    checked = 0
+    for tc in doc.element.body.iter(f"{W}tc"):
+        value = tc.getnext()
+        if value is None or not OPTION_MARK.fullmatch("".join(t.text for t in tc.iter(f"{W}t"))):
+            continue
+        extent = value.find(f".//{WP}extent")
+        if extent is None:
+            continue
+        table = value.getparent().getparent()
+        margins = sum(
+            int(table.find(f"{W}tblPr/{W}tblCellMar/{W}{side}").get(f"{W}w")) for side in ("left", "right")
+        )
+        room = int(value.find(f"{W}tcPr/{W}tcW").get(f"{W}w")) - margins
+        assert int(extent.get("cx")) / 635 <= room, (template, int(extent.get("cx")) / 360000)
+        checked += 1
+    assert checked == 4
 
 
 def test_nested_option_tables_add_no_blank_lines():
