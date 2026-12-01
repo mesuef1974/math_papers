@@ -305,7 +305,7 @@ export const usePapersStore = defineStore("papers", {
         twin,
       );
     },
-    // استبدال جزء واحد بآخر من الخانة نفسها، مع تفادي كل بصمات الورقة. يُدوَّن في الوصفة.
+    // استبدال جزء واحد بآخر من الخانة نفسها، مع تفادي كل بصمات الورقة وأفكار أجزاء الاختبار الباقية. يُدوَّن في الوصفة.
     async replacePart(questionNumber: number, label: string) {
       const question = this.paper?.questions.find((q) => q.number === questionNumber);
       const index = question?.parts.findIndex((p) => p.label === label) ?? -1;
@@ -314,13 +314,17 @@ export const usePapersStore = defineStore("papers", {
       this.replacing = old.fingerprint;
       this.error = "";
       try {
-        const exclude = this.paper.questions.flatMap((q) => q.parts.map((p) => p.fingerprint));
+        const parts = this.paper.questions.flatMap((q) => q.parts);
+        const exclude = parts.map((p) => p.fingerprint);
+        // الاختبار لا يكرر فكرة: صيغ الأجزاء الباقية تُرسل فيتفاداها البديل. ورقة العمل تكرر الصيغة عمدًا فلا ترسلها.
+        const present = parts.filter((p) => p !== old).map((p) => ({ lesson: p.lesson, variant: p.variant }));
         const { seed, ...part } = await api.post<Part & { seed: number }>("/papers/replace-part", {
           lesson: old.lesson,
           label: old.label,
           marks: old.marks,
           slot: old.slot,
           exclude,
+          ...(this.paper.kind !== "worksheet" ? { present } : {}),
           ...(old.spotting ? { spotting: true } : {}),
           // مقرر الورقة نفسها لا المختار الآن: ورقة محفوظة من كتاب آخر تُستبدل من كتابها
           ...(this.recipe.course ? { course: this.recipe.course } : {}),

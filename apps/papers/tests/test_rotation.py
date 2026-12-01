@@ -67,3 +67,26 @@ def test_rotation_is_deterministic_from_the_seed():
     assert rotate(slots, everything_fits, random.Random(9)) == rotate(
         slots, everything_fits, random.Random(9)
     )
+
+
+def test_rotation_prefers_the_best_swap_that_repeats_no_idea():
+    """بين أفضل التبديلات يُترك ما يكرر فكرة (كلفة غير صفرية) لما لا يكررها."""
+    slots = [slot(1, 0, "g", "1.1"), slot(2, 0, "g", "1.2"), slot(3, 0, "g", "1.3")]
+
+    def repetition(group, codes):
+        return (1, 0) if codes[0] == "1.2" else (0, 0)
+
+    plain = {tuple(rotate(slots, everything_fits, random.Random(seed)).values()) for seed in range(20)}
+    assert plain == {("1.2", "1.3", "1.1"), ("1.3", "1.1", "1.2")}
+    for seed in range(20):
+        chosen = rotate(slots, everything_fits, random.Random(seed), repetition)
+        assert tuple(chosen.values()) == ("1.3", "1.1", "1.2")
+
+
+def test_rotation_keeps_the_seed_choice_when_no_swap_is_cleaner():
+    """تبديل لا يكرر فكرة، أو كل أفضل التبديلات سواء في التكرار: الاختيار كما كان من البذرة."""
+    slots = [slot(n, 0, "g", f"1.{n}") for n in range(1, 6)]
+    for seed in range(20):
+        plain = rotate(slots, everything_fits, random.Random(seed))
+        assert rotate(slots, everything_fits, random.Random(seed), lambda group, codes: (0, 0)) == plain
+        assert rotate(slots, everything_fits, random.Random(seed), lambda group, codes: (2, 1)) == plain

@@ -28,21 +28,31 @@ class RotationSlot:
 
 
 Fits = Callable[[str, str, str, bool], bool]  # (الدرس، النوع، المستوى، الرسم) → هل له صيغة مطابقة
+# (خانات مجموعة، درس كل خانة) → كلفة تكرار الأفكار في هذا التبديل، تُقارن والأقل أفضل (`ideas.IdeaPlan.cost`)
+Repetition = Callable[[Sequence[RotationSlot], Sequence[str]], tuple[int, ...]]
 
 
-def rotate(slots: Sequence[RotationSlot], fits: Fits, rng: random.Random) -> dict[tuple[int, int], str]:
-    """درس كل خانة في النموذج ب. الخانة بلا مجموعة تبقى على درسها."""
+def rotate(
+    slots: Sequence[RotationSlot], fits: Fits, rng: random.Random, repetition: Repetition | None = None
+) -> dict[tuple[int, int], str]:
+    """درس كل خانة في النموذج ب. الخانة بلا مجموعة تبقى على درسها.
+
+    repetition يرجّح بين أفضل التبديلات أقلّها تكرارًا للأفكار؛ والاختيار كما كان ما لم يكرر فكرة، فالبذرة التي
+    لم يجمع تبديلها في درس خانات أكثر من صيغه تعطي تبديلها نفسه.
+    """
     result = {slot.key: slot.lesson for slot in slots}
     groups: dict[str, list[RotationSlot]] = defaultdict(list)
     for slot in slots:
         if slot.group:
             groups[slot.group].append(slot)
     for name in sorted(groups):
-        result.update(_rotate_group(groups[name], fits, rng))
+        result.update(_rotate_group(groups[name], fits, rng, repetition))
     return result
 
 
-def _rotate_group(slots: list[RotationSlot], fits: Fits, rng: random.Random) -> dict[tuple[int, int], str]:
+def _rotate_group(
+    slots: list[RotationSlot], fits: Fits, rng: random.Random, repetition: Repetition | None
+) -> dict[tuple[int, int], str]:
     lessons = list(dict.fromkeys(slot.lesson for slot in slots))
     options = []
     for slot in slots:
@@ -63,6 +73,11 @@ def _rotate_group(slots: list[RotationSlot], fits: Fits, rng: random.Random) -> 
     if not best:  # لا ترتيب يفرّق فروع السؤال والمقالي: يبقى أ
         return {slot.key: slot.lesson for slot in slots}
     chosen = rng.choice(best)
+    if repetition is not None and any(repetition(slots, chosen)):
+        costs = [repetition(slots, choice) for choice in best]
+        lowest = min(costs)
+        if repetition(slots, chosen) != lowest:
+            chosen = rng.choice([choice for choice, cost in zip(best, costs, strict=True) if cost == lowest])
     return {slot.key: code for slot, code in zip(slots, chosen, strict=True)}
 
 

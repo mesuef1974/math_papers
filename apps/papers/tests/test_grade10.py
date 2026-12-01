@@ -5,7 +5,7 @@ import random
 import pytest
 
 from apps.curriculum.courses import GRADE10_SLUG
-from apps.curriculum.models import BlueprintItem
+from apps.curriculum.models import Blueprint, BlueprintItem
 from apps.knowledge.domain.contract import read_source
 from apps.knowledge.selectors import course_index
 from apps.knowledge.services import load_all
@@ -126,17 +126,15 @@ def test_twenty_question_worksheet_for_every_grade10_lesson_and_level():
 def test_blueprint_slots_of_ready_units_are_filled_at_their_level():
     """خانات الوحدات 1 إلى 3 في الجدول المحمَّل تُملأ بنوعها ومستواها دون الرجوع إلى التوليد بلا قيد."""
     load_all()
-    items = list(
-        BlueprintItem.objects.filter(blueprint__slug=FINAL, lesson__code__in=READY)
-        .select_related("lesson__course")
-        .order_by("question_number", "position")
-    )
+    blueprint = Blueprint.objects.get(slug=FINAL)
+    items, _ = services.exam_plan(blueprint)
     assert [(i.question_number, i.lesson.code, i.kind, i.level) for i in items] == READY_SLOTS
     for seed in range(40):
         rng, used = random.Random(seed), set()
-        for item in items:
+        _, plan = services.exam_plan(blueprint)
+        for index, item in enumerate(items):
             assert variants(item.lesson.code, item.kind, item.level, item.needs_graph, course=GRADE10_SLUG)
-            problem = services.generate_for_slot(item, rng, used)
+            problem = services.fill_slot(plan, index, rng, used)
             used.add(problem.key)
             slot = services.PartSlot(
                 "", item.lesson.code, item.lesson.title, item.kind, item.marks, item.level
