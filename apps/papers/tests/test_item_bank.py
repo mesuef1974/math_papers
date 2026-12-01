@@ -1,5 +1,7 @@
 """بنك الأسئلة التشخيصية: بند واحد صحيح، مشتتات موسومة ومختلفة، حتمية بالبذرة، وتوازن المواضع والاسترجاع المتناوب."""
 
+import random
+
 import pytest
 
 from apps.curriculum.courses import GRADE10_SLUG
@@ -17,6 +19,29 @@ from apps.papers.domain.item_bank import (
 
 COURSE = GRADE10_SLUG
 LESSONS = ("1.1", "1.2", "1.3")
+# كل درس في المقررين لبنكه صيغة برسم معطى
+DRAWN_LESSONS = sorted(
+    (course, lesson)
+    for (course, lesson), fns in REGISTRY.items()
+    if any(usable(fn) and fn(random.Random(0)).graph is not None for fn in fns)  # noqa: S311
+)
+
+
+def test_drawn_lessons_cover_both_courses():
+    assert {course for course, _ in DRAWN_LESSONS} == {"g10-s1", "g12-sci-s1"}
+    assert {("g10-s1", "3.3"), ("g10-s1", "3.4"), ("g12-sci-s1", "3.4")} <= set(DRAWN_LESSONS)
+
+
+@pytest.mark.parametrize(("course", "lesson"), DRAWN_LESSONS)
+def test_drawn_lesson_bank_carries_the_given_graph(course, lesson):
+    items = bank(course, lesson, per_variant=2, seed=1)
+    drawn = {fn.__name__ for fn in REGISTRY[(course, lesson)] if usable(fn)}
+    assert {item.variant for item in items} == drawn
+    assert any(item.graph is not None for item in items)
+    for item in items:
+        assert sum(option.correct for option in item.options) == 1
+        assert len({option.text for option in item.options}) == OPTION_COUNT
+        assert all(option.correct or option.kind in ERROR_KINDS for option in item.options)
 
 
 @pytest.mark.parametrize("lesson", LESSONS)

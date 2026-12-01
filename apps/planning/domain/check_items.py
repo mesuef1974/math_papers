@@ -1,7 +1,7 @@
 """بنود التقييم البنائي وبطاقة الخروج من بنك الأسئلة (`apps/papers/domain/item_bank.py`): نقي حتمي بلا قراءة قاعدة.
 
 لكل مثال في `prep.formative` بند، ولبطاقة الخروج بند لمثالها، ببذرة مشتقة من هوية الحصة فيبقى التحضير والعرض حتميين.
-مثال بلا بند موضوعي نصّي (لا صيغة موضوعية أو رسم خياري أو نص أطول من سطرين) يبقى «سؤالًا من مهارة المثال» كما كان.
+مثال بلا بند موضوعي نصّي الخيارات (لا صيغة موضوعية أو رسم خياري أو نص أطول من سطرين) يبقى «سؤالًا من مهارة المثال» كما كان.
 """
 
 from __future__ import annotations
@@ -65,18 +65,18 @@ def items_seed(prep: PeriodPrep) -> int:
 
 
 def fits_slide(item: Item) -> bool:
-    """بند يصلح للشريحة: بلا رسم، وسؤاله وكل خيار منه في سطرين على الأكثر (S6)."""
-    if item.graph is not None:
-        return False
-    return _fits((item.stem, *(o.text for o in item.options)))
+    """بند يصلح للشريحة: سؤاله وكل خيار منه في سطرين على الأكثر (S6). نص البند ذي الرسم بجانب صورته أضيق
+    (`GRAPH_LINE_CHARS`)، ويُقاس خياره بحرفه كما يظهر على الشريحة وكما يقيسه S6."""
+    if item.graph is None:
+        return _fits((item.stem, *(o.text for o in item.options)))
+    options = (f"{OPTION_LETTERS[i]}) {o.text}" for i, o in enumerate(item.options))
+    return _fits((item.stem, *options), GRAPH_LINE_CHARS)
 
 
-def _fits(texts: tuple[str, ...]) -> bool:
+def _fits(texts: tuple[str, ...], width: int = ITEM_LINE_CHARS) -> bool:
     if not all(convertible(t) for t in texts):  # مصفوفة أو أمر بلا تحويل مقروء: يبقى سؤالًا نصيًّا
         return False
-    return all(
-        math.ceil(len(strip_isolation(plain_math(t))) / ITEM_LINE_CHARS) <= MAX_ITEM_LINES for t in texts
-    )
+    return all(math.ceil(len(strip_isolation(plain_math(t))) / width) <= MAX_ITEM_LINES for t in texts)
 
 
 def _seeded_item(prep: PeriodPrep, example: int, seed: int, variant: int = 0) -> tuple[Item, int] | None:

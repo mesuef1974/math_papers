@@ -30,6 +30,7 @@ TITLES = {
     QUIZ: "اختبار الدرس",
 }
 CARDS_PER_PAGE = {EXIT: 4}
+DRAWN_CARDS_PER_PAGE = {EXIT: 2}  # البطاقة برسم (حتى 62mm للصورة) لا تتسع أربع منها في ارتفاع A4
 LOW_LEVELS, HIGH_LEVELS = ("K", "A", "R"), ("R", "A", "K")
 DEPTH_LEVELS = {1: LOW_LEVELS, 2: ("A", "K", "R")}  # وما فوق: HIGH_LEVELS
 SEED_TRIES = 8
@@ -224,6 +225,19 @@ class _Composer:
         return formative, [ticket] if ticket else []
 
 
+def entry_graph(entry: Entry) -> dict | None:
+    """رسم سؤال البند كما يُطبع في ورقته؛ تمرين الكتاب رسمه في الكتاب."""
+    if isinstance(entry, ItemEntry):
+        return entry.item.graph
+    return entry.problem.graph if isinstance(entry, GeneratedEntry) else None
+
+
+def cards_per_page(kind: str, entries: Collection[Entry]) -> int:
+    """نسخ الورقة في الصفحة: المصدر الوحيد، ويقل العدد حين تحمل البطاقة رسمًا."""
+    drawn = any(entry_graph(entry) is not None for entry in entries)
+    return (DRAWN_CARDS_PER_PAGE if drawn else CARDS_PER_PAGE).get(kind, 1)
+
+
 def compose_package(
     prep: PeriodPrep,
     items: PeriodItems,
@@ -255,7 +269,7 @@ def compose_package(
                 TITLES[kind],
                 tuple(entries),
                 tuple((n, objectives[n]) for n in numbers if n in objectives),
-                CARDS_PER_PAGE.get(kind, 1),
+                cards_per_page(kind, entries),
                 tuple((n, page) for n in numbers if (page := prep.pages.get(n))),
             )
         )
@@ -296,6 +310,8 @@ def package_problems(
             if isinstance(entry, GeneratedEntry) and entry.problem.answer_graph:
                 if entry_snapshot(entry).get("answer_graph") != entry.problem.answer_graph:
                     found["B6"].append(f"{sheet.title}: {entry.variant} بلا رسم الإجابة")
+            if (graph := entry_graph(entry)) is not None and entry_snapshot(entry).get("graph") != graph:
+                found["B6"].append(f"{sheet.title}: بند المثال {entry.example} بلا رسم سؤاله")
             if isinstance(entry, BookEntry) and entry.number in blocked:
                 found["B4"].append(f"{sheet.title}: التمرين {entry.number}")
             if entry.example not in described:
