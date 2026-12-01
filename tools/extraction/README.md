@@ -303,30 +303,44 @@ python -m tools.extraction.slides <المصدر> --out <المجلد> --force   
 تُشغَّل من جذر المستودع ببايثون فيه pymupdf وPyYAML (بيئة guide_extract).
 
 - القارئ (`read_pdf`، pymupdf باستيراد كسول): لكل صفحة مقاسها، وأسطرها (`text` و`bbox` و`size` أكبر حجم و`bold` و`word2` موضع الكلمة
-  الثانية، وبه يُعرف بدء النص بعد رمز النقطة)، و`images` و`cover` (أكبر حصة تغطيها صورة)، و`chars` مرجع المحارف غير البيضاء للنص الخام.
-- المحلّل النقي (`parse`): العنوان أكبر خط في الشريط العلوي مع ما يجاوره بالحجم نفسه (أو `null`)؛ البنود بترتيب القراءة، والسطر الملتفّ
-  يُضمّ إلى بنده، و`level` من عناقيد إزاحة البدء، و`marker` (`bullet` أو `number` أو `none`) يُنزع رمزه من النص. الأثاث سطر يتكرر (والأرقام
-  `#`) في الموضع نفسه في `repeat_share` من الصفحات (وصفحتين على الأقل)، ورقم وحده في أسفل 12% هو `printed`. النوع `figure` حين تغطي صورة
-  `figure_cover`، وإلا `title` لعنوان بلا بنود، وإلا `content`. `coverage` محارف أسطر العنوان والبنود (برموزها) والأثاث على المرجع، ودون
-  `min_coverage` الحالة `review`.
+  الثانية، وبه يُعرف بدء النص بعد رمز النقطة)، و`images` (لكل صورة ظاهرة `box` مقصوصًا على الصفحة بأعداد صحيحة و`cover` حصتها
+  من المساحة، بلا بايتات ولا تجزئة)، و`chars` مرجع المحارف غير البيضاء للنص الخام.
+- المحلّل النقي (`parse`): البنود بترتيب القراءة، والسطر الملتفّ يُضمّ إلى بنده، و`level` من عناقيد إزاحة البدء، و`marker`
+  (`bullet` أو `number` أو `none`) يُنزع رمزه من النص ويُحفظ عدد محارفه في `marker_chars`. الأثاث سطر يتكرر (والأرقام `#`) في
+  الموضع نفسه في `repeat_share` من الصفحات (وصفحتين على الأقل)، ورقم وحده في أسفل 12% هو `printed`.
+- العنوان: حجم المتن هو الحجم الذي يحمل أكثر المحارف، وبذرة العنوان أكبر خط في الشريحة أينما وقع (وعند التساوي الأعلى) حين يبلغ
+  `title_ratio` من حجم المتن. ينمو بأسطر بحجمها، مجاورة رأسيًا (فجوة لا تتجاوز `wrap_gap`) لا في الصف نفسه، ومداها الأفقي متقاطع،
+  بلا رمز ولا ترقيم. والشريحة ذات الحجم الواحد: إن كانت مجموعة واحدة متجاورة بلا رموز ولا تزيد على `title_lines` أسطر فكلها عنوان،
+  وإلا فالعنوان `null`.
+- الصور ثلاثة أصناف: خلفية (تغطي `background_cover` فأكثر في شريحة فيها نص غير الأثاث: `background`)، وزخرفة قالب (دون ذلك
+  ويتكرر صندوقها نفسه في `decor_pages` شرائح فأكثر: `decor`)، ومحتوى ما سواهما (`images` عددها و`cover` أكبر حصة). المغطية
+  للصفحة في شريحة بلا نص محتوى ولو تكررت.
+- النوع `figure` حين يبلغ `cover` الخيار `figure_cover`، وإلا `title` لعنوان بلا بنود، وإلا `content`.
+- `coverage` من الناتج: محارف العنوان ونصوص البنود و`marker_chars` و`furniture_chars` على المرجع `chars`؛ وما نقص عن
+  `min_coverage` أو زاد على المرجع حالته `review`.
 
 المخرجات: لكل ملف `<اسمه بحروف صغيرة والفراغات _>.slides.json`:
 
 ```text
 {schema_version, source: {file, sha256, pages}, chapter, direction, options,
- slides: [{n, printed, kind, title, items: [{level, marker, text}], furniture, chars, images, cover, coverage, status}]}
+ slides: [{n, printed, kind, title, items: [{level, marker, marker_chars, text}], furniture, furniture_chars, chars,
+           images, decor, background, cover, coverage, status}]}
 ```
 
-`chapter` أول عدد في اسم الملف أو `null`، و`furniture` عدد الأسطر المسقطة. ومعها `slides_index.json` أعداد فقط لكل النواتج في المجلد:
+`chapter` أول عدد في اسم الملف أو `null`، و`furniture` عدد الأسطر المسقطة و`furniture_chars` محارفها. ومعها `slides_index.json` أعداد فقط لكل النواتج في المجلد:
 `{schema_version, files: [{file, sha256, chapter, pages, slides, titled, items, chars, review}]}`. الملف الذي لم تتغير تجزئته ولا خياراته
 ولا `schema_version` يُتخطى، والكتابة ذرّية بلا طابع زمني، ولا يُكتب شيء إن فشل أحد الملفات. الطباعة سطر JSON واحد:
 `files` و`written` و`skipped` و`pages` و`slides` و`titled` و`untitled` و`items` و`chars` و`review` و`per_file` (`file` و`chars` لكل شريحة).
 
-الخيارات في `slides.yaml` (اختياري، في `--out`؛ المفتاح المجهول خطأ): `title_band` (0.35 من ارتفاع الصفحة)، `wrap_gap` (0.5 من ارتفاع
-السطر)، `repeat_share` (0.6)، `figure_cover` (0.3)، `min_coverage` (0.98)، `direction` (`auto` من غالبية المحارف، أو `ltr` أو `rtl`).
+الخيارات في `slides.yaml` (اختياري، في `--out`؛ المفتاح المجهول خطأ): `title_ratio` (1.15)، `title_lines` (4)، `wrap_gap` (0.5 من
+ارتفاع السطر)، `repeat_share` (0.6)، `figure_cover` (0.3)، `decor_pages` (3)، `background_cover` (0.9)، `min_coverage` (0.98)،
+`direction` (`auto` من غالبية المحارف، أو `ltr` أو `rtl`).
 
 رموز الخروج: 0 نجاح، و`--check` يطبع «مطابق» (0) حين لكل مصدر ناتج بتجزئته وكل شرائحه `ok`، وإلا «فروق: N» ومواضعها (1). و2 للخطأ:
-ملف كل صفحاته بلا محارف (ممسوح: يُحال إلى خط OCR)، أو لا ملف PDF في المسار، أو `--out` داخل المستودع، أو إعداد غير صالح.
+ملف كل صفحاته بلا محارف (ممسوح: يُحال إلى خط OCR)، أو لا ملف PDF في المسار، أو `--out` داخل المستودع، أو إعداد غير صالح، أو خطأ
+غير متوقع في القراءة أو التحليل (الملف ورقم الشريحة ونوع الخطأ). و`--check` يعدّ الناتج بمخطط قديم فرقًا.
+
+اختبارات الأداة ببيئة guide_extract بلا pytest-django: `tests/conftest.py` يقبل فيها خيار `--reuse-db` (من `addopts` المشروع) بلا أثر.
 
 ## المصدر والحالة
 
