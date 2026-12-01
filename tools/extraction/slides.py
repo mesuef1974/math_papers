@@ -25,10 +25,11 @@ from typing import Any
 
 from .text import norm
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULTS: dict[str, Any] = {
     "title_ratio": 1.15,  # أقل نسبة لحجم خط العنوان إلى حجم المتن
     "title_lines": 4,  # أقصى أسطر شريحة العنوان ذات الحجم الواحد
+    "near_title_lines": 2,  # أقصى أسطر عنوان أعلى الشريحة القريب من حجم المتن
     "wrap_gap": 0.3,  # من ارتفاع السطر؛ المقيس: داخل الفقرة ≤ 0.25 وبين الفقرات ≥ 0.35
     "repeat_share": 0.6,  # حصة الصفحات التي يصير بها السطر المتكرر أثاثًا
     "figure_cover": 0.3,  # حصة صورة المحتوى من الصفحة لتصير الشريحة رسمًا
@@ -159,6 +160,11 @@ def _start(box: list[float], direction: str) -> float:
     return -box[2] if direction == "rtl" else box[0]
 
 
+def _end(box: list[float], direction: str) -> float:
+    """حافة النهاية على محور `_start` نفسه: الأكبر أبعد عن جهة البدء."""
+    return -box[0] if direction == "rtl" else box[2]
+
+
 def _height(line: Line) -> float:
     return line["bbox"][3] - line["bbox"][1]
 
@@ -195,8 +201,29 @@ def _marker_only(line: Line) -> bool:
     return marker != "none" and not rest
 
 
+def _trails(glyph: Line, line: Line, direction: str) -> bool:
+    """رمز نقطة وحيد يقع بعد نهاية سطر نصي بلا رمز في صفه، بفجوة لا تتجاوز ضعفي ارتفاع السطر."""
+    if _split_marker(glyph["text"].strip())[0] != "bullet" or not _plain(line) or not _same_row(line, glyph):
+        return False
+    gap = _start(glyph["bbox"], direction) - _end(line["bbox"], direction)
+    return 0 <= gap <= 2 * _height(line)
+
+
+def _place_lone(out: list[Line], glyph: Line, direction: str) -> None:
+    """رمز لم يُضمّ إلى ما بعده: رمزُ السطر السابق إن لحق نهايته، وإلا سطر وحده."""
+    if out and _trails(glyph, out[-1], direction):
+        line = out[-1]
+        out[-1] = {
+            **line,
+            "text": f"{glyph['text'].strip()} {line['text'].strip()}",
+            "text_x": [line["bbox"][0], line["bbox"][2]],
+        }
+    else:
+        out.append(glyph)
+
+
 def _join_markers(lines: list[Line], direction: str) -> list[Line]:
-    """رمز نقطة خرج من القارئ سطرًا وحده يُضمّ إلى نص صفّه."""
+    """رمز نقطة خرج من القارئ سطرًا وحده يُضمّ إلى نص صفّه: الذي يليه، وإلا الذي يسبقه."""
     out: list[Line] = []
     pending: Line | None = None
     for line in lines:
@@ -210,13 +237,15 @@ def _join_markers(lines: list[Line], direction: str) -> list[Line]:
                     "text_x": [b[0], b[2]],
                 }
             else:
-                out.append(pending)
+                _place_lone(out, pending, direction)
             pending = None
         if _marker_only(line):
             pending = line
         else:
             out.append(line)
-    return out if pending is None else [*out, pending]
+    if pending is not None:
+        _place_lone(out, pending, direction)
+    return out
 
 
 def _repeated(pages: list[Page], share: float) -> set[tuple[int, int]]:
@@ -310,9 +339,17 @@ def _title(lines: list[Line], options: dict[str, Any]) -> list[int]:
 
 
 def _cover_title(lines: list[Line], options: dict[str, Any]) -> list[int]:
-    """القاعدة الثانية: شريحة قصيرة متعددة الأحجام أكبر خطها هو حجم المتن؛ عنوانها مجموعة أكبر خط."""
-    if not lines or len(lines) > options["title_lines"] or not all(map(_plain, lines)) or _one_size(lines):
+    """القاعدة الثانية: شريحة قصيرة بلا رموز.
+
+    متعددة الأحجام وأكبر خطها هو حجم المتن: عنوانها مجموعة أكبر خط. بحجم واحد: عنوانها الكتلة الوحيدة متعددة الأسطر
+    بين أكثر من كتلة.
+    """
+    if not lines or len(lines) > options["title_lines"] or not all(map(_plain, lines)):
         return []
+    if _one_size(lines):
+        blocks = {tuple(_grow(lines, i, options)) for i in range(len(lines))}
+        tall = [list(block) for block in blocks if len(block) > 1]
+        return tall[0] if len(blocks) > 1 and len(tall) == 1 else []
     largest = max(line["size"] for line in lines)
     if largest - _body_size(lines) > _SAME_SIZE:
         return []
@@ -349,7 +386,7 @@ def _top_title(
         return []
     if any(_same_row(o, lines[i]) or _adjacent(o, lines[i], options) for o in others for i in block):
         return []
-    if lines[0]["size"] - _body_size(lines) > _SAME_SIZE:
+    if len(block) <= options["near_title_lines"] and lines[0]["size"] - _body_size(lines) > _SAME_SIZE:
         return block
     start, top, bottom = _spot(lines, block, page, direction)
     matching = sum(abs(s - start) <= _SAME_X and min(bottom, b) > max(top, t) for s, t, b in spots)
@@ -359,6 +396,19 @@ def _top_title(
 def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any]) -> list[dict[str, Any]]:
     tolerance = _SAME_X * page["width"]
     items: list[dict[str, Any]] = []
+
+    def same_start(item: dict[str, Any], start: float) -> bool:
+        return abs(start - item["text_start"]) <= tolerance
+
+    def same_end(item: dict[str, Any], line: Line) -> bool:
+        """فقرة بلا رمز محاذاتها إلى جهة النهاية: الحجم وحافة النهاية كآخر أسطرها."""
+        last = item["last"]
+        return (
+            item["marker"] == "none"
+            and abs(line["size"] - last["size"]) <= _SAME_SIZE
+            and abs(_end(line["bbox"], direction) - _end(last["bbox"], direction)) <= tolerance
+        )
+
     for line in lines:
         text = line["text"].strip()
         marker, rest = _split_marker(text)
@@ -374,7 +424,7 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
                     item
                     for item in reversed(items)
                     if not item["lone"]
-                    and abs(start - item["text_start"]) <= tolerance
+                    and (same_start(item, start) or same_end(item, line))
                     and not _same_row(item["last"], line)
                     and line["bbox"][1] > item["last"]["bbox"][1]
                     and _gap(item["last"], line) <= options["wrap_gap"] * _height(line)
@@ -384,6 +434,8 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
             if owner is not None:
                 owner["text"] = f"{owner['text']} {text}".strip()
                 owner["last"] = line
+                # بدء مختلف: ضُمّ بحافة النهاية، فإزاحة بدء البند ليست مستوى
+                owner["ragged"] = owner["ragged"] or not same_start(owner, start)
                 continue
         text_start = start
         text_x = line.get("text_x")
@@ -398,18 +450,19 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
                 "text_start": text_start,
                 "last": line,
                 "lone": lone,
+                "ragged": False,
             }
         )
 
     clusters: list[float] = []
     previous = -math.inf
-    for start in sorted(item["start"] for item in items if not item["lone"]):
+    for start in sorted(item["start"] for item in items if not item["lone"] and not item["ragged"]):
         if start - previous > tolerance:
             clusters.append(start)
         previous = start
     return [
         {
-            "level": max(1, sum(first <= item["start"] for first in clusters)),
+            "level": 1 if item["ragged"] else max(1, sum(first <= item["start"] for first in clusters)),
             "marker": item["marker"],
             "marker_chars": item["marker_chars"],
             "text": item["text"],
