@@ -3,6 +3,7 @@
 حصص العاشر الـ48 تُصدَّر بمقاطع PNG حقيقية وتجتاز معايير الملف، ولكل معيار حالة فاشلة على ملف معدَّل أو مقطع رديء.
 """
 
+import hashlib
 import json
 import zipfile
 from io import BytesIO
@@ -12,18 +13,31 @@ from lxml import etree
 
 from apps.assets.tests.conftest import make_png
 from apps.curriculum.courses import GRADE10_SLUG
+from apps.papers.word.graph_png import render_graph
+from apps.planning.domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS
 from apps.planning.domain.deck import DeckError, ExampleClip, build_period_deck
 from apps.planning.domain.prep_checks import FAIL, PASS
 from apps.planning.example_clips import load_example_clips
 from apps.planning.pptx_checks import (
+    MIN_GRAPH_SHARE,
     check_pptx,
     contrast,
     s7_clip_clarity,
     s8_identity,
     s12_package,
+    s16_graph_clarity,
 )
-from apps.planning.pptx_export import BRAND, CONTENT_BOX, INK, WHITE, build_period_pptx, fit
+from apps.planning.pptx_export import (
+    BRAND,
+    CONTENT_BOX,
+    GRAPH_PREFIX,
+    INK,
+    WHITE,
+    build_period_pptx,
+    fit,
+)
 from apps.planning.selectors import lesson_preps
+from apps.planning.tests.test_period_deck import GRAPHS, with_graph_slide
 
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -79,7 +93,7 @@ def test_forty_eight_files_pass_file_checks_and_mirror_the_model(decks):
     assert len(decks) == 48
     for deck in decks:
         data = build_period_pptx(deck)
-        assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 4, deck.key
+        assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 5, deck.key
         parts = _parts(data)
         slides = _slides(parts)
         assert len(slides) == len(deck.slides)
@@ -331,7 +345,7 @@ def test_practice_clip_makes_a_try_slide_between_the_example_and_the_classwork(l
     )
     assert deck.slides[i].alt.startswith("حاول أن تحل") and deck.slides[i].title.startswith("حاول أن تحل")
     data = build_period_pptx(deck)
-    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 4
+    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 5
     results = check_deck(deck, prep, clips, row.checks)
     assert not blocking_failures(results), [r for r in results if r.status == FAIL]
 
@@ -396,7 +410,7 @@ def test_owner_template_brands_cover_and_footer(sample):
     """قالب المالك (2026-11-28): شعار الوزارة والشارة على الغلاف والتذييل، واسم المدرسة على الغلاف وحده، ولا رقم جوال."""
     school = "مدرسة الاختبار الثانوية"
     data = build_period_pptx(sample, school)
-    assert [r.status for r in check_pptx(data, build_period_pptx(sample, school))] == [PASS] * 4
+    assert [r.status for r in check_pptx(data, build_period_pptx(sample, school))] == [PASS] * 5
     parts = _parts(data)
     cover, *rest = ("".join(root.itertext()) for root in _slides(parts))
     assert school in cover and not any(school in text for text in rest)
@@ -412,3 +426,89 @@ def test_school_name_changes_the_deck_key_only_when_present():
     key = "decks/c/1.1-k1of3-p45-abc.pptx"
     assert school_key(key, "") == key
     assert school_key(key, "أ") != school_key(key, "ب") != key
+
+
+# ---- رسم البند ----
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+def test_graph_slide_draws_render_graph_beside_the_text(sample, name):
+    """صورة الرسم بنسبة render_graph نفسها داخل منطقة المحتوى، ونصها في بداية السطر (اليمين) لا يتقاطع معها."""
+    deck = with_graph_slide(sample, GRAPHS[name])
+    data = build_period_pptx(deck)
+    assert data == build_period_pptx(deck)
+    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 5
+    k = next(i for i, s in enumerate(deck.slides, 1) if s.graph is not None)
+    parts = _parts(data)
+    root = etree.fromstring(parts[f"ppt/slides/slide{k}.xml"])
+    (pic,) = [p for p in root.iter(f"{P}pic") if p.find(f".//{P}cNvPr").get("name").startswith(GRAPH_PREFIX)]
+    assert pic.find(f".//{P}cNvPr").get("descr") == deck.slides[k - 1].alt
+
+    def box(element):
+        off, ext = element.find(f".//{A}off"), element.find(f".//{A}ext")
+        return int(off.get("x")), int(off.get("y")), int(ext.get("cx")), int(ext.get("cy"))
+
+    x, y, cx, cy = box(pic)
+    left, top, width, height = CONTENT_BOX
+    assert left <= x and x + cx <= left + width and top <= y and y + cy <= top + height
+    _, css_width, css_height = render_graph(GRAPHS[name])
+    assert cx / cy == pytest.approx(css_width / css_height, rel=1e-3)
+    text = next(sp for sp in _named(root, "نص") if "أ)" in "".join(sp.itertext()))
+    tx, _, tcx, _ = box(text)
+    assert x + cx <= tx and tx + tcx == left + width
+    assert tcx == width * GRAPH_LINE_CHARS // ITEM_LINE_CHARS
+    rels = parts[f"ppt/slides/_rels/slide{k}.xml.rels"].decode()
+    assert "slideLayout2.xml" in rels
+
+
+@pytest.mark.django_db
+def test_s16_fails_for_a_picture_below_the_limits(sample):
+    deck = with_graph_slide(sample, GRAPHS["plane"])
+    data = build_period_pptx(deck)
+    assert s16_graph_clarity(data).status == PASS
+    k = next(i for i, s in enumerate(deck.slides, 1) if s.graph is not None)
+    name = f"ppt/slides/slide{k}.xml"
+    parts = _parts(data)
+    root = etree.fromstring(parts[name])
+    pic = next(p for p in root.iter(f"{P}pic") if p.find(f".//{P}cNvPr").get("name").startswith(GRAPH_PREFIX))
+    pic.find(f".//{A}ext").set("cy", str(int(MIN_GRAPH_SHARE * CONTENT_BOX[3]) - 1))
+    result = s16_graph_clarity(_zip({**parts, name: etree.tostring(root)}))
+    assert result.status == FAIL and any("ارتفاع منطقة المحتوى" in d for d in result.details)
+    media = f"ppt/media/slide{k}_image1.png"
+    result = s16_graph_clarity(_zip({**parts, media: make_png(40, 40)}))
+    assert result.status == FAIL and any("دقة" in d for d in result.details)
+
+
+# ---- العروض القائمة لم يتغير منها بايت ----
+
+# (المقرر، ترتيب الحصة، مفتاح العرض، تجزئة أجزاء الملف). التجزئات مقيسة على main (9eda264، بعد إعادة صياغة البدائل
+# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 19. التجزئة على محتوى الأجزاء لا على الأرشيف المضغوط فلا تتبع
+# إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
+PINNED = [
+    ("g10-s1", 0, "1.1-k1of3-p45-202358b2e057dc98", "ef9f2d5c93ac3b149190a94eec5a69b52bfeb8b4aadd46f73ad96708265f5943"),  # pragma: allowlist secret
+    ("g10-s1", 24, "2.6-k1of3-p45-725e318193e37cc8", "75db336b4b50da490e7e5225549c4a3ec79b2556df75e028b3d93b653aa46ca7"),  # pragma: allowlist secret
+    ("g10-s1", 47, "3.5-k3of3-p45-d492d541de513d94", "a7003244ad753a77c405a211117206fad74044b969ccdb4c83c6fb66c85f3c84"),  # pragma: allowlist secret
+    ("g12-sci-s1", 0, "1.1-k1of4-p45-0b97628daedc6057", "a0fc68429e9fc5cfe1bd0f87edc8566d94724fc30686bb7e1739148b899d5200"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-5e51f944a75d9419", "f1421ff2c470d8ebb5ab1210f8fe9e5492b83b18cbbb2262b321c3415fb1b8b6"),  # pragma: allowlist secret
+    ("g12-sci-s1", 63, "3.5-k4of4-p45-1954b2654a7cec1a", "1374dc7178ff6986b64b6536f7ea6be74637dcefa4a163c711a0c67b93deb889"),  # pragma: allowlist secret
+]  # fmt: skip
+STALE_DECKS = (
+    "تغيّرت بايتات عرض قائم ومفتاحه كما هو: العروض المخزَّنة بهذا المفتاح تُعاد قديمة. "
+    "ارفع PERIOD_DECK_FORMAT ثم ثبّت المفاتيح والتجزئات معًا"
+)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("course", "index", "key", "expected"), PINNED)
+def test_existing_decks_are_byte_for_byte_unchanged(loaded_courses, course, index, key, expected):
+    prep = lesson_preps(course)[index].prep
+    clips = clips_for(prep, b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+    deck = build_period_deck(prep, clips)
+    assert deck.key == f"decks/{course}/{key}.pptx"
+    digest = hashlib.sha256()
+    for name, data in _parts(build_period_pptx(deck)).items():
+        if name.endswith(".svg"):
+            data = data.replace(b"\r\n", b"\n")
+        digest.update(name.encode() + b"\0" + data)
+    assert digest.hexdigest() == expected, STALE_DECKS

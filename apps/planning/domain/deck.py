@@ -11,10 +11,11 @@ from __future__ import annotations
 import hashlib
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from apps.papers.domain.bidi import isolate_number_ranges
 from apps.papers.domain.book_source import book_ref, number_list, numbers_with_pages
+from apps.papers.domain.graphs import is_number_line, is_triangle
 
 from .calendar_engine import PlanningError
 from .check_items import (
@@ -70,7 +71,7 @@ class ExampleClip:
 # ---- عرض الحصة من تحضيرها ----
 
 # الإعداد: أرقام التصميم في مكان واحد (افتراضات تُراجع بعد أول تجربة في الصف)
-PERIOD_DECK_FORMAT = 18  # 18: صيغ الرسم في بنك العاشر؛ 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
+PERIOD_DECK_FORMAT = 19  # 19: نص البند ببدائل «أيّ مما يأتي …؟» (الصياغة من المولّد لا من التحضير، فلا يتغير المفتاح بتغيرها وحدها)؛ 18: صيغ الرسم في بنك العاشر؛ 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
 MINUTES_PER_SLIDE = 2
 TITLE_PT, BODY_PT = 36, 28
 MIN_TITLE_PT, MIN_BODY_PT = 32, 24
@@ -105,6 +106,7 @@ STAGE_SHORT = {
 }
 MINUTES_BADGE = "{minutes} د"
 CLIP_KINDS = frozenset({"example", "try"})
+ITEM_KINDS = frozenset({"recall", "check", "exit"})  # شرائح البنود: فيها وحدها رسم البند (S16)
 
 # قوالب كل نص في العرض (الشريحة والنص البديل والملاحظات)؛ S13 يقيس كلمات العرض بكلماتها
 PERIOD_TEXT = {
@@ -124,6 +126,10 @@ PERIOD_TEXT = {
     "alt": "{ref} من كتاب الطالب",
     "try_continued_title": "تابع حاول أن تحل: {ref}",
     "try_alt": "حاول أن تحل: {ref} من كتاب الطالب",
+    # النص البديل لرسم البند بنوع مسار عرضه؛ «شكل هندسي» لكل kind = "triangle" (مثلثات وقواطع ومستطيل)
+    "graph_plane_alt": "مستوى إحداثي",
+    "graph_number_line_alt": "خط أعداد",
+    "graph_figure_alt": "شكل هندسي",
     "classwork_title": "تدريب صفي: {ref}",
     "exercises": "حلّ تمارين الكتاب: {numbers}",
     "independent_title": "الممارسة المستقلة",
@@ -169,6 +175,7 @@ class PeriodSlide:
     title_pt: int = TITLE_PT
     body_pt: int = BODY_PT
     rtl: bool = True
+    graph: dict | None = field(default=None, hash=False)  # رسم البند (`Item.graph`)؛ غير المقطع
 
     @property
     def texts(self) -> tuple[str, ...]:
@@ -353,6 +360,25 @@ def _slide(kind: str, title: str, **fields) -> PeriodSlide:
     return PeriodSlide(kind=kind, phase=SLIDE_PHASE[kind], title=title, **fields)
 
 
+def _graph_alt(graph: dict) -> str:
+    shape = "number_line" if is_number_line(graph) else "figure" if is_triangle(graph) else "plane"
+    return _t(f"graph_{shape}_alt")
+
+
+def item_slide(kind: str, item, *, head: tuple[str, ...] = (), refs: tuple[int, ...] = ()) -> PeriodSlide:
+    """شريحة بند (تذكّر أو تحقّق أو خروج): سؤاله وخياراته ورسمه إن كان له رسم بنصه البديل، و`head` ملاحظات تسبق
+    ملاحظات البند."""
+    return _slide(
+        kind,
+        _t(f"{kind}_title"),
+        bullets=item_bullets(item),
+        notes=(*head, *item_notes(item)),
+        refs=refs,
+        graph=item.graph,
+        alt="" if item.graph is None else _graph_alt(item.graph),
+    )
+
+
 def _draft_slides(
     prep: PeriodPrep,
     groups: dict[int, tuple[ExampleClip, ...]],
@@ -370,12 +396,7 @@ def _draft_slides(
     items = items or period_items(prep)
     recall_text = isolate_number_ranges(recall_label(prep.recall))
     recalls = [
-        _slide(
-            "recall",
-            _t("recall_title"),
-            bullets=item_bullets(item),
-            notes=(*((recall_text,) if i == 0 else ()), *item_notes(item)),
-        )
+        item_slide("recall", item, head=(recall_text,) if i == 0 else ())
         for i, item in enumerate(items.warmup)
     ] or [_slide("recall", _t("recall_title"), bullets=(recall_text,))]
     if prep.lesson_title:
@@ -438,16 +459,7 @@ def _draft_slides(
         notes = (_t("differentiation_note"), *_exercise_notes(prep, [*prep.basic, *prep.advanced]))
         slides.append(_slide("differentiation", _t("independent_title"), bullets=tuple(paths), notes=notes))
     with_item, as_open = split_check_questions(prep, items)
-    for n in with_item:
-        slides.append(
-            _slide(
-                "check",
-                _t("check_title"),
-                bullets=item_bullets(items.formative[n]),
-                refs=(n,),
-                notes=item_notes(items.formative[n]),
-            )
-        )
+    slides.extend(item_slide("check", items.formative[n], refs=(n,)) for n in with_item)
     if as_open:
         questions, notes = [], []
         for n in as_open:
@@ -464,15 +476,7 @@ def _draft_slides(
             parts, note = _open_texts(prep, n, items.exit_open, exit=True)
             slides.append(_slide("exit", _t("exit_title"), bullets=parts, refs=(n,), notes=(depth, *note)))
         else:
-            slides.append(
-                _slide(
-                    "exit",
-                    _t("exit_title"),
-                    bullets=item_bullets(items.exit),
-                    refs=(n,),
-                    notes=(depth, *item_notes(items.exit)),
-                )
-            )
+            slides.append(item_slide("exit", items.exit, head=(depth,), refs=(n,)))
     if prep.quiz:
         counts = Counter(prep.quiz)
         depths = "، ".join(f"DOK {d} × {counts[d]}" for d in sorted(counts))
