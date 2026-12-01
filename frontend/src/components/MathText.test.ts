@@ -19,6 +19,8 @@ describe("MathText", () => {
     expect(dir("غير موجودة")).toBe("rtl");
     expect(dir("$x^2$")).toBeUndefined();
     expect(dir("$x=2$, $x=3$")).toBeUndefined();
+    // فاصلة عربية بين معادلتين ليست كلامًا: ترتيب المعادلتين يبقى على اتجاه الحاوي
+    expect(dir("$a=1$، $b=2$")).toBeUndefined();
     // حرف عربي داخل المعادلة ليس كلامًا: الاتجاه من النص خارجها
     expect(dir("$5\\text{ سم}$")).toBeUndefined();
   });

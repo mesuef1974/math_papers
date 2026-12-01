@@ -39,6 +39,8 @@ NBSP = "\u00a0"
 QUIZ_MINUTES = 20
 SHORT_OPTION = 26
 OPTION_MARK_CM = 1.1  # خلية مربع التظليل وحرف البديل، وبعدها خلية قيمته
+OPTION_MARGIN_CM = 0.05  # هامش خلايا جدول البدائل من كل جانب
+OPTION_LEAD_CM = 0.15  # المسافة غير المنكسرة التي تسبق قيمة البديل في فقرتها (حجم 11)
 MAX_GRAPH_HEIGHT_CM = 6.2
 KEY_GRAPH_HEIGHT_CM = 5.0  # رسم الإجابة في خانة المفتاح: أصغر من رسم السؤال حتى لا يطول الصف
 FOOTER_LOGO_CM = 1.9  # عرض الشعار المقفل في التذييل (ارتفاعه نحو 0.8 سم): أكبر من الكلمة الحية 8.5pt ويبقى داخل هامش التذييل
@@ -559,13 +561,16 @@ def option_value(
     *,
     keep_next: bool,
     graph_cm: float,
+    room_cm: float,
     after: float = 0,
     latin_indent_cm: float = 0,
 ) -> None:
     """قيمة البديل في خليتها، للإخراجين («أوراق» وقالب المدرسة). الحروف تُصفّ من اليسار، واتجاه القيمة من محتواها:
     البديل الذي فيه كلام عربي فقرته عربية الاتجاه محاذاتها يسار، فتلاصق حرفه ويقع رمزه الأخير في آخر الجملة،
     والرياضي الخالص فقرة لاتينية. في فقرة لاتينية واحدة مع الحرف كان «للدالة $g$» يُعرض والرمز في أقصى اليمين.
-    w:ind start في الفقرة العربية طرفها الأيمن، فإزاحة latin_indent_cm عن الحرف للاتينية وحدها."""
+    w:ind start في الفقرة العربية طرفها الأيمن، فإزاحة latin_indent_cm عن الحرف للاتينية وحدها.
+    room_cm عرض الخلية بعد هامشيها: رسم البديل يُصغَّر ليسعه ارتفاع graph_cm وهذا العرض معًا (خط الأعداد أعرض
+    من خليته بحجمه الطبيعي)."""
     graphs = part.get("option_graphs") or []
     graph = graphs[index] if index < len(graphs) else None
     rtl = graph is None and arabic_prose(part["options"][index])
@@ -576,8 +581,9 @@ def option_value(
     x.add_text(par, NBSP, size=11)
     if graph is not None:
         png, w, h = render_graph(graph, compact=True)
-        scale = min(1.0, graph_cm / (h / 96 * 2.54))
-        x.add_picture(par, png, w / 96 * 2.54 * scale)
+        w_cm, h_cm = w / 96 * 2.54, h / 96 * 2.54
+        scale = min(1.0, graph_cm / h_cm, (room_cm - latin_indent_cm - OPTION_LEAD_CM) / w_cm)
+        x.add_picture(par, png, w_cm * scale)
     else:
         rich(cell, part["options"][index], size=11, rtl=rtl, first=par, keep_next=keep_next)
 
@@ -591,7 +597,15 @@ def option_cells(mark, value, index: int, part: dict, width: float, keep_next: b
     x.add_text(par, "☐ ", size=11, font=x.SYMBOL_FONT)
     x.add_text(par, f"{OPTION_LABELS[index]}.", size=11, bold=True, color=x.BRAND_STRONG)
     x.set_cell(value, width - OPTION_MARK_CM, valign=valign)
-    option_value(value, index, part, keep_next=keep_next, graph_cm=4.0, after=3)
+    option_value(
+        value,
+        index,
+        part,
+        keep_next=keep_next,
+        graph_cm=4.0,
+        room_cm=width - OPTION_MARK_CM - 2 * OPTION_MARGIN_CM,
+        after=3,
+    )
 
 
 def options_block(doc, part: dict, booklet: bool, *, keep: bool = False) -> None:
@@ -606,7 +620,9 @@ def options_block(doc, part: dict, booklet: bool, *, keep: bool = False) -> None
         rows = len(options)
         width = CONTENT_CM - 1.0
         columns = [OPTION_MARK_CM, width - OPTION_MARK_CM]
-    table = x.make_table(doc, rows, columns, rtl=False, borders=None, align="center", cell_margin_cm=0.05)
+    table = x.make_table(
+        doc, rows, columns, rtl=False, borders=None, align="center", cell_margin_cm=OPTION_MARGIN_CM
+    )
     per_row = len(columns) // 2
     for r in range(rows):
         x.set_row(table.rows[r])

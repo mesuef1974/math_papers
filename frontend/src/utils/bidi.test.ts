@@ -43,4 +43,11 @@ describe("hasArabic", () => {
     expect(hasArabic("x = -3, 4")).toBe(false);
     expect(hasArabic("")).toBe(false);
   });
+
+  it("الفاصلة العربية والأرقام الهندية ليست كلامًا", () => {
+    expect(hasArabic("، ")).toBe(false);
+    expect(hasArabic("؛")).toBe(false);
+    expect(hasArabic("٣")).toBe(false);
+    expect(hasArabic("، أو")).toBe(true);
+  });
 });

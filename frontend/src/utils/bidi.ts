@@ -33,9 +33,11 @@ export function isolateNumberRanges(text: string): string {
     .join("");
 }
 
-// كلام عربي: ما يجعل الجملة عربية الاتجاه ولو خالطتها رياضيات. المدى نفسه في ARABIC بـ apps/papers/domain/bidi.py.
-const ARABIC = /[؀-ۿݐ-ݿ]/;
+// كلام عربي: ما يجعل الجملة عربية الاتجاه ولو خالطتها رياضيات. الكلام حروف (\p{L}) من المدى نفسه في ARABIC
+// بـ apps/papers/domain/bidi.py: الفاصلة العربية بين معادلتين («$a=1$، $b=2$») والأرقام الهندية ليست كلامًا،
+// فيبقى البديل على اتجاه حاويه. نظيره arabic_prose هناك.
+const ARABIC_LETTER = /(?=\p{L})[؀-ۿݐ-ݿ]/u;
 
 export function hasArabic(text: string): boolean {
-  return ARABIC.test(text);
+  return ARABIC_LETTER.test(text);
 }

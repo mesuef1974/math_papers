@@ -265,8 +265,9 @@ def _option(cell, index: int, part: dict, width: float, keep: bool) -> None:
     عربية محاذاتها يسار فتلاصق المربع) من `option_value` المشتركة مع إخراج «أوراق»."""
     from ..builder import option_value
 
+    margin = 0.08
     inner = x.make_table(
-        cell, 1, [0.6, width - 0.6], rtl=False, borders=None, align="left", cell_margin_cm=0.08
+        cell, 1, [0.6, width - 0.6], rtl=False, borders=None, align="left", cell_margin_cm=margin
     )
     _nested(cell, inner)
     x.set_row(inner.rows[0])
@@ -276,7 +277,15 @@ def _option(cell, index: int, part: dict, width: float, keep: bool) -> None:
         x.new_paragraph(letter, rtl=False, align="center", after=0, keep_next=keep), LETTERS[index], size=9
     )
     x.set_cell(value, width - 0.6)
-    option_value(value, index, part, keep_next=keep, graph_cm=3.6, latin_indent_cm=0.2)
+    option_value(
+        value,
+        index,
+        part,
+        keep_next=keep,
+        graph_cm=3.6,
+        room_cm=width - 0.6 - 2 * margin,
+        latin_indent_cm=0.2,
+    )
 
 
 def _options(cell, part: dict, width: float, keep: bool) -> None:

@@ -59,6 +59,9 @@ def test_arabic_words_outside_math_make_the_sentence_arabic(text):
     assert arabic_prose(text)
 
 
-@pytest.mark.parametrize("text", ["$x=-3\\pm\\sqrt{3}$", "$]4,8[$", "$5\\text{ سم}$", "(AA)", ""])
+@pytest.mark.parametrize(
+    "text",
+    ["$x=-3\\pm\\sqrt{3}$", "$]4,8[$", "$5\\text{ سم}$", "(AA)", "", "$a=1$، $b=2$", "$x=1$؛ $x=2$", "٣"],
+)
 def test_pure_math_is_not_an_arabic_sentence(text):
     assert not arabic_prose(text)

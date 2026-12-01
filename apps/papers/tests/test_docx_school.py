@@ -2,6 +2,7 @@
 
 import io
 import json
+import random
 import re
 import zipfile
 from collections import Counter
@@ -13,6 +14,7 @@ from lxml import etree
 from apps.knowledge.services import load_all
 from apps.papers import services as papers
 from apps.papers.domain.book_source import source_cells
+from apps.papers.domain.grade10_graph_problems import number_line_of_quadratic_inequality
 from apps.papers.word import ooxml as x
 from apps.papers.word import school
 from apps.papers.word.builder import LOGO, build_docx, rich
@@ -179,6 +181,36 @@ def test_option_letter_never_shares_the_paragraph_of_its_value():
     for paragraph in doc.element.body.iter(f"{W}p"):
         text = "".join(t.text or "" for t in paragraph.iter(f"{W}t"))
         assert not (text.startswith("☐") and len(text.strip()) > len("☐ A.")), text
+
+
+@pytest.mark.parametrize("template", ["school", ""])
+def test_option_picture_fits_the_cell_of_its_value(template):
+    """خط الأعداد بحجمه الطبيعي (7.46 سم) أعرض من خلية قيمة البديل بعد فصل الحرف في خليته: الرسم يُصغَّر
+    بالعرض كما بالارتفاع، في الإخراجين، فلا يخرج من خليته."""
+    payload = two_forms()
+    if not template:
+        del payload["template"]
+    part = next(
+        p for q in payload["papers"][0]["questions"] for p in q["parts"] if len(p["options"] or []) == 4
+    )
+    part["option_graphs"] = list(number_line_of_quadratic_inequality(random.Random(3)).option_graphs)
+    doc = Document(io.BytesIO(build_docx(payload)))
+    checked = 0
+    for tc in doc.element.body.iter(f"{W}tc"):
+        value = tc.getnext()
+        if value is None or not OPTION_MARK.fullmatch("".join(t.text for t in tc.iter(f"{W}t"))):
+            continue
+        extent = value.find(f".//{WP}extent")
+        if extent is None:
+            continue
+        table = value.getparent().getparent()
+        margins = sum(
+            int(table.find(f"{W}tblPr/{W}tblCellMar/{W}{side}").get(f"{W}w")) for side in ("left", "right")
+        )
+        room = int(value.find(f"{W}tcPr/{W}tcW").get(f"{W}w")) - margins
+        assert int(extent.get("cx")) / 635 <= room, (template, int(extent.get("cx")) / 360000)
+        checked += 1
+    assert checked == 4
 
 
 def test_nested_option_tables_add_no_blank_lines():
