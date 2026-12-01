@@ -87,6 +87,8 @@ function bookText(entry: PackageEntry): string {
             <span v-if="entry.steps.length" class="steps">
               <MathText v-for="(step, i) in entry.steps" :key="i" :text="step" />
             </span>
+            <!-- رسم الإجابة لسؤال «مثّل بيانيًا»، في المفتاح وحده كما في AnswerKey.vue -->
+            <GraphPlot v-if="entry.answer_graph" class="answer-graph" :graph="entry.answer_graph" compact />
           </template>
         </li>
       </ol>

@@ -1,22 +1,74 @@
 """باقة الحصة (المرحلة 1): حصص الوحدة 1 من العاشر تجتاز B1 إلى B5، والمركِّب حتمي ويحجب الربط غير المعتمد."""
 
+import hashlib
+import json
 from dataclasses import replace
 
 import pytest
+from django.contrib.auth import get_user_model
 
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.knowledge.models import BookExerciseLink
+from apps.papers.api import PrintPayload
+from apps.papers.domain.graphs import Graph, Window
 from apps.planning import selectors
+from apps.planning.domain import package_print
 from apps.planning.domain.check_items import period_items
 from apps.planning.domain.lesson_package import (
+    ADVANCED,
     BASIC,
     CLASSWORK,
     EXIT,
     BookEntry,
     GeneratedEntry,
+    ItemEntry,
     compose_package,
     package_problems,
 )
+from apps.planning.models import AssignmentItem
+from apps.planning.services import lesson_package_payload
+
+G12 = "g12-sci-s1"
+DRAWINGS = [("1.3", 1, "draw_standard_form"), ("2.8", 1, "solve_system_by_graphing")]
+# (المقرر، الدرس، الحصة، تجزئة لقطات الباقة بلا answer_graph): قيست على main قبل دخول «مثّل بيانيًا» الباقة
+UNCHANGED = [
+    (
+        GRADE10_SLUG,
+        "1.1",
+        2,
+        "86093e14e46e53d7b92f1331171c14a8d2883928a29857d95697a71f735c0d2c",  # pragma: allowlist secret
+    ),
+    (
+        GRADE10_SLUG,
+        "1.2",
+        1,
+        "78fe0b6aaa00823b32246fe3658c19c92b52b04c195beaf76ffae794ee3af815",  # pragma: allowlist secret
+    ),
+    (
+        GRADE10_SLUG,
+        "2.1",
+        1,
+        "c30d12604ab1f775a90f0fdd80b9e5925946477e7acba22bc7f101a1955e0a08",  # pragma: allowlist secret
+    ),
+    (
+        G12,
+        "1.1",
+        1,
+        "6edca09cb37ed75212df22d631457b12a56de94502b3393563be2d55d276dac4",  # pragma: allowlist secret
+    ),
+    (
+        G12,
+        "2.1",
+        4,
+        "db80323147096aa397164ae50ed41c6cf1e74f6f8df09f9deeb8fdcb9be512f3",  # pragma: allowlist secret
+    ),
+    (
+        G12,
+        "3.1",
+        1,
+        "18f3dae317c2ad940e9937dda45661d2e9b7c771a0af91ab20ecca245b472cb7",  # pragma: allowlist secret
+    ),
+]
 
 
 @pytest.fixture
@@ -91,3 +143,84 @@ def test_the_criteria_fail_on_a_broken_package(unit_one):
     empty = replace(entry, problem=replace(entry.problem, answer="", wrong_kinds=()))
     broken = replace(package, sheets=(replace(sheet, entries=(empty,)),))
     assert package_problems(period.prep, items, broken)["B2"]
+
+
+def _period(course, lesson, k):
+    periods = [p for p in selectors.lesson_preps(course) if p.prep.lesson == lesson]
+    period = next(p for p in periods if p.prep.k == k)
+    return period, selectors.period_package(period, periods)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("lesson", "k", "variant"), DRAWINGS)
+def test_draw_questions_enter_the_package_with_their_answer_graph(loaded_courses, lesson, k, variant):
+    period, package = _period(GRADE10_SLUG, lesson, k)
+    entry = next(
+        e for e in package.sheet(ADVANCED).entries if isinstance(e, GeneratedEntry) and e.variant == variant
+    )
+    snapshot = package_print.entry_snapshot(entry)
+    grid, answer = snapshot["graph"], snapshot["answer_graph"]
+    assert grid["window"] == answer["window"] and not grid["curves"] and not grid["dots"]
+    assert answer["curves"]
+    assert not any(package_problems(period.prep, period_items(period.prep), package).values())
+
+
+@pytest.mark.django_db
+def test_b6_fails_when_a_snapshot_loses_its_answer_graph(loaded_courses, monkeypatch):
+    period, package = _period(GRADE10_SLUG, "1.3", 1)
+    full = package_print.entry_snapshot
+    monkeypatch.setattr(
+        package_print,
+        "entry_snapshot",
+        lambda entry: {k: v for k, v in full(entry).items() if k != "answer_graph"},
+    )
+    found = package_problems(period.prep, period_items(period.prep), package)
+    assert found["B6"] and "draw_standard_form" in found["B6"][0]
+
+
+@pytest.mark.django_db
+def test_saved_snapshots_without_the_field_still_print(loaded_courses):
+    teacher = get_user_model().objects.create_user("old-snapshot-teacher")
+    lesson_package_payload(teacher, GRADE10_SLUG, "1.3", 1)
+    for item in AssignmentItem.objects.all():
+        item.snapshot.pop("answer_graph", None)
+        item.save(update_fields=["snapshot"])
+    payload = lesson_package_payload(teacher, GRADE10_SLUG, "1.3", 1)
+    entries = [e for s in PrintPayload.model_validate(payload).package.sheets for e in s.entries]
+    assert entries and all(e.answer_graph is None for e in entries)
+
+
+@pytest.mark.django_db
+def test_given_graphs_reach_the_snapshot_of_generated_and_prep_entries(unit_one):
+    generated = next(
+        e
+        for period in unit_one
+        for s in _package(period, unit_one).sheets
+        for e in s.entries
+        if isinstance(e, GeneratedEntry) and e.problem.graph and not e.problem.answer_graph
+    )
+    snapshot = package_print.entry_snapshot(generated)
+    assert snapshot["graph"] == generated.problem.graph and snapshot["answer_graph"] is None
+
+    # بنود التحضير بلا رسم اليوم (البوابة مغلقة): يُحقن الرسم في بند بطاقة الخروج
+    graph = Graph(Window(-4, 4, -4, 4)).add_curve(lambda v: v * v - 2, -3, 3).as_dict()
+    period = next(p for p in unit_one if period_items(p.prep).exit)
+    items = period_items(period.prep)
+    items = replace(items, exit=replace(items.exit, graph=graph))
+    entry = compose_package(period.prep, items, objectives={}).sheet(EXIT).entries[0]
+    assert isinstance(entry, ItemEntry)
+    snapshot = package_print.entry_snapshot(entry)
+    assert snapshot["graph"] == graph and snapshot["answer_graph"] is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("course", "lesson", "k", "digest"), UNCHANGED)
+def test_packages_without_draw_questions_are_unchanged(loaded_courses, course, lesson, k, digest):
+    _, package = _period(course, lesson, k)
+    data = []
+    for sheet in package.sheets:
+        snapshots = [package_print.entry_snapshot(e) for e in sheet.entries]
+        assert all(s.pop("answer_graph", None) is None for s in snapshots)
+        data.append([sheet.kind, sheet.objectives, snapshots])
+    raw = json.dumps(data, ensure_ascii=False, sort_keys=True)
+    assert hashlib.sha256(raw.encode()).hexdigest() == digest

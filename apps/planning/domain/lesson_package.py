@@ -140,8 +140,7 @@ class _Composer:
             for attempt in range(SEED_TRIES):
                 seed = f"{self.seed}|{kind}|{example.n}|{fn.__name__}|{attempt}"
                 problem = replace(fn(random.Random(seed)), variant=fn.__name__)  # noqa: S311 — بذرة ثابتة
-                # «مثّل بيانيًا» خارج الباقة حتى تعرض رسم الإجابة (المرحلة 5 من docs/grade10_figures_plan.md)
-                if problem.answer_graph is not None or problem.fingerprint in self.used:
+                if problem.fingerprint in self.used:
                     continue
                 rank = levels.index(problem.level)
                 if best is None or rank < best[0]:
@@ -266,8 +265,10 @@ def compose_package(
 def package_problems(
     prep: PeriodPrep, items: PeriodItems, package: LessonPackage, blocked: Collection[int] = ()
 ) -> dict[str, list[str]]:
-    """معايير الباقة الحاجبة B1 إلى B5: رمز المعيار → مخالفاته (الفارغ ناجح)."""
-    found: dict[str, list[str]] = {code: [] for code in ("B1", "B2", "B3", "B4", "B5")}
+    """معايير الباقة الحاجبة B1 إلى B6: رمز المعيار → مخالفاته (الفارغ ناجح)."""
+    from .package_print import entry_snapshot  # محليًّا: package_print يستورد أنواع هذه الوحدة
+
+    found: dict[str, list[str]] = {code: [] for code in ("B1", "B2", "B3", "B4", "B5", "B6")}
     expected = {
         CLASSWORK: prep.classwork,
         BASIC: prep.basic,
@@ -292,6 +293,9 @@ def package_problems(
         for entry in sheet.entries:
             if isinstance(entry, GeneratedEntry) and not entry.problem.answer:
                 found["B2"].append(f"{sheet.title}: {entry.variant} بلا إجابة")
+            if isinstance(entry, GeneratedEntry) and entry.problem.answer_graph:
+                if entry_snapshot(entry).get("answer_graph") != entry.problem.answer_graph:
+                    found["B6"].append(f"{sheet.title}: {entry.variant} بلا رسم الإجابة")
             if isinstance(entry, BookEntry) and entry.number in blocked:
                 found["B4"].append(f"{sheet.title}: التمرين {entry.number}")
             if entry.example not in described:
