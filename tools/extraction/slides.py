@@ -25,12 +25,13 @@ from typing import Any
 
 from .text import norm
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 DEFAULTS: dict[str, Any] = {
     "title_ratio": 1.15,  # أقل نسبة لحجم خط العنوان إلى حجم المتن
     "title_lines": 4,  # أقصى أسطر شريحة العنوان ذات الحجم الواحد
     "near_title_lines": 2,  # أقصى أسطر عنوان أعلى الشريحة القريب من حجم المتن
-    "wrap_gap": 0.3,  # من ارتفاع السطر؛ المقيس: داخل الفقرة ≤ 0.25 وبين الفقرات ≥ 0.35
+    "wrap_gap": 0.3,  # من ارتفاع السطر: ما دونه التفاف بلا شرط امتلاء
+    "wrap_slack": 0.05,  # فوق أصغر تباعد أسطر في الشريحة، من ارتفاع السطر
     "repeat_share": 0.6,  # حصة الصفحات التي يصير بها السطر المتكرر أثاثًا
     "figure_cover": 0.3,  # حصة صورة المحتوى من الصفحة لتصير الشريحة رسمًا
     "decor_pages": 3,  # عدد الشرائح التي يصير بها صندوق الصورة المتكرر زخرفة قالب
@@ -44,6 +45,7 @@ SUFFIX = ".slides.json"
 FOOTER_BAND = 0.12  # شريط التذييل الذي يُقرأ فيه رقم الشريحة
 _SAME_X = 0.01  # تفاوت إزاحة البدء، من عرض الصفحة
 _SAME_SIZE = 0.5  # تفاوت حجم الخط بالنقاط
+_SPACE = 0.25  # عرض الفراغ من حجم الخط (المقيس 0.28 و0.30)
 _REPEAT_DX, _REPEAT_DY = 0.03, 0.01  # «الموضع نفسه»، من عرض الصفحة وارتفاعها
 
 # الرموز التي لا تلتبس بمتن تُقبل ولو لاصقت النص، والملتبسة يلزمها فراغ بعدها. U+E000–U+F8FF رموز خطوط النقط (Wingdings)
@@ -80,7 +82,7 @@ def _at(n: int) -> Iterator[None]:
 
 
 def read_pdf(path: Path) -> list[Page]:
-    """صفحات الملف: المقاس والأسطر (نص وصندوق وحجم وغامق وموضع بدء النص بعد الرمز) والصور ومرجع المحارف الخام."""
+    """صفحات الملف: المقاس والأسطر (نص وصندوق وحجم وغامق وموضع بدء النص بعد الرمز ومدى الحبر وعرض أول كلمة) والصور ومرجع المحارف الخام."""
     import pymupdf  # ليس في بيئة المشروع: المستخرج يُشغَّل ببايثون فيه pymupdf
 
     pymupdf.TOOLS.mupdf_display_errors(False)  # رسائل المكتبة قد تقتبس من الملف
@@ -114,6 +116,8 @@ def _read_page(pymupdf: Any, page: Any) -> Page:
                     "size": round(max(span["size"] for span in inked), 2),
                     "bold": any(span["flags"] & 16 or "bold" in span["font"].lower() for span in inked),
                     "text_x": _text_x(chars),
+                    "ink": _extent([c for c in chars if not c["c"].isspace()]),
+                    "first_word": _first_word(chars),
                 }
             )
     rect = page.rect
@@ -133,15 +137,37 @@ def _read_page(pymupdf: Any, page: Any) -> Page:
     }
 
 
-def _text_x(chars: list[dict[str, Any]]) -> list[float] | None:
-    """[x0, x1] لأول محرف غير أبيض بعد الرمز، فصله فراغ أم لا؛ None بلا رمز أو بلا نص بعده."""
+def _after_marker(chars: list[dict[str, Any]]) -> int | None:
+    """فهرس أول محرف من النص بعد الرمز؛ None بلا رمز أو بلا نص بعده."""
     raw = "".join(char["c"] for char in chars)
     text = raw.strip()
     marker, rest = _split_marker(text)
     if marker == "none" or not rest:
         return None
-    box = chars[len(raw) - len(raw.lstrip()) + len(text) - len(rest)]["bbox"]
-    return [round(box[0], 2), round(box[2], 2)]
+    return len(raw) - len(raw.lstrip()) + len(text) - len(rest)
+
+
+def _extent(chars: list[dict[str, Any]]) -> list[float]:
+    """المدى الأفقي [x0, x1] لمحارف."""
+    return [round(min(c["bbox"][0] for c in chars), 2), round(max(c["bbox"][2] for c in chars), 2)]
+
+
+def _text_x(chars: list[dict[str, Any]]) -> list[float] | None:
+    """[x0, x1] لأول محرف غير أبيض بعد الرمز، فصله فراغ أم لا؛ None بلا رمز أو بلا نص بعده."""
+    first = _after_marker(chars)
+    return None if first is None else _extent(chars[first : first + 1])
+
+
+def _first_word(chars: list[dict[str, Any]]) -> float:
+    """عرض أول كلمة من النص بعد الرمز، ومن السطر كله إن لم يكن رمز أو لم يكن بعده نص."""
+    word: list[dict[str, Any]] = []
+    for char in chars[_after_marker(chars) or 0 :]:
+        if not char["c"].isspace():
+            word.append(char)
+        elif word:
+            break
+    x0, x1 = _extent(word)
+    return round(x1 - x0, 2)
 
 
 # ── المحلّل النقي ──
@@ -236,6 +262,9 @@ def _join_markers(lines: list[Line], direction: str) -> list[Line]:
                     "bbox": [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])],
                     "text_x": [b[0], b[2]],
                 }
+                if "ink" in line:
+                    u, v = pending.get("ink", [a[0], a[2]]), line["ink"]
+                    line["ink"] = [min(u[0], v[0]), max(u[1], v[1])]
             else:
                 _place_lone(out, pending, direction)
             pending = None
@@ -393,9 +422,65 @@ def _top_title(
     return block if matching >= 2 else []
 
 
+def _text_start(line: Line, direction: str) -> float | None:
+    """إزاحة بدء النص بعد الرمز؛ None بلا `text_x`."""
+    text_x = line.get("text_x")
+    return _start([text_x[0], 0, text_x[1], 0], direction) if text_x else None
+
+
+def _ink_end(line: Line, direction: str) -> float:
+    """نهاية الحبر: صندوق السطر يضم فراغ آخره."""
+    x0, x1 = line.get("ink") or (line["bbox"][0], line["bbox"][2])
+    return _end([x0, 0, x1, 0], direction)
+
+
+def _full(
+    lines: list[Line], last: Line, starts: tuple[float, float], line: Line, direction: str, tolerance: float
+) -> bool:
+    """`last` ممتلئ قبل `line`: بقيته إلى حافة العمود لا تتسع لفراغ وأول كلمة منه."""
+    word = line.get("first_word")
+    if word is None:
+        return False
+    column = [
+        _ink_end(other, direction)
+        for other in lines
+        if abs(other["size"] - last["size"]) <= _SAME_SIZE
+        and any(abs(_start(other["bbox"], direction) - start) <= tolerance for start in starts)
+    ]
+    end = _ink_end(last, direction)
+    return word + _SPACE * line["size"] > max([*column, end]) - end
+
+
+def _loose_gap(lines: list[Line], direction: str, tolerance: float, options: dict[str, Any]) -> float:
+    """الحد الموسَّع لفجوة الالتفاف: أصغر تباعد في الشريحة، حين يكون أكثر أسطره ممتلئًا."""
+    pairs: list[tuple[float, Line, Line]] = []
+    for a, b in zip(lines, lines[1:], strict=False):
+        if abs(a["size"] - b["size"]) > _SAME_SIZE or not _plain(b) or _same_row(a, b):
+            continue
+        start = _start(b["bbox"], direction)
+        aligned = any(
+            x is not None and abs(start - x) <= tolerance
+            for x in (_start(a["bbox"], direction), _text_start(a, direction))
+        )
+        if aligned and b["bbox"][1] > a["bbox"][1]:
+            pairs.append((_gap(a, b) / _height(b), a, b))
+    if not pairs:
+        return options["wrap_gap"]
+    base = min(ratio for ratio, _, _ in pairs) + options["wrap_slack"]
+    full = []
+    for ratio, a, b in pairs:
+        if ratio <= base:
+            start = _start(a["bbox"], direction)
+            text_start = _text_start(a, direction)
+            starts = (start, start if text_start is None else text_start)
+            full.append(_full(lines, a, starts, b, direction, tolerance))
+    return max(options["wrap_gap"], base) if 2 * sum(full) > len(full) else options["wrap_gap"]
+
+
 def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any]) -> list[dict[str, Any]]:
     tolerance = _SAME_X * page["width"]
     items: list[dict[str, Any]] = []
+    loose = _loose_gap(lines, direction, tolerance, options)
 
     def same_start(item: dict[str, Any], start: float) -> bool:
         return abs(start - item["text_start"]) <= tolerance
@@ -409,6 +494,30 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
             and abs(_end(line["bbox"], direction) - _end(last["bbox"], direction)) <= tolerance
         )
 
+    def marker_start(item: dict[str, Any], start: float) -> bool:
+        """بلا إزاحة معلّقة: سطر الالتفاف يبدأ عند بدء رمز بنده لا عند بدء نصه."""
+        return (
+            item["marker"] != "none"
+            and not same_start(item, start)
+            and abs(start - item["start"]) <= tolerance
+        )
+
+    def continues(item: dict[str, Any], line: Line, start: float) -> bool:
+        last = item["last"]
+        if item["lone"] or _same_row(last, line) or line["bbox"][1] <= last["bbox"][1]:
+            return False
+        aligned = same_start(item, start) or same_end(item, line)
+        gap = _gap(last, line)
+        if aligned and gap <= options["wrap_gap"] * _height(line):
+            return True
+        # فجوة أوسع، أو بدء الرمز وحده: بشرط امتلاء السطر السابق
+        starts = (item["start"], item["text_start"])
+        return (
+            (aligned or marker_start(item, start))
+            and gap <= loose * _height(line)
+            and _full(lines, last, starts, line, direction, tolerance)
+        )
+
     for line in lines:
         text = line["text"].strip()
         marker, rest = _split_marker(text)
@@ -419,28 +528,16 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
             marker, rest = "none", text
         elif marker == "none":
             # من الأحدث: عمود مجاور يتخلل ترتيب القراءة لا يقطع التفاف البند
-            owner = next(
-                (
-                    item
-                    for item in reversed(items)
-                    if not item["lone"]
-                    and (same_start(item, start) or same_end(item, line))
-                    and not _same_row(item["last"], line)
-                    and line["bbox"][1] > item["last"]["bbox"][1]
-                    and _gap(item["last"], line) <= options["wrap_gap"] * _height(line)
-                ),
-                None,
-            )
+            owner = next((item for item in reversed(items) if continues(item, line, start)), None)
             if owner is not None:
                 owner["text"] = f"{owner['text']} {text}".strip()
                 owner["last"] = line
-                # بدء مختلف: ضُمّ بحافة النهاية، فإزاحة بدء البند ليست مستوى
-                owner["ragged"] = owner["ragged"] or not same_start(owner, start)
+                # لا بدء النص ولا بدء الرمز: ضُمّ بحافة النهاية، فإزاحة بدء البند ليست مستوى
+                joined_start = same_start(owner, start) or marker_start(owner, start)
+                owner["ragged"] = owner["ragged"] or not joined_start
                 continue
-        text_start = start
-        text_x = line.get("text_x")
-        if marker != "none" and text_x:
-            text_start = _start([text_x[0], 0, text_x[1], 0], direction)
+        text_start = _text_start(line, direction) if marker != "none" else None
+        text_start = start if text_start is None else text_start
         items.append(
             {
                 "marker": marker,

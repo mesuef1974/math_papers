@@ -574,10 +574,15 @@ def test_third_template(pages, indices, title_chars, items, kind):
 
 
 def mirrored(sheet):
-    lines = [
-        {**line, "bbox": [W - line["bbox"][2], line["bbox"][1], W - line["bbox"][0], line["bbox"][3]]}
-        for line in sheet["lines"]
-    ]
+    def flip(span):
+        return [W - span[1], W - span[0]]
+
+    lines = []
+    for line in sheet["lines"]:
+        x0, y0, x1, y1 = line["bbox"]
+        left, right = flip([x0, x1])
+        spans = {key: flip(line[key]) for key in ("ink", "text_x") if line.get(key)}
+        lines.append({**line, **spans, "bbox": [left, y0, right, y1]})
     return {**sheet, "lines": lines}
 
 
@@ -888,7 +893,7 @@ def test_idempotence_force_and_changes(tmp_path, capsys):
     assert counts() == (0, 1)
 
 
-@pytest.mark.parametrize("old", [1, 2, 3])
+@pytest.mark.parametrize("old", [1, 2, 3, 4])
 def test_old_schema_output_is_rebuilt(tmp_path, capsys, old):
     pdf = make_pdf(tmp_path / "a.pdf")
     out = tmp_path / "out"
@@ -899,7 +904,7 @@ def test_old_schema_output_is_rebuilt(tmp_path, capsys, old):
     code, stdout, _ = run(capsys, pdf, "--out", out, "--check")
     assert code == 1 and "مخطط قديم" in stdout
     assert json.loads(run(capsys, pdf, "--out", out)[1])["written"] == 1
-    assert json.loads(target.read_text(encoding="utf-8"))["schema_version"] == 4
+    assert json.loads(target.read_text(encoding="utf-8"))["schema_version"] == 5
 
 
 def test_check_reports_without_writing(tmp_path, capsys):
@@ -944,3 +949,189 @@ def test_failures_leak_no_text(tmp_path, capsys):
     assert run(capsys, folder, "--out", out)[0] == 2
     assert outputs(out) == before
     assert MARK not in (out / "slides_index.json").read_text(encoding="utf-8")
+
+
+# ── القالب الرابع: تباعد أسطر واسع، والتفاف عند بدء الرمز (نص مختلق بالمواضع والعروض المقيسة) ──
+
+
+def para(x0, size, height, tops, ends, counts, words, marks=None, text_x=None, wrapped=()):
+    """أسطر مقيسة: `marks` = {فهرس: رمز}، و`text_x` بطول الرمز، و`wrapped` ما يضم صندوقه فراغ آخره."""
+    lines = []
+    for i, (y, end, count, word) in enumerate(zip(tops, ends, counts, words, strict=True)):
+        mark = (marks or {}).get(i)
+        left = x0[i] if isinstance(x0, list) else x0
+        line = {
+            "text": f"{mark} {'l' * (count - len(mark))}" if mark else "l" * count,
+            "bbox": [left, y, end + (5.0 if i in wrapped else 0), y + height],
+            "size": size,
+            "bold": False,
+            "ink": [left, end],
+            "first_word": word,
+        }
+        if mark:
+            line["text_x"] = [text_x[len(mark)], text_x[len(mark)] + 9]
+        lines.append(line)
+    return lines
+
+
+def deck_l(words=None):
+    tops = [130.6, 163.1, 195.5, 260.3, 292.7, 325.1, 357.5, 389.9, 454.7, 487.1]
+    ends = [898.7, 923.4, 468.5, 891.3, 867.3, 918.8, 875.2, 517.1, 872.0, 770.8]
+    counts = [93, 85, 42, 84, 84, 93, 82, 48, 85, 74]
+    words = words or [15.0, 91.0, 70.5, 49.0, 74.1, 64.1, 67.1, 48.1, 87.9, 72.3]
+    body = para(25.1, 18.0, 20.1, tops, ends, counts, words, wrapped=(0, 1, 3, 4, 5, 6, 8))
+    return page(row(73.2, 21.9, 242.7, 54.3, 29.04, 12), *body)
+
+
+def deck_m():
+    tops = [137.7, 186.1, 244.4, 302.8, 361.2, 419.5, 467.9, 526.2]
+    ends = [826.2, 351.4, 707.2, 525.0, 179.3, 728.7, 179.2, 830.3]
+    counts = [46, 18, 39, 29, 8, 40, 8, 47]
+    words = [223.6, 55.1, 142.8, 161.8, 36.2, 128.9, 130.8, 105.0]
+    body = para(48.4, 30.96, 34.5, tops, ends, counts, words, wrapped=(0, 5))
+    return page(row(73.2, 35.8, 222.8, 71.5, 32.04, 10), *body)
+
+
+def deck_n():
+    tops = [130.6, 163.0, 195.4, 227.9, 260.3, 292.7, 325.1, 357.5]
+    ends = [647.0, 816.6, 840.9, 542.8, 822.9, 825.0, 817.6, 344.2]
+    counts = [47, 70, 69, 35, 62, 63, 62, 16]
+    words = [52.9, 81.1, 86.9, 57.0, 60.9, 22.5, 35.9, 45.1]
+    starts = [181.1, 181.1, 181.1, 208.1, 181.1, 181.1, 208.1, 208.1]
+    marks = dict.fromkeys((0, 1, 2, 4, 5), "1.")
+    body = para(starts, 18.0, 20.1, tops, ends, counts, words, marks, {2: 208.1}, (2, 5, 6))
+    title = [row(181.0, 44.3, 570.2, 80.1, 32.06, 20), row(181.0, 78.9, 430.0, 114.7, 32.06, 15)]
+    return page(*title, *body)
+
+
+def deck_s():
+    tops = [130.6, 163.0, 195.4, 227.8, 260.2, 292.6, 325.0, 357.4, 389.9, 422.3, 454.7, 487.1, 519.5]
+    ends = [894.4, 905.3, 924.5, 912.4, 905.6, 509.8, 914.0, 871.7, 922.3, 881.3, 595.5, 898.8, 95.0]
+    counts = [89, 83, 88, 88, 84, 49, 88, 82, 88, 83, 61, 84, 6]
+    words = [93.1, 51.3, 80.0, 17.0, 61.0, 63.6, 60.0, 93.5, 94.1, 59.9, 74.1, 90.1, 50.4]
+    marks = dict.fromkeys((0, 6, 11), "1.")
+    wrapped = (0, 1, 2, 3, 4, 6, 7, 8, 9, 11)
+    body = para(44.6, 18.0, 20.1, tops, ends, counts, words, marks, {2: 64.6}, wrapped)
+    title = [row(44.5, 44.8, 662.8, 80.5, 32.06, 39), row(44.5, 79.4, 470.4, 115.1, 32.06, 26)]
+    return page(*title, *body)
+
+
+def deck_o():
+    tops = [110.2, 178.3, 246.2, 314.2, 382.3, 450.2]
+    ends = [478.4, 465.9, 301.1, 450.4, 622.9, 641.1]
+    words = [50.1, 74.2, 57.7, 69.7, 52.2, 54.5]
+    body = para([71.6] + [60.5] * 5, 20.04, 22.9, tops, ends, [39, 38, 24, 37, 53, 54], words)
+    return page(row(334.4, 24.6, 623.1, 65.8, 36.02, 16), *body)
+
+
+def deck_p():
+    tops = [154.8, 180.8, 252.6, 288.6, 324.4, 350.3, 386.3, 412.2, 448.2, 474.1]
+    ends = [883.3, 347.4, 678.8, 760.3, 765.3, 716.3, 886.8, 142.0, 865.0, 226.4]
+    counts = [70, 25, 55, 63, 61, 63, 71, 7, 71, 14]
+    words = [64.7, 61.0, 57.6, 86.2, 63.2, 119.5, 100.3, 68.7, 63.2, 69.5]
+    marks = {0: "1.", 2: "1.", 3: "•", 4: "•", 6: "•", 8: "•"}
+    body = para(73.3, 24.0, 24.0, tops, ends, counts, words, marks, {2: 96.9, 1: 102.3}, (0, 4, 6, 8))
+    return page(row(73.3, 60.0, 480.2, 104.1, 44.06, 21), *body)
+
+
+def plain_items(*counts):
+    return [(1, "none", 0, n) for n in counts]
+
+
+def numbered(*counts):
+    return [(1, "number", 2, n) for n in counts]
+
+
+def shape(slide):
+    return [
+        (i["level"], i["marker"], i["marker_chars"], len("".join(i["text"].split()))) for i in slide["items"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("build", "title_chars", "items"),
+    [
+        (deck_l, 12, plain_items(220, 391, 159)),
+        (deck_m, 10, plain_items(64, 39, 29, 8, 48, 47)),
+        (deck_n, 35, numbered(45, 68, 102, 60, 139)),
+        (deck_s, 65, numbered(479, 400, 88)),
+        (deck_o, 16, [(2, "none", 0, 39), *plain_items(38, 24, 37, 53, 54)]),
+        (deck_p, 21, [*numbered(93, 53), *((1, "bullet", 1, n) for n in (62, 123, 77, 84))]),
+    ],
+    ids=["l", "m", "n", "s", "o", "p"],
+)
+def test_fourth_template(build, title_chars, items):
+    slide = parse([build()])["slides"][0]
+    assert len("".join(slide["title"].split())) == title_chars
+    assert shape(slide) == items
+    assert (slide["coverage"], slide["status"]) == (1.0, "ok")
+
+
+def test_borderline_word_decides_the_join():
+    """السابع إلى الثامن في (ل): الباقي 48.2 ويحسمه عرض الفراغ (4.5)."""
+    words = [15.0, 91.0, 70.5, 49.0, 74.1, 64.1, 67.1, 43.0, 87.9, 72.3]
+    assert shape(parse([deck_l(words)])["slides"][0]) == plain_items(220, 343, 48, 159)
+
+
+def test_uniform_gap_with_one_full_line_joins_nothing():
+    tops = [100 + 32 * i for i in range(5)]  # فجوة 0.6 من ارتفاع 20
+    lines = para(40, 18.0, 20, tops, [880, 300, 300, 300, 300], [10] * 5, [40.0] * 5)
+    assert shape(one(*lines)) == plain_items(*[10] * 5)
+
+
+def test_short_bullet_does_not_take_a_line_at_its_glyph():
+    lines = para(40, 18.0, 20, [100, 123], [200, 300], [10, 12], [40.0] * 2, {0: "•"}, {1: 60})
+    wide = para(40, 18.0, 20, [300], [880], [60], [40.0])
+    assert shape(one(*lines, *wide)) == [(1, "bullet", 1, 9), *plain_items(12, 60)]
+
+
+def test_join_at_glyph_keeps_level_and_is_not_ragged():
+    outer = para(40, 18.0, 20, [100], [880], [10], [40.0], {0: "•"}, {1: 60})
+    inner = para(100, 18.0, 20, [200, 223], [880, 300], [10, 12], [40.0] * 2, {0: "•"}, {1: 120})
+    assert shape(one(*outer, *inner)) == [(1, "bullet", 1, 9), (2, "bullet", 1, 21)]
+
+
+def test_hanging_wrap_mirrors_in_rtl():
+    ltr = parse([deck_s()], {"direction": "ltr"})["slides"][0]
+    rtl = parse([mirrored(deck_s())], {"direction": "rtl"})["slides"][0]
+    assert shape(rtl) == numbered(479, 400, 88)
+    assert (rtl["title"], rtl["items"]) == (ltr["title"], ltr["items"])
+
+
+def test_wrap_slack_from_yaml(tmp_path, capsys):
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"x")
+    out = tmp_path / "out"
+    args = [str(pdf), "--out", str(out)]
+    # فجوتان 0.40 و0.44 من الارتفاع، وكلا السطرين ممتلئ
+    pages = [page(*para(40, 18.0, 20, [100, 128, 156.8], [880, 880, 300], [10] * 3, [40.0] * 3))]
+
+    def items():
+        assert main(args, read=lambda _: pages) == 0
+        capsys.readouterr()
+        return len(json.loads((out / "a.slides.json").read_text(encoding="utf-8"))["slides"][0]["items"])
+
+    assert items() == 1
+    (out / "slides.yaml").write_text("wrap_slack: 0\n", encoding="utf-8")
+    assert items() == 2
+    (out / "slides.yaml").write_text("wrap_slak: 0\n", encoding="utf-8")
+    assert main(args, read=lambda _: pages) == 2
+    assert "wrap_slak" in capsys.readouterr().err
+
+
+def test_reader_ink_and_first_word(tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    document = pymupdf.open()
+    sheet = document.new_page(width=W, height=H)
+    writer = pymupdf.TextWriter(sheet.rect)
+    font = pymupdf.Font("helv")
+    for y, text in ((100, "•  alpha beta   "), (200, "gamma delta"), (300, "•")):
+        writer.append((60, y), text, font=font, fontsize=20)
+    writer.write_text(sheet)
+    document.save(tmp_path / "a.pdf")
+    document.close()
+    marked, plain, lone = slides.read_pdf(tmp_path / "a.pdf")[0]["lines"]
+    assert marked["ink"][1] == pytest.approx(60 + font.text_length("•  alpha beta", 20), abs=0.1)
+    assert marked["ink"][1] < marked["bbox"][2] - 5
+    for line, word in ((marked, "alpha"), (plain, "gamma"), (lone, "•")):
+        assert line["first_word"] == pytest.approx(font.text_length(word, 20), abs=0.1)
