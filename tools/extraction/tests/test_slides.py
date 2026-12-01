@@ -468,6 +468,187 @@ def test_reader_text_x_with_or_without_space(tmp_path):
     assert plain["text_x"] is None and lone["text_x"] is None
 
 
+# ── القالب الثالث: الرمز اللاحق ومحاذاة النهاية وعنوان الغلاف والعنوان القريب من المتن ──
+
+
+def lines_at(x0, size, height, tops, ends, counts):
+    return [row(x0, y, x1, y + height, size, c) for y, x1, c in zip(tops, ends, counts, strict=True)]
+
+
+def deck_h():
+    tops = [92.8, 156.0, 219.2, 240.8, 304.1, 325.7, 388.8, 452.1, 473.7, 495.3]
+    ends = [430.6, 148.9, 799.4, 329.8, 810.6, 240.0, 149.4, 784.2, 770.0, 690.3]
+    body = lines_at(60.7, 18.0, 20.6, tops, ends, [39, 11, 78, 29, 78, 19, 12, 70, 72, 66])
+    marks = [(452.4, 96.2), (170.6, 159.3), (821.1, 222.6), (832.5, 307.5), (171.1, 392.2), (806.2, 455.5)]
+    glyphs = [row(x, y, x + 5.3, y + 16.5, 14.4, 1, fill="▪") for x, y in marks]
+    return page(row(61.8, 25.6, 868.8, 62.3, 32.06, 50), *body, *glyphs)
+
+
+def deck_i():
+    title = lines_at(
+        18.7, 44.04, 49.1, [153.8, 206.6, 259.4, 312.2], [204.7, 292.7, 207.1, 295.1], [7, 10, 7, 13]
+    )
+    small = lines_at(
+        385.8,
+        12.0,
+        13.7,
+        [21.7, 35.6, 49.5, 63.5, 77.4, 91.4],
+        [906.5, 904.4, 910.0, 904.3, 923.9, 612.3],
+        [82, 76, 83, 75, 82, 34],
+    )
+    middle = lines_at(
+        386.9, 15.96, 18.3, [128.5, 147.1, 165.7, 184.3], [838.5, 896.6, 897.4, 664.0], [54, 58, 60, 29]
+    )
+    ragged = [
+        row(386.9, 231.6, 930.5, 252.2, 18.0, 56),
+        row(623.5, 252.4, 925.2, 273.0, 18.0, 27),
+        row(460.2, 337.8, 930.0, 356.1, 15.96, 51),
+        row(654.4, 356.4, 925.1, 374.7, 15.96, 34),
+        row(421.7, 441.2, 930.1, 459.5, 15.96, 63),
+        row(401.7, 459.8, 925.0, 478.1, 15.96, 61),
+    ]
+    return page(*title, *small, *middle, *ragged)
+
+
+def deck_j(images=(img(336, 0, 960, 540),)):
+    spans = [(133.7, 128.9, 291.1, 7), (86.9, 180.5, 337.6, 10), (65.6, 232.1, 347.5, 14)]
+    spans.append((101.3, 417.0, 311.5, 9))
+    return page(*(row(x0, y, x1, y + 47.9, 42.96, c) for x0, y, x1, c in spans), images=images)
+
+
+def deck_k():
+    first = lines_at(
+        383.6, 18.0, 20.6, [86.9, 107.8, 128.6, 149.5], [892.6, 906.1, 906.0, 765.4], [51, 53, 50, 38]
+    )
+    tops = [226.4, 245.0, 263.6, 344.1, 362.7, 381.3, 399.9]
+    return page(*first, *stack(383.6, 15.96, 18.3, tops, [57, 58, 62, 59, 61, 54, 40]))
+
+
+def deck_z():
+    """المثال (ز) بنهايات أسطره الأولى المقيسة."""
+    tops = [203.4, 224.6, 245.7, 266.8, 329.1, 350.2, 371.3, 392.4]
+    ends = [812.7, 700.0, 710.0, 500.0, 803.9, 690.0, 720.0, 480.0]
+    body = lines_at(60.7, 21.96, 24.5, tops, ends, [60, 60, 60, 38, 60, 60, 50, 40])
+    return page(
+        row(60.7, 53.5, 569.6, 85.9, 29.04, 34),
+        *body,
+        row(834.3, 207.3, 840.2, 227.0, 17.64, 1, fill="▪"),
+        row(825.8, 333.0, 831.6, 352.7, 17.64, 1, fill="▪"),
+        row(80.3, 426.8, 87.7, 449.8, 20.06, 1, fill="▪"),
+    )
+
+
+# عناوين الملف بالقاعدة الأولى في مواضع غير موضع كتلة (ك)
+TITLES_K = (
+    page(row(61.8, 25.6, 868.8, 62.3, 32.06, 50), *stack(60.7, 18.0, 20.6, [100], [90])),
+    page(
+        *stack(18.7, 44.04, 49.1, [153.8, 206.6, 259.4, 312.3], [7, 10, 7, 13]),
+        row(386.9, 21.7, 900, 40.0, 15.96, 90, fill="m"),
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("pages", "indices", "title_chars", "items", "kind"),
+    [
+        ([deck_h()], [0], 50, [(1, "bullet", 1, n) for n in (39, 11, 107, 97, 12, 208)], "content"),
+        ([deck_i()], [0, 1, 2, 3], 37, [(1, "none", 0, n) for n in (432, 201, 83, 85, 124)], "content"),
+        ([deck_j()], [0, 1, 2], 31, [(1, "none", 0, 9)], "figure"),
+        ([deck_j(images=())], [0, 1, 2], 31, [(1, "none", 0, 9)], "title"),
+        ([deck_k(), *TITLES_K], [], 0, [(1, "none", 0, n) for n in (192, 177, 214)], "content"),
+        ([deck_z()], [0], 34, [(1, "bullet", 1, 218), (1, "bullet", 1, 210), (1, "none", 0, 1)], "content"),
+    ],
+    ids=["h", "i", "j", "j-no-image", "k", "z"],
+)
+def test_third_template(pages, indices, title_chars, items, kind):
+    slide = parse(pages)["slides"][0]
+    # أسطر العنوان بفهارسها في الصفحة المبنية
+    expected = [pages[0]["lines"][i]["text"] for i in indices]
+    assert slide["title"] == (" ".join(expected) or None)
+    assert len("".join((slide["title"] or "").split())) == title_chars
+    got = [
+        (i["level"], i["marker"], i["marker_chars"], len("".join(i["text"].split()))) for i in slide["items"]
+    ]
+    assert got == items
+    assert (slide["kind"], slide["coverage"], slide["status"]) == (kind, 1.0, "ok")
+
+
+def mirrored(sheet):
+    lines = [
+        {**line, "bbox": [W - line["bbox"][2], line["bbox"][1], W - line["bbox"][0], line["bbox"][3]]}
+        for line in sheet["lines"]
+    ]
+    return {**sheet, "lines": lines}
+
+
+@pytest.mark.parametrize("build", [deck_h, deck_i])
+def test_trailing_glyph_and_end_alignment_mirror_in_rtl(build):
+    ltr = parse([build()], {"direction": "ltr"})["slides"][0]
+    rtl = parse([mirrored(build())], {"direction": "rtl"})["slides"][0]
+    assert (rtl["title"], rtl["items"]) == (ltr["title"], ltr["items"])
+
+
+@pytest.mark.parametrize(("gap", "joined"), [(0, True), (48, True), (49, False), (-1, False)])
+def test_trailing_glyph_gap(gap, joined):
+    glyph = ln("▪", 360 + gap, 300, width=8)  # ارتفاع السطر 24 ونهايته 360
+    items = one(ln("text", 60, 300), glyph)["items"]
+    expected = [("bullet", "text")] if joined else [("none", "text"), ("none", "▪")]
+    assert [(i["marker"], i["text"]) for i in items] == expected
+
+
+def test_line_takes_one_trailing_glyph():
+    items = one(ln("text", 60, 300), ln("▪", 370, 300, width=8), ln("▪", 390, 300, width=8))["items"]
+    assert [(i["marker"], i["text"]) for i in items] == [("bullet", "text"), ("none", "▪")]
+
+
+@pytest.mark.parametrize(("size", "count"), [(20, 1), (21, 2)])
+def test_end_aligned_line_needs_the_same_size(size, count):
+    first, tail = ln("a long first line", 60, 300, width=400), ln("tail", 360, 324, size, width=100)
+    # أكثر من `title_lines` أسطر كي لا تكون الشريحة شريحة عنوان
+    slide = one(first, tail, *(ln("far below", 60, y) for y in (390, 440, 490)))
+    assert slide["title"] is None and len(slide["items"]) == count + 3
+
+
+def test_end_alignment_does_not_join_a_marked_item():
+    slide = one(ln("• first line", 60, 300, width=400, text_x=80), ln("tail", 360, 324, width=100))
+    assert len(slide["items"]) == 2
+
+
+def test_one_size_slide_with_two_tall_blocks_has_no_title():
+    slide = one(*(ln("block", 40, y) for y in (100, 124, 300, 324)))
+    assert slide["title"] is None and slide["kind"] == "content"
+
+
+def near_body(count, **options):
+    block = stack(60, 18.0, 20.6, [40 + 21 * i for i in range(count)], [20] * count)
+    return one(*block, *stack(60, 15.96, 18.3, [300, 319, 338, 357], [60] * 4), options=options)["title"]
+
+
+def test_near_body_top_block_is_a_title_up_to_two_lines():
+    assert near_body(2) is not None
+    assert near_body(3) is None
+    assert near_body(3, near_title_lines=3) is not None
+
+
+def test_near_title_lines_from_yaml(tmp_path, capsys):
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"x")
+    out = tmp_path / "out"
+    args = [str(pdf), "--out", str(out)]
+
+    def title():
+        assert main(args, read=lambda _: [deck_k()]) == 0
+        capsys.readouterr()
+        return json.loads((out / "a.slides.json").read_text(encoding="utf-8"))["slides"][0]["title"]
+
+    assert title() is None
+    (out / "slides.yaml").write_text("near_title_lines: 4\n", encoding="utf-8")
+    assert len("".join(title().split())) == 192
+    (out / "slides.yaml").write_text("near_titel_lines: 4\n", encoding="utf-8")
+    assert main(args, read=lambda _: [deck_k()]) == 2
+    assert "near_titel_lines" in capsys.readouterr().err
+
+
 # ── الصور ──
 
 
@@ -707,7 +888,7 @@ def test_idempotence_force_and_changes(tmp_path, capsys):
     assert counts() == (0, 1)
 
 
-@pytest.mark.parametrize("old", [1, 2])
+@pytest.mark.parametrize("old", [1, 2, 3])
 def test_old_schema_output_is_rebuilt(tmp_path, capsys, old):
     pdf = make_pdf(tmp_path / "a.pdf")
     out = tmp_path / "out"
@@ -718,7 +899,7 @@ def test_old_schema_output_is_rebuilt(tmp_path, capsys, old):
     code, stdout, _ = run(capsys, pdf, "--out", out, "--check")
     assert code == 1 and "مخطط قديم" in stdout
     assert json.loads(run(capsys, pdf, "--out", out)[1])["written"] == 1
-    assert json.loads(target.read_text(encoding="utf-8"))["schema_version"] == 3
+    assert json.loads(target.read_text(encoding="utf-8"))["schema_version"] == 4
 
 
 def test_check_reports_without_writing(tmp_path, capsys):
