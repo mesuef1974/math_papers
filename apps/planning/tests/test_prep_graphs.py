@@ -19,10 +19,13 @@ from apps.papers import services as papers
 from apps.papers.domain.generators import REGISTRY
 from apps.papers.domain.graphs import Graph, NumberLine, Rectangle, Window
 from apps.papers.domain.remedial import RemedialPart, RemedialRecipe
+from apps.papers.selectors import print_profile
+from apps.papers.word.builder import build_docx
 from apps.planning import selectors
 from apps.planning.domain import prep_sheet as sheet_domain
 from apps.planning.domain.check_items import period_items, split_check_questions
 from apps.planning.prep_word import prep_docx
+from apps.planning.tests.prep_layout import assert_no_full_height_blank, assert_objective_rows_stay_together
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses")]
 
@@ -131,7 +134,11 @@ def test_prep_docx_puts_one_picture_per_graph_inside_its_question_cell(monkeypat
     checks = [r.check_assessment_graphs for r in sheet.objectives]
     assert (plane(),) in checks
 
-    body = Document(BytesIO(prep_docx(sheet, "معلم"))).element.body
+    document = Document(BytesIO(prep_docx(sheet, "معلم")))
+    # فقرات الصور لا تفصل صفّي الهدف ولا تعيد فاصلًا فارغًا بالارتفاع الكامل
+    assert_no_full_height_blank(document)
+    assert_objective_rows_stay_together(document, len(sheet.objectives))
+    body = document.element.body
     expected = [("خط أعداد", "السؤال 1"), *(("مستوى إحداثي", "تقييم بنائي") for c in checks if c)]
     expected.append(("شكل هندسي", "بطاقة خروج"))
     pictures = list(body.iter(qn("wp:inline")))
@@ -182,7 +189,7 @@ def test_entry_items_carry_the_question_graph_only(monkeypatch, teacher_client):
     assert Client().get(url).status_code == 401  # 403 لغير المعلم في `test_result_entry`
 
 
-def test_remedial_student_sheet_shows_the_part_graph():
+def test_remedial_student_sheet_shows_the_part_graph(django_user_model):
     problem = next(
         p
         for (course, _), fns in REGISTRY.items()
@@ -193,3 +200,14 @@ def test_remedial_student_sheet_shows_the_part_graph():
     part = RemedialPart(lesson="1.1", example=1, misses=1, error_kinds=(), problem=problem)
     paper = papers.remedial_paper(RemedialRecipe(course=GRADE10_SLUG, seed=3, parts=(part,)), "1.1")
     assert paper["questions"][0]["parts"][0]["graph"] == problem.graph
+
+    # ملف Word للورقة: صورة الرسم في متن المستند (الشعار في التذييل خارج المتن)
+    payload = {"papers": [paper], "profile": print_profile(django_user_model.objects.create(username="t"))}
+
+    def body_drawings(sheet: dict) -> int:
+        data = build_docx({**payload, "papers": [sheet]})
+        return len(Document(BytesIO(data)).element.body.findall(f".//{qn('w:drawing')}"))
+
+    bare = json.loads(json.dumps(paper))
+    bare["questions"][0]["parts"][0]["graph"] = None
+    assert body_drawings(paper) == body_drawings(bare) + 1
