@@ -37,7 +37,7 @@ export interface Triangle {
   part_labels?: { side: [string, string]; text: string }[]; // أجزاء من أضلاع في المتداخلين
 }
 
-// قطع بين نقاط مسماة: قطع المثلث الداخلية، أو المتوازيات والقواطع
+// قطع بين نقاط مسماة: قطع المثلث الداخلية، أو المتوازيات والقواطع، أو المستطيل ونموذج المساحة
 export interface Cuts {
   points: { name: string; x: number; y: number }[];
   segments: { ends: [[number, number], [number, number]]; arrows: number }[];
@@ -45,6 +45,11 @@ export interface Cuts {
   ticks: { side: [string, string]; count: number }[];
   squares: { vertex: string; arms: [string, string] }[];
   arcs: { vertex: string; arms: [string, string]; count: number }[];
+  anchors?: { name: string; x: number; y: number }[]; // نقاط لا يُرسم اسمها
+  vertices?: { name: string; x: number; y: number }[]; // رؤوس المستطيل المسماة
+  center?: [number, number] | null;
+  regions?: [number, number][][]; // المناطق المظللة
+  texts?: { x: number; y: number; text: string }[]; // نصوص مثبتة عند نقاطها
 }
 
 export interface Graph {

@@ -274,6 +274,9 @@ def triangle_layout(
     cuts قطع بين نقاط مسماة (figure.cuts): قطع المثلث الداخلية، أو المتوازيات والقواطع بلا مثلثات. اسم النقطة
     على ضلع المثلث خارجه على عمود الضلع، وعند تقاطع قاطع مع متوازٍ في الزاوية الخارجة عن القاطعين. تسمية الجزء
     عند منتصفه: خارج المثلث أو خارج القاطعين، وللقطعة الداخلية على أقرب جانبيها.
+    المستطيل (graphs.Rectangle) قطع بلا مثلثات: anchors نقاط لا يُرسم اسمها، وvertices رؤوس يُرسم اسمها بعيدًا عن
+    center، وتسمياته خارجه (وتسمية القطر فوقه)، وregions مضلعات مظللة تُرسم تحت كل شيء، وtexts نصوص مثبتة عند
+    نقاطها لا تنزلق: ما يقطعه خط أو نص منها يُرفض في الوضع الصارم.
     """
     cuts = cuts or {}
     cut_points, cut_lines = cuts.get("points", []), cuts.get("segments", [])
@@ -388,9 +391,12 @@ def triangle_layout(
         )
 
     # القطع: نقاطها المسماة وخطوطها وعلاماتها
-    spots = points | {p["name"]: pixel(p["x"], p["y"]) for p in cut_points}
+    hidden = cuts.get("anchors", []) + cuts.get("vertices", [])
+    spots = points | {p["name"]: pixel(p["x"], p["y"]) for p in cut_points + hidden}
     added = [pixel(p["x"], p["y"]) for p in cut_points]
     center = tuple(sum(axis) / len(added) for axis in zip(*added, strict=True)) if added else (0.0, 0.0)
+    middle_of_shape = pixel(*cuts["center"]) if cuts.get("center") else None
+    center = middle_of_shape or center
     lines = [[pixel(*end) for end in segment["ends"]] for segment in cut_lines]
     borders.extend((line[0], line[1]) for line in lines)
 
@@ -411,6 +417,7 @@ def triangle_layout(
         "parallels": [],
         "names": [],
         "labels": [],
+        "texts": [],
     }
     for item in cuts.get("ticks", []):
         middle, (ux, uy) = _between(*(spots[name] for name in item["side"]))
@@ -460,6 +467,15 @@ def triangle_layout(
                     return _away(a, b, ring)
         return None
 
+    # النصوص المثبتة عند نقاطها قبل غيرها، فيتجنبها ما بعدها
+    for item in cuts.get("texts", []):
+        spot = pixel(item["x"], item["y"])
+        box = _box(spot, item["text"], char_width)
+        if strict and not free(box):
+            raise CrowdedError(item["text"])
+        boxes.append(box)
+        cut["texts"].append((item["text"], spot, box))
+
     # أسماء نقاط القطع أولًا فتلاصق نقاطها
     for item in cut_points:
         name = item["name"]
@@ -494,11 +510,19 @@ def triangle_layout(
             ways = [way]
         elif triangles:  # قطعة داخلية: أقرب الجانبين
             ways = [(-uy, ux), (uy, -ux)]
+        elif middle_of_shape and math.dist(middle, middle_of_shape) < 0.5:  # القطر: فوقه أولًا
+            ways = [(-uy, ux) if ux < 0 else (uy, -ux)]
         else:
             ways = [_outward(middle, (ux, uy), center)]
         place_at, box = label_at(middle, ways, item["text"])
         boxes.append(box)
         cut["labels"].append((item["text"], place_at, box))
+    for item in cuts.get("vertices", []):
+        point = spots[item["name"]]
+        way = _unit(point[0] - center[0], point[1] - center[1])
+        place_at, box, _, _ = name_at(point, [way], item["name"])
+        boxes.append(box)
+        cut["names"].append((item["name"], place_at, box))
     for out in drawn:
         for item in out["shape"].get("labels", []) + out["shape"].get("part_labels", []):
             middle, _, normal = out["side_frame"](item["side"], points | out["place"])
@@ -573,6 +597,8 @@ def triangle_layout(
             "parallels": [path(arrow) for arrow in cut["parallels"]],
             "names": [(text, at(c), moved(box)) for text, c, box in cut["names"]],
             "labels": [(text, at(c), moved(box)) for text, c, box in cut["labels"]],
+            "texts": [(text, at(c), moved(box)) for text, c, box in cut["texts"]],
+            "regions": [path(pixel(*p) for p in region) for region in cuts.get("regions", [])],
         },
         "shapes": [
             {

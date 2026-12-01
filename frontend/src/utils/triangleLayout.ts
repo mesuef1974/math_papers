@@ -226,6 +226,8 @@ function outward([x, y]: Point, [ux, uy]: Point, [cx, cy]: Point): Point {
  * cuts قطع بين نقاط مسماة (figure.cuts): قطع المثلث الداخلية، أو المتوازيات والقواطع بلا مثلثات. اسم النقطة على
  * ضلع المثلث خارجه على عمود الضلع، وعند تقاطع قاطع مع متوازٍ في الزاوية الخارجة عن القاطعين. تسمية الجزء عند
  * منتصفه: خارج المثلث أو خارج القاطعين، وللقطعة الداخلية على أقرب جانبيها.
+ * المستطيل قطع بلا مثلثات: anchors نقاط لا يُرسم اسمها، وvertices رؤوس يُرسم اسمها بعيدًا عن center، وتسمياته
+ * خارجه (وتسمية القطر فوقه)، وregions مضلعات مظللة تُرسم تحت كل شيء، وtexts نصوص مثبتة عند نقاطها لا تنزلق.
  */
 export function triangleLayout(triangles: Triangle[], longest: number, charWidth: number, cuts?: Cuts) {
   const cutPoints = cuts?.points ?? [];
@@ -330,8 +332,14 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
 
   // القطع: نقاطها المسماة وخطوطها وعلاماتها
   const added = cutPoints.map((p) => pixel(p.x, p.y));
-  const spots = new Map<string, Point>([...points, ...cutPoints.map((p, i): [string, Point] => [p.name, added[i]])]);
-  const center: Point = [
+  const vertices = cuts?.vertices ?? [];
+  const spots = new Map<string, Point>([
+    ...points,
+    ...cutPoints.map((p, i): [string, Point] => [p.name, added[i]]),
+    ...[...(cuts?.anchors ?? []), ...vertices].map((p): [string, Point] => [p.name, pixel(p.x, p.y)]),
+  ]);
+  const middleOfShape = cuts?.center ? pixel(...cuts.center) : null;
+  const center: Point = middleOfShape ?? [
     added.reduce((sum, p) => sum + p[0], 0) / added.length,
     added.reduce((sum, p) => sum + p[1], 0) / added.length,
   ];
@@ -394,6 +402,12 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     return null;
   };
 
+  // النصوص المثبتة عند نقاطها قبل غيرها، فيتجنبها ما بعدها
+  const cutTexts = (cuts?.texts ?? []).map(({ x, y, text }) => {
+    const spot = pixel(x, y);
+    return keep({ text, center: spot, box: boxAt(spot, text, charWidth) });
+  });
+
   // أسماء نقاط القطع أولًا فتلاصق نقاطها
   const cutNames = cutPoints.map(({ name }) => {
     const point = spots.get(name)!;
@@ -421,9 +435,17 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
     const [ux, uy] = along;
     const way = outside(start, end);
     // قطعة داخلية: أقرب الجانبين
-    const ways: Point[] = way ? [way] : triangles.length ? [[-uy, ux], [uy, -ux]] : [outward(middle, along, center)];
+    // القطر (منتصفه مركز المستطيل): فوقه أولًا
+    const diagonal = middleOfShape && Math.hypot(middle[0] - center[0], middle[1] - center[1]) < 0.5;
+    const apart: Point[] = diagonal ? [ux < 0 ? [-uy, ux] : [uy, -ux]] : [outward(middle, along, center)];
+    const ways: Point[] = way ? [way] : triangles.length ? [[-uy, ux], [uy, -ux]] : apart;
     const { center: at, box } = labelAt(middle, ways, text);
     return keep({ text, center: at, box });
+  });
+  const vertexNames = vertices.map(({ name }) => {
+    const [x, y] = spots.get(name)!;
+    const { center: at, box } = nameAt([x, y], [unit(x - center[0], y - center[1])], name);
+    return keep({ name, center: at, box });
   });
   const sideLabels = drawn.map(({ shape, place, sideFrame }) =>
     [...shape.labels, ...(shape.part_labels ?? [])].map(({ side, text }) => {
@@ -507,7 +529,9 @@ export function triangleLayout(triangles: Triangle[], longest: number, charWidth
         const [[x1, y1], [x2, y2]] = [at(points[0]), at(points[1])];
         return { side, x1, y1, x2, y2 };
       }),
-      names: cutNames.map(({ name, center, box }) => ({ name, ...placed(center, box) })),
+      names: [...cutNames, ...vertexNames].map(({ name, center, box }) => ({ name, ...placed(center, box) })),
+      texts: cutTexts.map(({ text, center, box }) => ({ text, ...placed(center, box) })),
+      regions: (cuts?.regions ?? []).map((region) => ({ d: `${path(region.map((p) => pixel(...p)))}Z` })),
       labels: cutLabels.map(({ text, center, box }) => ({ text, ...placed(center, box) })),
     },
     shapes: drawn.map(({ corners, outline, squares, arcs, parallels, ticks }, i) => ({

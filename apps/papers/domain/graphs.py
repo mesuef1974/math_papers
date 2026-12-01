@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import string
 from collections.abc import Callable
@@ -162,7 +163,7 @@ TRIANGLE = "triangle"
 TOLERANCE = 1e-3  # سماحية الهندسة نسبةً إلى طول الضلع
 LABEL_LENGTH = 10
 # ما يرسمه عارض Word من الحروف (GLYPHS)، فلا تقبل التسمية حرفًا يسقط من الصورة
-LABEL_CHARS = frozenset(string.ascii_letters + string.digits + " +-−=./()°²√")
+LABEL_CHARS = frozenset(string.ascii_letters + string.digits + " +-−=./()°²√?")
 # مقاس حروف الأشكال في صورة Word (بكسل CSS)
 LABEL_SIZE = 10  # ارتفاع الحرف الكبير
 GLYPH_ADVANCE = 5.6  # المسافة بين حرفين على صندوق ارتفاعه 6
@@ -636,6 +637,261 @@ class Transversals:
         ]
         cuts["labels"] = [{"side": [a, b], "text": t} for a, b, t in self.labels.values()]
         return _figure_dict([], cuts)
+
+
+MAX_PARTS = 3  # أعمدة نموذج المساحة أو صفوفه على الأكثر
+
+
+class Rectangle:
+    """مستطيل أضلاعه توازي المحورين، رؤوسه A ثم B ثم C ثم D من الأسفل الأيسر عكس عقارب الساعة.
+
+    names=None يخفي الأسماء وتبقى ABCD مرجعًا للأضلاع. محتواه كله في figure.cuts، ونقاطه في anchors (لا يُرسم
+    اسمها) أو vertices (يُرسم)، فلا مثلثات فيه ولا مسار عرض غير مسار المثلث.
+    """
+
+    def __init__(self, width: float, height: float, names: str | None = None) -> None:
+        if not all(math.isfinite(v) for v in (width, height)):
+            raise ValueError("بُعدا المستطيل موجبان")
+        letters = "ABCD" if names is None else names
+        if len(letters) != 4 or len(set(letters)) != 4 or not set(letters) <= set(string.ascii_uppercase):
+            raise ValueError("أربعة أحرف لاتينية كبيرة مختلفة للرؤوس")
+        # الفحص على المقرَّب لأنه ما يُرسم: بُعد يصير صفرًا أو يضمحل أمام الآخر لا شكل له
+        self.width, self.height = round(float(width), 4), round(float(height), 4)
+        shorter, longer = sorted((self.width, self.height))
+        if longer <= 0 or shorter <= TOLERANCE * longer:
+            raise ValueError("بُعدا المستطيل موجبان، ولا يضمحل أحدهما أمام الآخر")
+        self.names, self.shown = letters, names is not None
+        w, h = self.width, self.height
+        self.corners: dict[str, Point] = dict(
+            zip(letters, ((0.0, 0.0), (w, 0.0), (w, h), (0.0, h)), strict=True)
+        )
+        self.labels: dict[frozenset[str], tuple[str, str, str]] = {}
+        self.right_angles = False
+        self.diagonal: tuple[str, str, str] | None = None
+        self.inner: tuple[float, str | None, str, str, str] | None = None
+        self.parts: tuple[list[float], list[float], list[str], list[str]] | None = None
+        self.cells: dict[tuple[int, int], str] = {}
+        self.shaded: list[tuple[int, int]] = []
+
+    def _check_alone(self) -> None:
+        if self.diagonal or self.inner or self.parts:
+            raise ValueError("قطر واحد أو مستطيل داخلي واحد أو نموذج مساحة واحد، ولا يجتمع اثنان")
+
+    def _check_edge_texts(self, labels: dict, column_texts: list[str], row_texts: list[str]) -> None:
+        """الحافة العليا والجانبية تُسمَّيان كاملتين أو بأجزائهما، لا الاثنين."""
+        a, _, c, d = self.names
+        if (any(column_texts) and frozenset((d, c)) in labels) or (
+            any(row_texts) and frozenset((a, d)) in labels
+        ):
+            raise ValueError("تسمية الحافة كاملة لا تجتمع مع تسمية أجزائها")
+
+    def label_side(self, start: str, end: str, text: str) -> Rectangle:
+        sides = [set(pair) for pair in zip(self.names, self.names[1:] + self.names[0], strict=True)]
+        if start == end or {start, end} not in sides:
+            raise ValueError(f"لا ضلع باسم {start}{end}")
+        Triangle._check_text(text)
+        labels = {**self.labels, frozenset((start, end)): (start, end, text)}
+        if self.parts:
+            self._check_edge_texts(labels, self.parts[2], self.parts[3])
+        self.labels = labels
+        return self
+
+    def mark_right_angles(self) -> Rectangle:
+        self.right_angles = True
+        return self
+
+    def add_diagonal(self, start: str, end: str, text: str | None = None) -> Rectangle:
+        """قطر واحد بين رأسين متقابلين، بتسمية اختيارية عند منتصفه."""
+        a, b, c, d = self.names
+        if start == end or {start, end} not in ({a, c}, {b, d}):
+            raise ValueError(f"{start}{end} ليس قطرًا")
+        self._check_alone()
+        if text is not None:
+            Triangle._check_text(text)
+        self.diagonal = (start, end, text or "")
+        return self
+
+    def add_inner(
+        self,
+        margin: float,
+        shade: str | None = None,
+        margin_text: str | None = None,
+        width_text: str | None = None,
+        height_text: str | None = None,
+    ) -> Rectangle:
+        """مستطيل داخلي بهامش واحد من الجهات الأربع؛ shade يظلل الإطار (frame) أو الداخل (inner).
+
+        عرض الهامش يُسمّى على آخر الحافة العليا، يحدّه امتداد الضلع الأيمن الداخلي إليها فيُقرأ مهما ضاق الإطار.
+        """
+        self._check_alone()
+        least = TOLERANCE * max(self.width, self.height)
+        margin = round(float(margin), 4)  # المقرَّب هو ما يُرسم
+        if not (
+            math.isfinite(margin) and margin > least and min(self.width, self.height) - 2 * margin > least
+        ):
+            raise ValueError("الهامش موجب ويترك مستطيلًا داخليًا موجب البعدين")
+        if shade not in (None, "frame", "inner"):
+            raise ValueError("المظلل الإطار frame أو الداخل inner")
+        for text in (margin_text, width_text, height_text):
+            if text is not None:
+                Triangle._check_text(text)
+        self.inner = (margin, shade, margin_text or "", width_text or "", height_text or "")
+        return self
+
+    def split(
+        self,
+        columns: list[float],
+        rows: list[float],
+        column_texts: list[str] | None = None,
+        row_texts: list[str] | None = None,
+        cells: dict[tuple[int, int], str] | None = None,
+        shaded: list[tuple[int, int]] | None = None,
+    ) -> Rectangle:
+        """نموذج المساحة: أعمدة من اليسار وصفوف من الأعلى بأبعادها الحقيقية، والخلية (عمود، صف) من الصفر.
+
+        التسمية الفارغة "" لا تُكتب. نص الخلية في مركزها، ولا يُقبل إن لم يتسع له صندوقها في أصغر رسم.
+        """
+        self._check_alone()
+        edges = []  # حدود الأعمدة ثم الصفوف كما تُرسم
+        for parts, total in ((columns, self.width), (rows, self.height)):
+            if not 1 <= len(parts) <= MAX_PARTS or not all(math.isfinite(v) and v > 0 for v in parts):
+                raise ValueError("من جزء إلى ثلاثة أجزاء موجبة في كل اتجاه")
+            if abs(sum(parts) - total) > TOLERANCE * total:
+                raise ValueError("مجموع أجزاء التقسيم لا يطابق بُعد المستطيل")
+            bounds = _bounds(parts, total)
+            if any(end - start <= TOLERANCE * total for start, end in itertools.pairwise(bounds)):
+                raise ValueError("جزء من التقسيم يضمحل أو يتجاوز بُعد المستطيل")
+            edges.append(bounds)
+        texts = []
+        for given, parts in ((column_texts, columns), (row_texts, rows)):
+            given = list(given) if given else [""] * len(parts)
+            if len(given) != len(parts):
+                raise ValueError("تسمية لكل جزء")
+            for text in filter(None, given):
+                Triangle._check_text(text)
+            texts.append(given)
+        self._check_edge_texts(self.labels, *texts)
+        cells, shaded = dict(cells or {}), list(dict.fromkeys(shaded or []))
+        for column, row in [*cells, *shaded]:
+            if not (0 <= column < len(columns) and 0 <= row < len(rows)):
+                raise ValueError(f"الخلية ({column}, {row}) خارج الشبكة")
+        for (column, row), text in cells.items():
+            Triangle._check_text(text)
+            (left, right), (above, below) = (
+                bounds[at : at + 2] for bounds, at in zip(edges, (column, row), strict=True)
+            )
+            self._check_cell(right - left, below - above, text)
+        self.parts = ([float(v) for v in columns], [float(v) for v in rows], *texts)
+        self.cells, self.shaded = cells, shaded
+        return self
+
+    def _check_cell(self, width: float, height: float, text: str) -> None:
+        # figure_layout يستورد من هذا الملف، فاستيراد ثوابت صندوق النص منه هنا
+        from .figure_layout import BOX_HEIGHT, BOX_PAD, CHAR_WIDTHS, GAP
+
+        scale = TRIANGLE_SIDE_COMPACT / max(self.width, self.height)
+        wide = len(text) * max(CHAR_WIDTHS) + 2 * (BOX_PAD + GAP)
+        if width * scale <= wide or height * scale <= BOX_HEIGHT + 2 * GAP:
+            raise ValueError(f"نص الخلية {text!r} لا يتسع له صندوقها")
+
+    def as_dict(self) -> dict[str, Any]:
+        """المفاتيح الجديدة في figure.cuts يكتبها هذا الباني وحده، فبصمات الأشكال الأخرى لا تتغير."""
+        w, h = self.width, self.height
+        corners = [{"name": n, "x": px, "y": py} for n, (px, py) in self.corners.items()]
+        cuts: dict[str, Any] = _empty_cuts() | {
+            "anchors": [] if self.shown else corners,
+            "vertices": corners if self.shown else [],
+            "center": _rounded((w / 2, h / 2)),
+            "regions": [],
+            "texts": [],
+        }
+
+        def line(start: Point, end: Point) -> None:
+            cuts["segments"].append({"ends": [_rounded(start), _rounded(end)], "arrows": 0})
+
+        def outline(ring: list[Point]) -> None:
+            for start, end in zip(ring, ring[1:] + ring[:1], strict=True):
+                line(start, end)
+
+        def anchor(name: str, point: Point) -> str:
+            x, y = _rounded(point)
+            cuts["anchors"].append({"name": name, "x": x, "y": y})
+            return name
+
+        def label(start: str, end: str, text: str) -> None:
+            if text:
+                cuts["labels"].append({"side": [start, end], "text": text})
+
+        def write(point: Point, text: str) -> None:
+            if text:
+                x, y = _rounded(point)
+                cuts["texts"].append({"x": x, "y": y, "text": text})
+
+        def shade(ring: list[Point]) -> None:
+            cuts["regions"].append([_rounded(point) for point in ring])
+
+        ring = list(self.corners.values())
+        outline(ring)
+        for start, end, text in self.labels.values():
+            label(start, end, text)
+        if self.right_angles:
+            cuts["squares"] = [
+                {"vertex": name, "arms": [self.names[i - 1], self.names[(i + 1) % 4]]}
+                for i, name in enumerate(self.names)
+            ]
+        if self.diagonal:
+            start, end, text = self.diagonal
+            line(self.corners[start], self.corners[end])
+            label(start, end, text)
+        if self.inner:
+            m, shaded, margin_text, width_text, height_text = self.inner
+            inner = [(m, m), (w - m, m), (w - m, h - m), (m, h - m)]
+            outline(inner)
+            if shaded == "inner":
+                shade(inner)
+            elif shaded == "frame":  # مضلع واحد: المحيط الخارجي ثم الداخلي بعكس اتجاهه
+                shade([*ring, ring[0], inner[0], *reversed(inner)])
+            if margin_text:
+                line((w - m, h - m), (w - m, h))
+                label(anchor("_m", (w - m, h)), self.names[2], margin_text)
+            write((w / 2, m + (h - 2 * m) / 4), width_text)
+            write((m + (w - 2 * m) / 4, h / 2), height_text)
+        if self.parts:
+            columns, rows, column_texts, row_texts = self.parts
+            xs = _bounds(columns, w)
+            ys = [h - done for done in _bounds(rows, h)]  # من الأعلى
+            for x in xs[1:-1]:
+                line((x, 0.0), (x, h))
+            for y in ys[1:-1]:
+                line((0.0, y), (w, y))
+            top = [anchor(f"_c{i}", (x, h)) for i, x in enumerate(xs)]
+            left = [anchor(f"_r{i}", (0.0, y)) for i, y in enumerate(ys)]
+            for names, texts in ((top, column_texts), (left, row_texts)):
+                for start, end, text in zip(names, names[1:], texts, strict=False):
+                    label(start, end, text)
+
+            def cell(column: int, row: int) -> list[Point]:
+                x0, x1, y0, y1 = xs[column], xs[column + 1], ys[row + 1], ys[row]
+                return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+            for at in self.shaded:
+                shade(cell(*at))
+            for at, text in self.cells.items():
+                (x0, y0), _, (x1, y1), _ = cell(*at)
+                write(((x0 + x1) / 2, (y0 + y1) / 2), text)
+        return _figure_dict([], cuts)
+
+
+def _rounded(point: Point) -> list[float]:
+    return [round(float(v), 4) for v in point]
+
+
+def _bounds(parts: list[float], total: float) -> list[float]:
+    """حدود أجزاء التقسيم كما تُرسم، من الصفر إلى البُعد: يتحقق منها split ويرسمها as_dict.
+
+    الحد الأخير البُعد نفسه لا مجموع الأجزاء (يخالفه ضمن السماحية)، فما قبله يجب أن يبقى دونه.
+    """
+    return [0.0, *(round(float(done), 4) for done in itertools.accumulate(parts[:-1])), total]
 
 
 def is_triangle(graph: dict[str, Any] | None) -> bool:

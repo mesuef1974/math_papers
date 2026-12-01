@@ -115,8 +115,14 @@ class CutArcsOut(CutSquareOut):
     count: int = Field(ge=1, le=3)
 
 
+class PointTextOut(Schema):
+    x: float
+    y: float
+    text: str
+
+
 class CutsOut(Schema):
-    """قطع بين نقاط مسماة: قطع المثلث الداخلية، أو المتوازيات والقواطع."""
+    """قطع بين نقاط مسماة: قطع المثلث الداخلية، أو المتوازيات والقواطع، أو المستطيل ونموذج المساحة."""
 
     points: list[VertexOut] = []
     segments: list[CutSegmentOut] = []
@@ -124,6 +130,11 @@ class CutsOut(Schema):
     ticks: list[SideTicksOut] = []
     squares: list[CutSquareOut] = []
     arcs: list[CutArcsOut] = []
+    anchors: list[VertexOut] = []  # نقاط لا يُرسم اسمها
+    vertices: list[VertexOut] = []  # رؤوس المستطيل المسماة
+    center: tuple[float, float] | None = None
+    regions: list[list[tuple[float, float]]] = []  # المناطق المظللة
+    texts: list[PointTextOut] = []  # نصوص مثبتة عند نقاطها
 
 
 class FigureOut(Schema):

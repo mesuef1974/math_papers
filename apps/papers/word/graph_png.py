@@ -29,6 +29,7 @@ PAD = 22
 LINE_HEIGHT = 48  # ارتفاع رسم خط الأعداد
 LINE_AXIS = 18  # موضع الخط من أعلى الرسم؛ الأعداد تحته
 INK = 0  # أسود
+SHADE = 217  # رمادي المنطقة المظللة؛ النص الأسود فوقه مقروء في الطباعة
 GRID = 153  # رمادي الشبكة
 SOFT = 85  # رمادي أرقام المحاور
 
@@ -112,6 +113,21 @@ class Canvas:
                     self.buf[row + x] = 255
                 else:
                     self.buf[row + x] = min(self.buf[row + x], level)
+
+    def fill(self, corners: list[tuple[float, float]], level: int) -> None:
+        """مضلع مصمت بقاعدة الزوجي والفردي على مراكز البكسلات."""
+        edges = list(zip(corners, corners[1:] + corners[:1], strict=True))
+        ys = [y for _, y in corners]
+        for y in range(max(int(min(ys)), 0), min(int(max(ys)) + 1, self.h)):
+            cy = y + 0.5
+            crossings = sorted(
+                x0 + (cy - y0) * (x1 - x0) / (y1 - y0)
+                for (x0, y0), (x1, y1) in edges
+                if (y0 <= cy) != (y1 <= cy)
+            )
+            for start, end in zip(crossings[::2], crossings[1::2], strict=True):
+                for x in range(max(round(start), 0), min(round(end), self.w)):
+                    self.darken(x, y, 1.0, level)
 
     def line(
         self,
@@ -280,6 +296,8 @@ def render_triangle(graph: dict[str, Any], compact: bool = False) -> tuple[bytes
         return point[0] * K, point[1] * K
 
     texts: list[tuple[str, Point]] = []
+    for region in layout["cuts"]["regions"]:  # تحت الخطوط والنصوص
+        canvas.fill([scaled(point) for point in region], SHADE)
     for shape in layout["shapes"]:
         for line in shape["outline"]:
             canvas.polyline([scaled(point) for point in line], 1.8 * K)
@@ -296,7 +314,7 @@ def render_triangle(graph: dict[str, Any], compact: bool = False) -> tuple[bytes
         canvas.polyline([scaled(point) for point in path], 1.3 * K)
     for start, end in cuts["ticks"]:
         canvas.line(scaled(start), scaled(end), 1.3 * K)
-    texts += [(text, center) for text, center, _ in cuts["names"] + cuts["labels"]]
+    texts += [(text, center) for text, center, _ in cuts["names"] + cuts["labels"] + cuts["texts"]]
     # بلا هالة بيضاء: الهندسة تضمن ألا يقطع نص خطًّا، فلا يُمحى شيء
     for text, point in texts:
         px, py = scaled(point)
