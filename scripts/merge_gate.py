@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""بوابة الدمج الآلي: تقرّر هل يُفعَّل `gh pr merge --auto` على طلب معيّن أم يبقى يدويًا. لا تدمج بنفسها.
+"""بوابة الدمج الآلي: تقرّر هل يُدمج طلب معيّن آليًا أم يبقى يدويًا، وهي الطريق الوحيد إلى `gh pr merge`.
 
 الشروط (كلها لازمة):
   1. سطر اعتماد المالك في وصف الطلب مربوط برأس الطلب الحالي (scripts/approval.py).
@@ -8,8 +8,13 @@
   3. كل فحوص CI خضراء (لا PENDING ولا FAILURE)، بآخر تشغيل لكل فحص: تشغيل قديم أُعيد بعده لا يُحسب.
      حالة «نافذة النشر» مستثناة: هي فحص مطلوب على main، فالدمج المفعَّل ينتظرها ويُنفَّذ عند فتح النافذة.
 
+مع `--enable` والشروط مستوفاة، والدمج في الحالين squash مربوط بالرأس الذي فُحص (`--match-head-commit`):
+  - GitHub ينتظر شيئًا (فحصًا مطلوبًا أو «نافذة النشر»): يُفعَّل auto-merge وGitHub يدمج حين يكتمل.
+  - GitHub لا ينتظر شيئًا (حالة الطلب CLEAN): يرفض auto-merge، فتدمج البوابة مباشرة (قرار المالك 2026-12-01).
+    حماية الفرع على GitHub سارية في الحالين: الدمج بلا `--admin`.
+
 الاستعمال:  python scripts/merge_gate.py <رقم الطلب> [--repo owner/name] [--enable]
-الخروج:     0 مسموح (أو فُعِّل)، 1 ممنوع يبقى يدويًا، 2 خطأ gh/شبكة.
+الخروج:     0 مسموح (أو فُعِّل أو دُمج)، 1 ممنوع يبقى يدويًا، 2 خطأ gh/شبكة أو رفض GitHub للدمج.
 """
 
 from __future__ import annotations
@@ -51,11 +56,21 @@ ALWAYS_FORBIDDEN = (
 )
 FAILING = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"}
 PENDING = {"PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "REQUESTED", "WAITING"}
+FIELDS = "body,files,statusCheckRollup,headRefOid,mergeStateStatus"
+MERGEABLE_NOW = "CLEAN"  # حالة GitHub حين لا ينتظر الطلب شيئًا: يرفض auto-merge ويقبل الدمج المباشر
 
 
 def gh_json(args: list[str]) -> dict:
     out = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", check=True)
     return json.loads(out.stdout)
+
+
+def gh_run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def load(pr: str, repo: str | None) -> dict:
+    return gh_json(["pr", "view", pr, "--json", FIELDS] + (["--repo", repo] if repo else []))
 
 
 def forbidden_globs() -> tuple[str, ...]:
@@ -105,13 +120,8 @@ def check_reasons(checks: list[dict]) -> list[str]:
     return reasons
 
 
-def evaluate(pr: str, repo: str | None) -> tuple[bool, list[str]]:
+def evaluate(data: dict) -> tuple[bool, list[str]]:
     reasons: list[str] = []
-    args = ["pr", "view", pr, "--json", "body,files,statusCheckRollup,headRefOid"]
-    if repo:
-        args += ["--repo", repo]
-    data = gh_json(args)
-
     head = data.get("headRefOid") or ""
     heads = approved_heads(data.get("body") or "")
     if not heads:
@@ -135,6 +145,54 @@ def evaluate(pr: str, repo: str | None) -> tuple[bool, list[str]]:
     return (not reasons), reasons
 
 
+def merge_command(pr: str, repo: str | None, head: str, *, auto: bool) -> list[str]:
+    """squash طريقة الدمج الوحيدة في المستودع، وgh يطلبها صريحة خارج الطرفية التفاعلية.
+    الربط بالرأس: دفعٌ بين الفحص والدمج يُفشل الأمر بدل أن يُدمج ما لم يُعتمد."""
+    cmd = ["gh", "pr", "merge", pr, *(["--auto"] if auto else []), "--squash", "--match-head-commit", head]
+    return cmd + (["--repo", repo] if repo else [])
+
+
+def said(proc: subprocess.CompletedProcess) -> str:
+    return (proc.stderr or proc.stdout or "").strip() or f"gh خرج بالرمز {proc.returncode}"
+
+
+def merge(pr: str, repo: str | None, data: dict) -> tuple[int, str]:
+    """يعيد (رمز الخروج، الرسالة). `data` طلبٌ أجازه `evaluate`؛ الدمج المباشر للحالة CLEAN وحدها."""
+    head = data["headRefOid"]
+    if data.get("mergeStateStatus") != MERGEABLE_NOW:
+        proc = gh_run(merge_command(pr, repo, head, auto=True))
+        if proc.returncode == 0:
+            return 0, "[تفعيل] auto-merge مفعّل؛ GitHub يدمج حين تخضرّ الفحوص المطلوبة، ومنها «نافذة النشر»"
+        # الرفض إما لأن آخر فحص اكتمل بين القراءة والتفعيل فصار الطلب CLEAN، وإما خطأ حقيقي: تحسم القراءة الثانية.
+        refusal = said(proc)
+        data = load(pr, repo)
+        ok, reasons = evaluate(data)
+        if not ok or data.get("headRefOid") != head or data.get("mergeStateStatus") != MERGEABLE_NOW:
+            state = data.get("mergeStateStatus") or "؟"
+            detail = "، ".join(reasons) or f"حالة الطلب {state}"
+            return 2, f"[خطأ] تعذّر تفعيل auto-merge ({detail}): {refusal}"
+    proc = gh_run(merge_command(pr, repo, head, auto=False))
+    if proc.returncode != 0:
+        return 2, f"[خطأ] الطلب أخضر كله لكن تعذّر دمجه مباشرة: {said(proc)}"
+    return 0, f"[دمج] لا ينتظر GitHub شيئًا على الطلب، فدُمج مباشرة على الرأس {head[:8]}"
+
+
+def decide(pr: str, repo: str | None, enable: bool) -> int:
+    data = load(pr, repo)
+    ok, reasons = evaluate(data)
+    if not ok:
+        print(f"[ممنوع] الطلب #{pr} يبقى دمجًا يدويًا:")
+        for r in reasons:
+            print(f"  - {r}")
+        return 1
+    print(f"[مسموح] الطلب #{pr} يستوفي شروط الدمج الآلي")
+    if not enable:
+        return 0
+    code, message = merge(pr, repo, data)
+    print(message, file=sys.stderr if code else sys.stdout)
+    return code
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("pr")
@@ -142,24 +200,10 @@ def main() -> int:
     ap.add_argument("--enable", action="store_true")
     args = ap.parse_args()
     try:
-        ok, reasons = evaluate(args.pr, args.repo)
+        return decide(args.pr, args.repo, args.enable)
     except (subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         print(f"[خطأ] {exc}", file=sys.stderr)
         return 2
-    if ok:
-        print(f"[مسموح] الطلب #{args.pr} يستوفي شروط الدمج الآلي")
-        if args.enable:
-            # squash طريقة الدمج الوحيدة في المستودع، وgh يطلبها صريحة خارج الطرفية التفاعلية.
-            cmd = ["gh", "pr", "merge", args.pr, "--auto", "--squash"] + (
-                ["--repo", args.repo] if args.repo else []
-            )
-            subprocess.run(cmd, check=True)
-            print("[تفعيل] auto-merge مفعّل؛ GitHub يدمج حين تخضرّ الفحوص المطلوبة، ومنها «نافذة النشر»")
-        return 0
-    print(f"[ممنوع] الطلب #{args.pr} يبقى دمجًا يدويًا:")
-    for r in reasons:
-        print(f"  - {r}")
-    return 1
 
 
 if __name__ == "__main__":
