@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitMath } from "./mathText";
+import { attachPunctuation, splitMath } from "./mathText";
 
 describe("splitMath", () => {
   it("يفصل الرياضيات السطرية عن النص", () => {
@@ -27,5 +27,39 @@ describe("splitMath", () => {
 
   it("علامة غير مغلقة تبقى نصًا", () => {
     expect(splitMath("نص $ناقص")).toEqual([{ math: false, display: false, value: "نص $ناقص" }]);
+  });
+});
+
+describe("attachPunctuation", () => {
+  const units = (text: string) =>
+    attachPunctuation(splitMath(text)).map((unit) => (unit.math ? `${unit.lead}[${unit.value}]${unit.tail}` : unit.value));
+
+  it("يضمّ علامة الترقيم الملاصقة إلى المعادلة التي قبلها", () => {
+    expect(units("للدالة $f$. ثم")).toEqual(["للدالة ", "[f].", " ثم"]);
+    expect(units("$a$، $b$؛ $c$؟")).toEqual(["[a]،", " ", "[b]؛", " ", "[c]؟"]);
+    expect(units("أوجد $x$:")).toEqual(["أوجد ", "[x]:"]);
+  });
+
+  it("يضمّ القوس المفتوح قبلها والمغلق بعدها، وسلسلة العلامات كلها", () => {
+    expect(units("النقطة ($x$).")).toEqual(["النقطة ", "([x])."]);
+    expect(units("«$y$»، ثم")).toEqual(["«[y]»،", " ثم"]);
+    expect(units("$a$)($b$")).toEqual(["[a])", "([b]"]);
+  });
+
+  it("ما يفصله فراغ أو حرف عن المعادلة يبقى في النص", () => {
+    expect(units("قيمة $x$ . ثم")).toEqual(["قيمة ", "[x]", " . ثم"]);
+    expect(units("( $x$ )")).toEqual(["( ", "[x]", " )"]);
+    expect(units("$x$و$y$")).toEqual(["[x]", "و", "[y]"]);
+  });
+
+  it("المعروضة لا تأخذ علامة، والنص الذي فرغ يُحذف، ولا يضيع حرف", () => {
+    expect(units("حل $$x$$. ثم")).toEqual(["حل ", "[x]", ". ثم"]);
+    expect(units("$x$.")).toEqual(["[x]."]);
+    for (const text of ["للدالة ($f$)، ثم $g$. و$$h$$؟", "$a$)($b$", "بلا رياضيات."]) {
+      const joined = attachPunctuation(splitMath(text))
+        .map((unit) => (unit.math ? `${unit.lead}${unit.display ? "$$" : "$"}${unit.value}${unit.display ? "$$" : "$"}${unit.tail}` : unit.value))
+        .join("");
+      expect(joined).toBe(text);
+    }
   });
 });
