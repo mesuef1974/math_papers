@@ -96,36 +96,22 @@ def test_prep_docx_has_no_full_height_blank_paragraph_to_spill_a_page(objectives
     from io import BytesIO
 
     from docx import Document
-    from docx.oxml.ns import qn
 
     from apps.planning.prep_word import prep_docx
+    from apps.planning.tests.prep_layout import assert_no_full_height_blank
 
-    document = Document(BytesIO(prep_docx(_sheet(objectives), "معلم")))
-    body = list(document.element.body)
-    blanks = [c for c in body if c.tag == qn("w:p") and not "".join(c.itertext()).strip()]
-    for blank in blanks:
-        spacing = blank.find(qn("w:pPr")).find(qn("w:spacing"))
-        assert spacing.get(qn("w:lineRule")) == "exact" and int(spacing.get(qn("w:line"))) <= 120
-    assert [c.tag.split("}")[1] for c in body] == ["tbl", "p", "tbl", "p", "tbl", "p", "sectPr"]
-    last = blanks[-1].find(qn("w:pPr")).find(qn("w:spacing"))
-    assert int(last.get(qn("w:line"))) <= 20
-    assert b'w:br w:type="page"' not in document.element.xml.encode()
+    assert_no_full_height_blank(Document(BytesIO(prep_docx(_sheet(objectives), "معلم"))))
 
 
 def test_each_objective_keeps_its_teach_and_check_rows_on_one_page():
     from io import BytesIO
 
     from docx import Document
-    from docx.oxml.ns import qn
 
     from apps.planning.prep_word import prep_docx
+    from apps.planning.tests.prep_layout import assert_objective_rows_stay_together
 
-    document = Document(BytesIO(prep_docx(_sheet(3), "معلم")))
-    rows = document.tables[0].rows[13:19]
-    for index, row in enumerate(rows):
-        assert row._tr.find(qn("w:trPr")).find(qn("w:cantSplit")) is not None
-        keeps = row._tr.find(".//" + qn("w:keepNext")) is not None
-        assert keeps == (index % 2 == 0)  # صف التعليم يلصق بصف التحقق الذي بعده فقط
+    assert_objective_rows_stay_together(Document(BytesIO(prep_docx(_sheet(3), "معلم"))), 3)
 
 
 def test_template_header_carries_the_ministry_logo_and_footer_keeps_the_year_field():

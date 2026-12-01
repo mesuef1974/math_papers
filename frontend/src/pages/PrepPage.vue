@@ -366,12 +366,15 @@ watch(selected, (value, previous) => {
               <td class="activity">{{ objective.teach_activity }}</td>
               <td class="activity">
                 {{ objective.teach_assessment }}
-                <GraphPlot
-                  v-for="(graph, g) in objective.teach_assessment_graphs"
-                  :key="g"
-                  :graph="graph"
-                  compact
-                />
+                <!-- كتلة تحت النص: جذر GraphPlot سطري فلا يلتصق بآخر سطر من السؤال -->
+                <div v-if="objective.teach_assessment_graphs?.length" class="question-graphs">
+                  <GraphPlot
+                    v-for="(graph, g) in objective.teach_assessment_graphs"
+                    :key="g"
+                    :graph="graph"
+                    compact
+                  />
+                </div>
               </td>
               <td rowspan="2">
                 {{ objective.teach_minutes + objective.check_minutes }} د
@@ -381,12 +384,15 @@ watch(selected, (value, previous) => {
               <td class="activity">{{ objective.check_activity }}</td>
               <td>
                 {{ objective.check_assessment }}
-                <GraphPlot
-                  v-for="(graph, g) in objective.check_assessment_graphs"
-                  :key="g"
-                  :graph="graph"
-                  compact
-                />
+                <!-- كتلة تحت النص: جذر GraphPlot سطري فلا يلتصق بآخر سطر من السؤال -->
+                <div v-if="objective.check_assessment_graphs?.length" class="question-graphs">
+                  <GraphPlot
+                    v-for="(graph, g) in objective.check_assessment_graphs"
+                    :key="g"
+                    :graph="graph"
+                    compact
+                  />
+                </div>
               </td>
             </tr>
             <tr

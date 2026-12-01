@@ -346,7 +346,13 @@ describe("PrepPage", () => {
     const plots = wrapper.findAllComponents(GraphPlot);
     expect(plots).toHaveLength(3);
     expect(plots.every((p) => p.props("compact"))).toBe(true);
-    expect(plots[1].element.closest("td")?.textContent).toContain(sheet.objectives[1].check_assessment);
+    const cell = plots[1].element.closest("td");
+    expect(cell?.textContent).toContain(sheet.objectives[1].check_assessment);
+    // جذر GraphPlot سطري: كتلة div بعد النص هي ما يضعه تحته لا بجانب آخر سطر
+    const block = plots[1].element.parentElement;
+    expect(block?.tagName).toBe("DIV");
+    expect(block?.classList.contains("question-graphs")).toBe(true);
+    expect(cell?.lastElementChild).toBe(block);
   });
 
   it("الوحدة المعلَّقة بلا تعديل ولا علامة مراجعة", async () => {
