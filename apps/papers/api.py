@@ -708,6 +708,7 @@ class PackageEntryOut(Schema):
     dok: int | None = None
     stem: str = ""
     graph: GraphOut | None = None
+    answer_graph: GraphOut | None = None  # للمفتاح وحده؛ اللقطات المحفوظة قبله بلا رسم
     options: list[str] = []
     answer: str = ""
     answer_index: int = -1

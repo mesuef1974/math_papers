@@ -99,8 +99,8 @@ def test_each_drawing_question_gets_its_own_blank_grid():
 
 
 @pytest.mark.parametrize(("lesson", "generator"), DRAWINGS)
-def test_lesson_package_never_takes_a_question_that_needs_a_drawn_answer(monkeypatch, lesson, generator):
-    """الباقة لا تعرض رسم الإجابة بعد (المرحلة 5)، فلا تأخذ صيغة جوابها رسم."""
+def test_lesson_package_takes_a_question_that_needs_a_drawn_answer(monkeypatch, lesson, generator):
+    """مفتاح الباقة يعرض رسم الإجابة (المرحلة 5)، فتدخلها الصيغة بشبكتها الفارغة."""
     monkeypatch.setitem(lesson_package.REGISTRY, (GRADE10_SLUG, lesson), [generator])
     monkeypatch.setattr(lesson_package, "items_seed", lambda prep: "s")
     prep = SimpleNamespace(course=GRADE10_SLUG, lesson=lesson, practice_examples=())
@@ -109,7 +109,8 @@ def test_lesson_package_never_takes_a_question_that_needs_a_drawn_answer(monkeyp
     n = skill_example(GRADE10_SLUG, lesson, generator.__name__)
     example = SimpleNamespace(n=n, page=None, conceptual=True)
     levels = lesson_package.LOW_LEVELS + lesson_package.HIGH_LEVELS
-    assert composer.generated(lesson_package.CLASSWORK, example, levels) is None
+    entry = composer.generated(lesson_package.CLASSWORK, example, levels)
+    assert entry.variant == generator.__name__ and entry.problem.answer_graph
 
 
 def drawings(data: bytes) -> int:

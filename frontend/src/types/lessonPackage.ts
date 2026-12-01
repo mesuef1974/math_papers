@@ -9,6 +9,7 @@ export interface PackageEntry {
   dok: number | null;
   stem: string;
   graph: Graph | null;
+  answer_graph: Graph | null;
   options: string[];
   answer: string;
   answer_index: number;

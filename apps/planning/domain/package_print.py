@@ -11,7 +11,12 @@ BOOK, GENERATED, ITEM = "book", "generated", "item"
 
 
 def _question(source: Problem | Item) -> dict:
-    return {"stem": source.stem, "graph": source.graph, "steps": list(source.steps)}
+    return {
+        "stem": source.stem,
+        "graph": source.graph,
+        "answer_graph": getattr(source, "answer_graph", None),  # للمفتاح وحده؛ بند التحضير لا يملكه
+        "steps": list(source.steps),
+    }
 
 
 def entry_snapshot(entry: Entry) -> dict:
