@@ -650,12 +650,16 @@ class Rectangle:
     """
 
     def __init__(self, width: float, height: float, names: str | None = None) -> None:
-        if not all(math.isfinite(v) and v > 0 for v in (width, height)):
+        if not all(math.isfinite(v) for v in (width, height)):
             raise ValueError("بُعدا المستطيل موجبان")
         letters = "ABCD" if names is None else names
         if len(letters) != 4 or len(set(letters)) != 4 or not set(letters) <= set(string.ascii_uppercase):
             raise ValueError("أربعة أحرف لاتينية كبيرة مختلفة للرؤوس")
+        # الفحص على المقرَّب لأنه ما يُرسم: بُعد يصير صفرًا أو يضمحل أمام الآخر لا شكل له
         self.width, self.height = round(float(width), 4), round(float(height), 4)
+        shorter, longer = sorted((self.width, self.height))
+        if longer <= 0 or shorter <= TOLERANCE * longer:
+            raise ValueError("بُعدا المستطيل موجبان، ولا يضمحل أحدهما أمام الآخر")
         self.names, self.shown = letters, names is not None
         w, h = self.width, self.height
         self.corners: dict[str, Point] = dict(
@@ -720,9 +724,10 @@ class Rectangle:
         عرض الهامش يُسمّى على آخر الحافة العليا، يحدّه امتداد الضلع الأيمن الداخلي إليها فيُقرأ مهما ضاق الإطار.
         """
         self._check_alone()
-        longest = max(self.width, self.height)
-        if not (math.isfinite(margin) and margin > 0) or (
-            min(self.width, self.height) - 2 * margin <= TOLERANCE * longest
+        least = TOLERANCE * max(self.width, self.height)
+        margin = round(float(margin), 4)  # المقرَّب هو ما يُرسم
+        if not (
+            math.isfinite(margin) and margin > least and min(self.width, self.height) - 2 * margin > least
         ):
             raise ValueError("الهامش موجب ويترك مستطيلًا داخليًا موجب البعدين")
         if shade not in (None, "frame", "inner"):
@@ -730,7 +735,7 @@ class Rectangle:
         for text in (margin_text, width_text, height_text):
             if text is not None:
                 Triangle._check_text(text)
-        self.inner = (round(float(margin), 4), shade, margin_text or "", width_text or "", height_text or "")
+        self.inner = (margin, shade, margin_text or "", width_text or "", height_text or "")
         return self
 
     def split(
@@ -747,11 +752,16 @@ class Rectangle:
         التسمية الفارغة "" لا تُكتب. نص الخلية في مركزها، ولا يُقبل إن لم يتسع له صندوقها في أصغر رسم.
         """
         self._check_alone()
+        edges = []  # حدود الأعمدة ثم الصفوف كما تُرسم
         for parts, total in ((columns, self.width), (rows, self.height)):
             if not 1 <= len(parts) <= MAX_PARTS or not all(math.isfinite(v) and v > 0 for v in parts):
                 raise ValueError("من جزء إلى ثلاثة أجزاء موجبة في كل اتجاه")
             if abs(sum(parts) - total) > TOLERANCE * total:
                 raise ValueError("مجموع أجزاء التقسيم لا يطابق بُعد المستطيل")
+            bounds = _bounds(parts, total)
+            if any(end - start <= TOLERANCE * total for start, end in itertools.pairwise(bounds)):
+                raise ValueError("جزء من التقسيم يضمحل أو يتجاوز بُعد المستطيل")
+            edges.append(bounds)
         texts = []
         for given, parts in ((column_texts, columns), (row_texts, rows)):
             given = list(given) if given else [""] * len(parts)
@@ -767,7 +777,10 @@ class Rectangle:
                 raise ValueError(f"الخلية ({column}, {row}) خارج الشبكة")
         for (column, row), text in cells.items():
             Triangle._check_text(text)
-            self._check_cell(columns[column], rows[row], text)
+            (left, right), (above, below) = (
+                bounds[at : at + 2] for bounds, at in zip(edges, (column, row), strict=True)
+            )
+            self._check_cell(right - left, below - above, text)
         self.parts = ([float(v) for v in columns], [float(v) for v in rows], *texts)
         self.cells, self.shaded = cells, shaded
         return self
@@ -845,8 +858,8 @@ class Rectangle:
             write((m + (w - 2 * m) / 4, h / 2), height_text)
         if self.parts:
             columns, rows, column_texts, row_texts = self.parts
-            xs = [0.0, *itertools.accumulate(columns[:-1]), w]
-            ys = [h, *(h - done for done in itertools.accumulate(rows[:-1])), 0.0]  # من الأعلى
+            xs = _bounds(columns, w)
+            ys = [h - done for done in _bounds(rows, h)]  # من الأعلى
             for x in xs[1:-1]:
                 line((x, 0.0), (x, h))
             for y in ys[1:-1]:
@@ -871,6 +884,14 @@ class Rectangle:
 
 def _rounded(point: Point) -> list[float]:
     return [round(float(v), 4) for v in point]
+
+
+def _bounds(parts: list[float], total: float) -> list[float]:
+    """حدود أجزاء التقسيم كما تُرسم، من الصفر إلى البُعد: يتحقق منها split ويرسمها as_dict.
+
+    الحد الأخير البُعد نفسه لا مجموع الأجزاء (يخالفه ضمن السماحية)، فما قبله يجب أن يبقى دونه.
+    """
+    return [0.0, *(round(float(done), 4) for done in itertools.accumulate(parts[:-1])), total]
 
 
 def is_triangle(graph: dict[str, Any] | None) -> bool:

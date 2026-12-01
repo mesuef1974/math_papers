@@ -1150,11 +1150,34 @@ def test_area_model_cells_cover_the_rectangle(columns, rows, shaded):
         lambda: Rectangle(100, 50).split([100], [42, 8], cells={(0, 1): "3"}),  # أقصر من صندوقه
         lambda: Rectangle(8, 5).label_side("D", "C", "8").split([5, 3], [5], ["x", "3"]),
         lambda: Rectangle(8, 5).split([8], [3, 2], row_texts=["x", "2"]).label_side("A", "D", "5"),
+        lambda: Rectangle(0.000008, 0.000005),  # بُعدان موجبان يصيران صفرًا بعد التقريب
+        lambda: Rectangle(100, 0.00004),
+        lambda: Rectangle(100, 0.05),  # بُعد يضمحل أمام الآخر
+        lambda: Rectangle(8, 5).add_inner(0.00004),  # هامش يصير صفرًا بعد التقريب
+        lambda: Rectangle(100, 50).split([100.05, 0.01], [50]),  # حد داخلي يتجاوز البُعد ضمن سماحية المجموع
+        lambda: Rectangle(100, 50).split([100], [50.02, 0.01]),
+        lambda: Rectangle(100, 50).split([99.95, 0.01], [50]),  # جزء أخير يضمحل
     ],
 )
 def test_rectangle_rejects_what_cannot_be_drawn(build):
     with pytest.raises(ValueError):
         build()
+
+
+@pytest.mark.parametrize(
+    ("columns", "rows"),
+    [([60.02, 40.01], [50]), ([59.99, 39.98], [20.01, 30.01]), ([30, 30.04, 40], [10, 15.02, 25])],
+)
+def test_split_within_tolerance_keeps_every_cell_inside_the_rectangle(columns, rows):
+    """مجموع الأجزاء يخالف البُعد ضمن السماحية: الخلايا كلها موجبة الاتجاه وداخل المستطيل، ويُرسم الشكل."""
+    cells = list(itertools.product(range(len(columns)), range(len(rows))))
+    figure = Rectangle(100, 50).split(columns, rows, shaded=cells).as_dict()["figure"]
+    regions = figure["cuts"]["regions"]
+    assert len(regions) == len(cells)
+    for (x0, y0), (x1, _), (_, y1), _ in regions:
+        assert 0 <= x0 < x1 <= 100 and 0 <= y0 < y1 <= 50
+    assert sum((x1 - x0) * (y1 - y0) for (x0, y0), (x1, _), (_, y1), _ in regions) == pytest.approx(5000)
+    assert triangle_layout(figure["triangles"], TRIANGLE_SIDE, LABEL_CHAR_WIDTH, figure["cuts"])
 
 
 @pytest.mark.parametrize("name", RECT_NAMES)
