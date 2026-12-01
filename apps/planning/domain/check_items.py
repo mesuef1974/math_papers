@@ -64,13 +64,16 @@ def items_seed(prep: PeriodPrep) -> int:
     return int.from_bytes(digest[:4], "big") % 1_000_000
 
 
+def lettered_options(item: Item) -> tuple[str, ...]:
+    """خيارات البند بحروفها كما تظهر على شريحته: مصدر واحد لنقاط الشريحة (`deck`) ولقياسها (`fits_slide`)."""
+    return tuple(f"{OPTION_LETTERS[i]}) {o.text}" for i, o in enumerate(item.options))
+
+
 def fits_slide(item: Item) -> bool:
-    """بند يصلح للشريحة: سؤاله وكل خيار منه في سطرين على الأكثر (S6). نص البند ذي الرسم بجانب صورته أضيق
-    (`GRAPH_LINE_CHARS`)، ويُقاس خياره بحرفه كما يظهر على الشريحة وكما يقيسه S6."""
-    if item.graph is None:
-        return _fits((item.stem, *(o.text for o in item.options)))
-    options = (f"{OPTION_LETTERS[i]}) {o.text}" for i, o in enumerate(item.options))
-    return _fits((item.stem, *options), GRAPH_LINE_CHARS)
+    """بند يصلح للشريحة: سؤاله وكل خيار منه بحرفه في سطرين على الأكثر، كما يقيسه S6. نص البند ذي الرسم بجانب
+    صورته أضيق (`GRAPH_LINE_CHARS`)."""
+    width = ITEM_LINE_CHARS if item.graph is None else GRAPH_LINE_CHARS
+    return _fits((item.stem, *lettered_options(item)), width)
 
 
 def _fits(texts: tuple[str, ...], width: int = ITEM_LINE_CHARS) -> bool:

@@ -17,7 +17,7 @@ from apps.planning import selectors
 from apps.planning.domain import check_items, package_print
 from apps.planning.domain import deck as deck_module
 from apps.planning.domain import prep_sheet as sheet_domain
-from apps.planning.domain.check_items import fits_slide, split_check_questions
+from apps.planning.domain.check_items import fits_slide, item_stem, split_check_questions
 from apps.planning.domain.deck import build_period_deck
 from apps.planning.domain.deck_checks import check_deck
 from apps.planning.domain.item_results import Entry, mark
@@ -128,11 +128,8 @@ def shown_items(prep):
     asked, _ = split_check_questions(prep, items)
     exits = [items.exit] if items.exit else []
     checks = [items.formative[n] for n in asked]
-    rows = {o.example for o in prep.objectives}
-    on_sheet = [items.formative[n] for n in asked if n in rows and n in prep.formative]
     return {
         "slide": [*items.warmup, *checks, *exits],
-        "sheet": [*items.warmup, *on_sheet, *(() if prep.is_last and prep.quiz else exits)],
         "entry": exits,
         "package": [*items.formative.values(), *exits],
     }
@@ -140,6 +137,15 @@ def shown_items(prep):
 
 def graphs_of(items) -> list[dict]:
     return [item.graph for item in items if item.graph is not None]
+
+
+def sheet_graphs_by_text(prep, sheet) -> list[dict]:
+    """رسوم ورقة التحضير المتوقعة من نصها: كل بند يظهر سؤاله (`item_stem`) في خانة منها يحمل رسمه فيها، بترتيب
+    الخانات. لا يعيد منطق اختيار الورقة لبنودها، فيبقى صحيحًا إن تغيّر."""
+    items = check_items.period_items(prep)
+    pool = [*items.warmup, *items.formative.values(), *([items.exit] if items.exit else [])]
+    fields = [sheet.warmup, *(r.check_assessment for r in sheet.objectives), sheet.closing]
+    return [i.graph for text in fields for i in pool if i.graph is not None and item_stem(i) in text]
 
 
 def lost_graphs(row, teacher) -> list[str]:
@@ -161,7 +167,7 @@ def lost_graphs(row, teacher) -> list[str]:
         *(g for r in sheet.objectives for g in r.check_assessment_graphs),
         *sheet.closing_graphs,
     ]
-    if on_sheet != shown["sheet"]:
+    if on_sheet != sheet_graphs_by_text(prep, sheet):
         lost.append("sheet")
 
     entries = selectors.entry_items(teacher, course, lesson)["items"]
@@ -240,22 +246,21 @@ def test_only_the_listed_periods_changed():
     assert found == CHANGED
 
 
-# (المقرر، الدرس، المثال، البذرة، رقم الصحيح، أنواع أخطاء الخيارات): قيست قبل فتح البوابة
+# (المقرر، الدرس، المثال، البذرة، رقم الصحيح، أنواع أخطاء الخيارات): قيست على main (3a50016) قبل فتح البوابة
 SAVED = [
-    (G10, "1.1", 2, 3),
-    (G10, "2.9", 2, 11),
-    (G12, "1.1", 2, 5),
+    (G10, "1.1", 2, 3, 0, ("", "partial", "direction", "partial")),
+    (G10, "2.9", 2, 11, 2, ("concept", "concept", "", "concept")),
+    (G12, "1.1", 2, 5, 3, ("concept", "concept", "nearby", "")),
 ]
 
 
-@pytest.mark.parametrize(("course", "lesson", "example", "seed"), SAVED)
-def test_saved_result_is_marked_from_the_same_default_item(course, lesson, example, seed):
-    """النتيجة المحفوظة (مثال وبذرة وخيار) تُصحَّح من الصيغة الأولى نفسها، وهي من صيغ النص (تثبتها `TICKETS`)."""
-    item = exit_ticket(course, lesson, example, seed=seed)
+@pytest.mark.parametrize(("course", "lesson", "example", "seed", "answer", "kinds"), SAVED)
+def test_saved_result_is_marked_as_before_the_gate(course, lesson, example, seed, answer, kinds):
+    """النتيجة المحفوظة (مثال وبذرة وخيار) تُصحَّح بعد فتح البوابة كما كانت تُصحَّح قبله: الصحيح وأنواع الأخطاء مثبتة."""
     marked = mark(course, lesson, [Entry("1", "س", "م", example, seed, i) for i in range(4)])
-    assert [m.correct for m in marked] == [i == item.answer_index for i in range(4)]
-    assert [m.error_kind for m in marked] == [o.kind or "" for o in item.options]
-    assert item.graph is None
+    assert [m.correct for m in marked] == [i == answer for i in range(4)]
+    assert [m.error_kind for m in marked] == list(kinds)
+    assert exit_ticket(course, lesson, example, seed=seed).graph is None
 
 
 # ---- الحارس يفشل حين يسقط الرسم من مسار ----

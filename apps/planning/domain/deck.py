@@ -22,6 +22,7 @@ from .check_items import (
     OpenQuestion,
     PeriodItems,
     book_exercise,
+    lettered_options,
     period_items,
     split_check_questions,
     split_stem,
@@ -323,7 +324,7 @@ def item_bullets(item) -> tuple[str, ...]:
     """السؤال وخياراته الأربعة (أ-د) على الشريحة؛ المفتاح ونوع الخطأ في الملاحظات وحدها."""
     return (
         isolate_outside_math(item.stem),
-        *(isolate_outside_math(f"{OPTION_LETTERS[i]}) {o.text}") for i, o in enumerate(item.options)),
+        *(isolate_outside_math(option) for option in lettered_options(item)),
     )
 
 
