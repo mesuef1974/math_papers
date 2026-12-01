@@ -30,7 +30,9 @@ TITLES = {
     QUIZ: "اختبار الدرس",
 }
 CARDS_PER_PAGE = {EXIT: 4}
-DRAWN_CARDS_PER_PAGE = {EXIT: 2}  # البطاقة برسم (حتى 62mm للصورة) لا تتسع أربع منها في ارتفاع A4
+DRAWN_CARDS_PER_PAGE = {
+    EXIT: 2
+}  # البطاقة برسم: ما يتسع منها في ارتفاع A4، مشتق من مقاسات الطباعة في `test_lesson_package`
 LOW_LEVELS, HIGH_LEVELS = ("K", "A", "R"), ("R", "A", "K")
 DEPTH_LEVELS = {1: LOW_LEVELS, 2: ("A", "K", "R")}  # وما فوق: HIGH_LEVELS
 SEED_TRIES = 8

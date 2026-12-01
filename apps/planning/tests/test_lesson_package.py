@@ -2,7 +2,10 @@
 
 import hashlib
 import json
+import math
+import re
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -13,11 +16,13 @@ from apps.papers.api import PrintPayload
 from apps.papers.domain.graphs import Graph, Window
 from apps.planning import selectors
 from apps.planning.domain import package_print
-from apps.planning.domain.check_items import period_items
+from apps.planning.domain.check_items import MAX_ITEM_LINES, period_items
 from apps.planning.domain.lesson_package import (
     ADVANCED,
     BASIC,
+    CARDS_PER_PAGE,
     CLASSWORK,
+    DRAWN_CARDS_PER_PAGE,
     EXIT,
     BookEntry,
     GeneratedEntry,
@@ -225,3 +230,47 @@ def test_packages_without_draw_questions_are_unchanged(loaded_courses, course, l
         data.append([sheet.kind, sheet.objectives, snapshots])
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True)
     assert hashlib.sha256(raw.encode()).hexdigest() == digest
+
+
+FRONTEND = Path(__file__).resolve().parents[3] / "frontend" / "src"
+MM_PER_PT, MM_PER_PX = 25.4 / 72, 25.4 / 96
+
+
+def _css(path: str, name: str, unit: str, after: str = "") -> float:
+    """أول قيمة للخاصية في ملف الأنماط بوحدتها (بعد المحدِّد `after` إن أُعطي)، فيتبع الاختبار أي تغيير فيها."""
+    text = (FRONTEND / path).read_text(encoding="utf-8")
+    text = text[text.index(after) :]
+    return float(re.search(rf"{re.escape(name)}:\s*([\d.]+){unit};", text).group(1))
+
+
+def test_drawn_exit_cards_per_page_follow_the_print_sizes():
+    """عدد نسخ بطاقة الخروج ذات الرسم في الصفحة مشتق من مقاسات الطباعة نفسها، وأطول بطاقة لا تتجاوز الصفحة.
+
+    حدّ أعلى لارتفاع البطاقة: الرسم بسقفه في `GraphPlot.vue`، وسبعة أسطر بخط البطاقة (الترويسة، والسؤال وخياراه في
+    صفين كلٌّ في سطرين على الأكثر: `fits_slide` يقيسها بسطر الشريحة الأضيق من سطر الورقة)، ومسافات البطاقة في
+    `LessonPackageSheets.vue`. `break-inside: avoid` ينقل البطاقة كاملة إلى الصفحة التالية ولا يقسمها.
+    """
+    page = (
+        _css("styles/tokens.css", "--page-height", "mm")
+        - _css("styles/tokens.css", "--page-margin-block-start", "mm")
+        - _css("styles/tokens.css", "--page-margin-block-end", "mm")
+        - _css("styles/print.css", "block-size", "mm", after=".print-reserve > tr > td")  # التذييل المحجوز
+    )
+    line = (
+        _css("styles/tokens.css", "--print-small", "pt")
+        * _css("styles/print.css", "--leading-body", "")
+        * MM_PER_PT
+    )
+    lines = 1 + MAX_ITEM_LINES + 2 * MAX_ITEM_LINES
+    space1, space3 = (
+        _css("styles/tokens.css", "--space-1", "px"),
+        _css("styles/tokens.css", "--space-3", "px"),
+    )
+    graph_margin = _css("components/GraphPlot.vue", "margin-block", "px")
+    # حشو البطاقة وهامشها وهامش البند وهامش السؤال وفجوة صفي الخيارات وهامشا الرسم وفجوته وحدّا البطاقة
+    spacing = 2 * space3 + space3 + space3 + space1 + space1 + 2 * graph_margin + 2 + 2
+    card = _css("components/GraphPlot.vue", "max-block-size", "mm") + lines * line + spacing * MM_PER_PX
+    sheets = (FRONTEND / "components" / "LessonPackageSheets.vue").read_text(encoding="utf-8")
+    assert re.search(r"\.card \{[^}]*break-inside: avoid;", sheets)
+    assert card <= page
+    assert DRAWN_CARDS_PER_PAGE[EXIT] == math.floor(page / card) < CARDS_PER_PAGE[EXIT]
