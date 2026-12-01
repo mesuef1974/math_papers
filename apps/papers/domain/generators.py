@@ -63,6 +63,9 @@ class Problem:
     variant: str = field(default="", compare=False)  # اسم الصيغة التي ولّدتها؛ يضعه generate()
     # نوع الخطأ الذي ولّد كل مشتتّ في wrong، بالترتيب نفسه (مفاتيح ERROR_KINDS)؛ فارغ لصيغة لم تُوسَم بعد
     wrong_kinds: tuple[str, ...] = field(default=(), compare=False)
+    # صياغة السؤال حين يُعرض ببدائل، لصيغة نصها المقالي بفعل إنشائي («اكتب»، «صف»، «برر»): الاختيار من متعدد
+    # يُسأل بـ«ما» و«أيّ». فارغ حين يصلح النص للنوعين، وخارج هوية المسألة وبصمتها (يحرسه test_mcq_wording.py)
+    mcq_stem: str = field(default="", compare=False)
 
     def __post_init__(self) -> None:
         if self.wrong_kinds:
@@ -71,6 +74,10 @@ class Problem:
             unknown = set(self.wrong_kinds) - ERROR_KINDS.keys()
             if unknown:
                 raise ValueError(f"نوع خطأ غير معتمد: {sorted(unknown)}")
+
+    def stem_for(self, kind: str) -> str:
+        """نص السؤال كما يُعرض في جزء من هذا النوع: المصدر الواحد لكل موضع يعرض المسألة ببدائل أو بلا بدائل."""
+        return self.mcq_stem if kind == "mcq" and self.mcq_stem else self.stem
 
     @property
     def key(self) -> str:
@@ -366,6 +373,15 @@ def wrongs(answer: Any, *candidates: Any) -> tuple[str, ...]:
             seen.add(text)
             result.append(text)
     return tuple(result[:3])
+
+
+WHICH_OF = "أيّ مما يأتي"
+
+
+def choose(what: str, link: str = "", then: str = "") -> str:
+    """صياغة الموضوعي لمطلوب نصه المقالي إنشائي («اكتب <المطلوب>.»): «أيّ مما يأتي [يساوي] <المطلوب>؟» من المطلوب
+    نفسه، فلا يُكتب نص السؤال مرتين. link فعل الربط («يساوي»، «يصف»، «يعطي») وthen تتمة بعد المطلوب."""
+    return f"{WHICH_OF} {link} {what}{then}؟" if link else f"{WHICH_OF} {what}{then}؟"
 
 
 def tagged_wrongs(answer: Any, *pairs: tuple[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -806,10 +822,10 @@ def concentration_at_infinity(rng: random.Random) -> Problem:
         ("concept", NO_LIMIT),
         ("formula", a + b),
     )
+    given = f"تركيز مادة في محلول بعد $t$ دقيقة يُعطى بالدالة $C(t)={frac(a * t + p, t + b)}$ (ملغم/لتر)."
     return Problem(
         "1.1",
-        f"تركيز مادة في محلول بعد $t$ دقيقة يُعطى بالدالة $C(t)={frac(a * t + p, t + b)}$ (ملغم/لتر). "
-        r"أوجد $\lim\limits_{t \to \infty} C(t)$ وفسّر الناتج.",
+        f"{given} " r"أوجد $\lim\limits_{t \to \infty} C(t)$ وفسّر الناتج.",
         m(a),
         wrong,
         (
@@ -820,6 +836,7 @@ def concentration_at_infinity(rng: random.Random) -> Problem:
         "A",
         {"type": "limit", "expr": concentration.subs(t, x), "at": sp.oo, "value": a},
         wrong_kinds=kinds,
+        mcq_stem=f"{given} " r"أوجد $\lim\limits_{t \to \infty} C(t)$.",
     )
 
 

@@ -27,6 +27,7 @@ from .generators import (
     ERROR_SPOTTING,
     ErrorSpotting,
     Problem,
+    choose,
     frac,
     m,
     minus,
@@ -248,10 +249,13 @@ def parabola_opening_and_width(rng: random.Random) -> Problem:
         ("partial", describe(not up, narrow)),
         ("direction", describe(not up, not narrow)),
     )
+    what = (
+        f"اتجاه فتحة التمثيل البياني للدالة $f(x)={ax2(a)}$ واتساعه مقارنةً بالتمثيل البياني "
+        "للدالة التربيعية الرئيسة $g(x)=x^2$"
+    )
     return Problem(
         "1.1",
-        f"صف اتجاه فتحة التمثيل البياني للدالة $f(x)={ax2(a)}$ واتساعه مقارنةً بالتمثيل البياني "
-        "للدالة التربيعية الرئيسة $g(x)=x^2$.",
+        f"صف {what}.",
         answer,
         wrong,
         (
@@ -262,6 +266,7 @@ def parabola_opening_and_width(rng: random.Random) -> Problem:
         "K",
         {"type": "parabola_shape", "f": a * x**2, "answer": answer},
         wrong_kinds=kinds,
+        mcq_stem=choose(what, "يصف"),
     )
 
 
@@ -442,10 +447,13 @@ def vertical_shift_of_parent(rng: random.Random) -> Problem:
         shift_text(abs(k), up, (k, 0)),
     )
     kinds = ("direction", "concept", "swap")
+    how = (
+        f"كيف ينتج التمثيل البياني للدالة $g(x)={ax2(a)}{signed(k)}$ من التمثيل البياني للدالة "
+        f"$f(x)={ax2(a)}$"
+    )
     return Problem(
         "1.2",
-        f"صف كيف ينتج التمثيل البياني للدالة $g(x)={ax2(a)}{signed(k)}$ من التمثيل البياني للدالة "
-        f"$f(x)={ax2(a)}$، وحدّد رأسه.",
+        f"صف {how}، وحدّد رأسه.",
         answer,
         wrong,
         (
@@ -456,6 +464,7 @@ def vertical_shift_of_parent(rng: random.Random) -> Problem:
         "K",
         {"type": "vertical_shift", "f": a * x**2, "g": a * x**2 + k, "answer": answer},
         wrong_kinds=kinds,
+        mcq_stem=choose(how, "يصف", "، ويحدّد رأسه"),
     )
 
 
@@ -471,10 +480,13 @@ def horizontal_shift_of_parent(rng: random.Random) -> Problem:
         shift_text(abs(h), flipped, (h, 0)),
     )
     kinds = ("direction", "concept", "partial")
+    how = (
+        f"كيف ينتج التمثيل البياني للدالة $g(x)={lead(a)}{shifted(h)}^2$ من التمثيل البياني للدالة "
+        f"$f(x)={ax2(a)}$"
+    )
     return Problem(
         "1.2",
-        f"صف كيف ينتج التمثيل البياني للدالة $g(x)={lead(a)}{shifted(h)}^2$ من التمثيل البياني للدالة "
-        f"$f(x)={ax2(a)}$، وحدّد رأسه.",
+        f"صف {how}، وحدّد رأسه.",
         answer,
         wrong,
         (
@@ -485,6 +497,7 @@ def horizontal_shift_of_parent(rng: random.Random) -> Problem:
         "K",
         {"type": "horizontal_shift", "f": a * x**2, "g": a * (x - h) ** 2, "answer": answer},
         wrong_kinds=kinds,
+        mcq_stem=choose(how, "يصف", "، ويحدّد رأسه"),
     )
 
 
@@ -551,10 +564,12 @@ def translation_of_parent(rng: random.Random) -> Problem:
     answer = translation_text(h, k)
     wrong = (translation_text(-h, k), translation_text(h, -k), translation_text(-h, -k))
     kinds = ("sign", "sign", "sign")
+    how = (
+        f"كيف ينتج التمثيل البياني للدالة $g(x)={vertex_form(1, h, k)}$ من التمثيل البياني للدالة $f(x)=x^2$"
+    )
     return Problem(
         "1.2",
-        f"صف كيف ينتج التمثيل البياني للدالة $g(x)={vertex_form(1, h, k)}$ من التمثيل البياني "
-        "للدالة $f(x)=x^2$.",
+        f"صف {how}.",
         answer,
         wrong,
         (
@@ -564,6 +579,7 @@ def translation_of_parent(rng: random.Random) -> Problem:
         "K",
         {"type": "translation", "g": (x - h) ** 2 + k, "text": answer},
         wrong_kinds=kinds,
+        mcq_stem=choose(how, "يصف"),
     )
 
 
@@ -574,10 +590,12 @@ def rule_from_translation(rng: random.Random) -> Problem:
     def rule(dh: int, dk: int) -> str:
         return f"$g(x)={vertex_form(1, dh, dk)}$"
 
-    stem = (
+    moved = (
         f"أُزيح التمثيل البياني للدالة $f(x)=x^2$ {units(abs(h))} إلى {RIGHT if h > 0 else LEFT}، "
-        f"و{units(abs(k))} إلى {UP if k > 0 else DOWN}. اكتب قاعدة الدالة الناتجة $g$ في صيغة الرأس."
+        f"و{units(abs(k))} إلى {UP if k > 0 else DOWN}."
     )
+    what = "قاعدة الدالة الناتجة $g$ في صيغة الرأس"
+    stem = f"{moved} اكتب {what}."
     wrong = (rule(-h, k), rule(h, -k), rule(-h, -k))
     kinds = ("sign", "sign", "sign")
     return Problem(
@@ -592,6 +610,7 @@ def rule_from_translation(rng: random.Random) -> Problem:
         "K",
         {"type": "translation", "g": (x - h) ** 2 + k, "text": stem},
         wrong_kinds=kinds,
+        mcq_stem=f"{moved} {choose(what)}",
     )
 
 
@@ -615,10 +634,11 @@ def vertex_form_from_vertex_and_point(rng: random.Random) -> Problem:
         ("sign", rule(a, h, -k)),
         ("sign", rule(-a, -h, k)),
     )
+    given = f"رأس قطع مكافئ هو النقطة $({h},{k})$، ويمرّ القطع بالنقطة $({p},{q})$."
+    what = "قاعدة الدالة التربيعية التي تمثّله في صيغة الرأس"
     return Problem(
         "1.2",
-        f"رأس قطع مكافئ هو النقطة $({h},{k})$، ويمرّ القطع بالنقطة $({p},{q})$. "
-        "اكتب قاعدة الدالة التربيعية التي تمثّله في صيغة الرأس.",
+        f"{given} اكتب {what}.",
         answer,
         wrong,
         (
@@ -629,6 +649,7 @@ def vertex_form_from_vertex_and_point(rng: random.Random) -> Problem:
         "A",
         {"type": "vertex_point", "f": a * (x - h) ** 2 + k, "vertex": (h, k), "point": (p, q)},
         wrong_kinds=kinds,
+        mcq_stem=f"{given} {choose(what)}",
     )
 
 
@@ -1473,10 +1494,11 @@ def factored_form_from_intercepts_and_point(rng: random.Random) -> Problem:
         ("coefficient", rule(2 * a, p, q)),
         ("coefficient", rule(3 * a, p, q)),
     )
+    given = f"يقطع قطع مكافئ المحور $x$ عند $x={p}$ و$x={q}$، ويمرّ بالنقطة $({s},{t})$."
+    what = "قاعدة الدالة التربيعية التي تمثّله في الصيغة التحليلية"
     return Problem(
         "2.2",
-        f"يقطع قطع مكافئ المحور $x$ عند $x={p}$ و$x={q}$، ويمرّ بالنقطة $({s},{t})$. "
-        "اكتب قاعدة الدالة التربيعية التي تمثّله في الصيغة التحليلية.",
+        f"{given} اكتب {what}.",
         answer,
         wrong,
         (
@@ -1487,6 +1509,7 @@ def factored_form_from_intercepts_and_point(rng: random.Random) -> Problem:
         "A",
         {"type": "factored_point", "f": sp.expand(a * (x - p) * (x - q)), "roots": (p, q), "point": (s, t)},
         wrong_kinds=kinds,
+        mcq_stem=f"{given} {choose(what)}",
     )
 
 
@@ -1559,9 +1582,10 @@ def simplify_square_root(rng: random.Random) -> Problem:
         ("formula", m(root(k, k * free))),
         ("nearby", m(root(k + 1, free))),
     )
+    what = f"$\\sqrt{{{n}}}$ في أبسط صورة"
     return Problem(
         "2.3",
-        f"اكتب $\\sqrt{{{n}}}$ في أبسط صورة.",
+        f"اكتب {what}.",
         m(root(k, free)),
         wrong,
         (
@@ -1571,6 +1595,7 @@ def simplify_square_root(rng: random.Random) -> Problem:
         "K",
         {"type": "radical", "square": sp.Integer(n), "coefficient": sp.Integer(k), "radicand": free},
         wrong_kinds=kinds,
+        mcq_stem=choose(what, "يساوي"),
     )
 
 
@@ -1586,9 +1611,10 @@ def simplify_multiple_of_square_root(rng: random.Random) -> Problem:
         ("partial", m(root(c, free))),
         ("nearby", m(root(c * k + 1, free))),
     )
+    what = f"${root(c, n)}$ في أبسط صورة"
     return Problem(
         "2.3",
-        f"اكتب ${root(c, n)}$ في أبسط صورة.",
+        f"اكتب {what}.",
         answer,
         wrong,
         (
@@ -1603,6 +1629,7 @@ def simplify_multiple_of_square_root(rng: random.Random) -> Problem:
             "radicand": free,
         },
         wrong_kinds=kinds,
+        mcq_stem=choose(what, "يساوي"),
     )
 
 
@@ -1627,9 +1654,10 @@ def simplify_square_root_with_variable(rng: random.Random) -> Problem:
         "square",
         "formula",
     )
+    what = f"$\\sqrt{{{n}x^{{{p}}}}}$ في أبسط صورة، حيث $x\\geq 0$"
     return Problem(
         "2.3",
-        f"اكتب $\\sqrt{{{n}x^{{{p}}}}}$ في أبسط صورة، حيث $x\\geq 0$.",
+        f"اكتب {what}.",
         answer,
         wrong,
         (
@@ -1641,6 +1669,7 @@ def simplify_square_root_with_variable(rng: random.Random) -> Problem:
         "A",
         {"type": "radical", "square": n * x**p, "coefficient": k * x**half, "radicand": free * x**odd},
         wrong_kinds=kinds,
+        mcq_stem=choose(what, "يساوي"),
     )
 
 
@@ -1763,9 +1792,11 @@ def rectangle_diagonal_as_radical(rng: random.Random) -> Problem:
         ("nearby", m(root(k + 1, free))),
         ("nearby", m(root(k, free + 1))),
     )
+    given = f"{thing} مستطيلة الشكل طولها ${length}$ وعرضها ${width}$ {unit}."
+    what = "طول قطرها في أبسط صورة جذرية"
     return Problem(
         "2.3",
-        f"{thing} مستطيلة الشكل طولها ${length}$ وعرضها ${width}$ {unit}. اكتب طول قطرها في أبسط صورة جذرية.",
+        f"{given} اكتب {what}.",
         answer,
         wrong,
         (
@@ -1780,6 +1811,7 @@ def rectangle_diagonal_as_radical(rng: random.Random) -> Problem:
             "radicand": free,
         },
         wrong_kinds=kinds,
+        mcq_stem=f"{given} {choose(what)}",
     )
 
 
@@ -1829,9 +1861,10 @@ def perfect_square_trinomial_as_binomial_square(rng: random.Random) -> Problem:
         ("concept", f"$(x{h:+d})(x{-h:+d})$"),
         ("coefficient", f"$(x{c:+d})^2$"),
     )
+    what = f"ثلاثية الحدود $x^2{b:+d}x+{c}$ في صورة مربع ثنائية حد"
     return Problem(
         "2.5",
-        f"اكتب ثلاثية الحدود $x^2{b:+d}x+{c}$ في صورة مربع ثنائية حد.",
+        f"اكتب {what}.",
         answer,
         wrong,
         (
@@ -1841,6 +1874,7 @@ def perfect_square_trinomial_as_binomial_square(rng: random.Random) -> Problem:
         "K",
         {"type": "perfect_square", "b": b, "c": c},
         wrong_kinds=kinds,
+        mcq_stem=choose(what, "يساوي"),
     )
 
 
@@ -2025,9 +2059,10 @@ def vertex_form_by_completing_the_square(rng: random.Random) -> Problem:
         ("coefficient", text(h, c, (h, c))),
         ("sign", text(h, -k, (h, -k))),
     )
+    what = f"الدالة $f(x)={tex(f)}$ في صيغة الرأس بإكمال المربع"
     return Problem(
         "2.5",
-        f"اكتب الدالة $f(x)={tex(f)}$ في صيغة الرأس بإكمال المربع، ثم حدّد رأس القطع المكافئ.",
+        f"اكتب {what}، ثم حدّد رأس القطع المكافئ.",
         answer,
         wrong,
         (
@@ -2038,6 +2073,7 @@ def vertex_form_by_completing_the_square(rng: random.Random) -> Problem:
         "A",
         {"type": "vertex", "f": f, "vertex": (h, k)},
         wrong_kinds=kinds,
+        mcq_stem=choose(what, "يعطي", "، مع رأس القطع المكافئ"),
     )
 
 
@@ -3054,15 +3090,17 @@ def interval_for_set_of_real_numbers(rng: random.Random) -> Problem:
             "بقوس مفتوح.",
             f"العدد ${at}$ {belongs(closed)}.",
         )
+    what = f"الفترة التي تمثّل مجموعة الأعداد الحقيقية $x$ التي تحقق ${condition}$"
     return Problem(
         "2.9",
-        f"اكتب الفترة التي تمثّل مجموعة الأعداد الحقيقية $x$ التي تحقق ${condition}$.",
+        f"اكتب {what}.",
         answer,
         wrong,
         (*steps, f"إذن الفترة هي {answer}."),
         "K",
         {"type": "inequality", "conditions": conditions, "pieces": pieces},
         wrong_kinds=kinds,
+        mcq_stem=choose(what),
     )
 
 
@@ -3259,9 +3297,10 @@ def circle_equation_from_center_and_radius(rng: random.Random) -> Problem:
         ("nearby", circle(h, k, r2 + 1)),
         ("formula", circle(h, k, 3 * r2)),
     )
+    what = f"معادلة الدائرة التي مركزها $({h},{k})$ وطول نصف قطرها ${shown}$"
     return Problem(
         "2.10",
-        f"اكتب معادلة الدائرة التي مركزها $({h},{k})$ وطول نصف قطرها ${shown}$.",
+        f"اكتب {what}.",
         answer,
         wrong,
         (
@@ -3272,6 +3311,7 @@ def circle_equation_from_center_and_radius(rng: random.Random) -> Problem:
         "K",
         circle_check(h, k, r2),
         wrong_kinds=kinds,
+        mcq_stem=choose(what),
     )
 
 
@@ -3322,9 +3362,10 @@ def circle_equation_from_center_and_point(rng: random.Random) -> Problem:
         ("formula", circle(h, k, 2 * r2)),
         ("nearby", circle(h, k, r2 + 1)),
     )
+    what = f"معادلة الدائرة التي مركزها $({h},{k})$ وتمرّ بالنقطة $({p},{q})$"
     return Problem(
         "2.10",
-        f"اكتب معادلة الدائرة التي مركزها $({h},{k})$ وتمرّ بالنقطة $({p},{q})$.",
+        f"اكتب {what}.",
         answer,
         wrong,
         (
@@ -3336,6 +3377,7 @@ def circle_equation_from_center_and_point(rng: random.Random) -> Problem:
         "A",
         circle_check(h, k, r2, points=((p, q),)),
         wrong_kinds=kinds,
+        mcq_stem=choose(what),
     )
 
 
@@ -3417,10 +3459,11 @@ def circle_equation_from_diameter_endpoints(rng: random.Random) -> Problem:
         ("formula", circle(h, k, 2 * r2)),
         ("nearby", circle(h, k, r2 + 1)),
     )
+    given = f"على مخطط إحداثي لحديقة عامة، تقع نهايتا قطر {place} عند النقطتين $({x1},{y1})$ و$({x2},{y2})$."
+    what = f"معادلة الدائرة التي تمثّل {edge}"
     return Problem(
         "2.10",
-        f"على مخطط إحداثي لحديقة عامة، تقع نهايتا قطر {place} عند النقطتين $({x1},{y1})$ و$({x2},{y2})$. "
-        f"اكتب معادلة الدائرة التي تمثّل {edge}.",
+        f"{given} اكتب {what}.",
         answer,
         wrong,
         (
@@ -3433,6 +3476,7 @@ def circle_equation_from_diameter_endpoints(rng: random.Random) -> Problem:
         "A",
         circle_check(h, k, r2, points=((x1, y1), (x2, y2)), diameter=True),
         wrong_kinds=kinds,
+        mcq_stem=f"{given} {choose(what)}",
     )
 
 

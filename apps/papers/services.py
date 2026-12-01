@@ -167,7 +167,7 @@ def render_part(problem: Problem, slot: PartSlot, rng: random.Random) -> dict:
         "lesson_title": slot.lesson_title,
         "marks": slot.marks,
         "level": problem.level,
-        "stem": problem.stem,
+        "stem": problem.stem_for(slot.kind),
         "options": options,
         "answer": answer,
         "answer_index": answer_index,
