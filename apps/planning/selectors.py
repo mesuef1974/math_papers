@@ -729,6 +729,7 @@ def entry_items(owner: AbstractBaseUser, course: str, lesson: str) -> dict:
                 "seed": items.exit_seed,
                 "stem": item_stem(items.exit),
                 "options": [option_text(option.text) for option in items.exit.options],
+                "graph": items.exit.graph,
             }
         )
     return {"course": course, "lesson": lesson, "items": rows}

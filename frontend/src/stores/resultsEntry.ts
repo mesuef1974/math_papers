@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { api, ApiError } from "@/api/client";
-import { accessMessage } from "@/stores/papers";
+import { accessMessage, type Graph } from "@/stores/papers";
 
 // إدخال نتائج الطلاب في بنود بطاقات الخروج. البنود (المثال والبذرة والنص) من الخادم وحده، ولا يُعرف الصحيح هنا.
 // أسماء الطلاب في الذاكرة فقط: لا تُكتب في localStorage ولا sessionStorage.
@@ -12,6 +12,7 @@ export interface EntryItem {
   seed: number;
   stem: string;
   options: string[];
+  graph?: Graph | null;
 }
 
 export interface SavedChoice {

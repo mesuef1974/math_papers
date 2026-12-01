@@ -2,6 +2,7 @@
 import { bookRef } from "@/utils/bookRef";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import EmptyState from "@/components/EmptyState.vue";
+import GraphPlot from "@/components/GraphPlot.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useCoursesStore } from "@/stores/courses";
 import { useMisconceptionsStore } from "@/stores/misconceptions";
@@ -272,6 +273,7 @@ async function save() {
               <span class="badge">{{ bookRef("المثال", item.example, item.page) }}</span>
             </h2>
             <p class="stem">{{ item.stem }}</p>
+            <GraphPlot v-if="item.graph" :graph="item.graph" compact />
             <ol class="options">
               <li v-for="(option, i) in item.options" :key="i">
                 <span class="option-key">{{ i + 1 }} ({{ LETTERS[i] }})</span>

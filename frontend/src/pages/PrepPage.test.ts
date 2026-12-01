@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import GraphPlot from "@/components/GraphPlot.vue";
 import { useCoursesStore, type Course } from "@/stores/courses";
 
 const course = (slug: string, grade: number): Course => ({
@@ -323,6 +324,29 @@ describe("PrepPage", () => {
     expect(wrapper.text()).toContain(sheet.objectives[0].text);
     expect(wrapper.findAll(".checks > li")).toHaveLength(sheet.checks.length);
     expect(wrapper.findAll("tbody tr").length).toBe(sheet.objectives.length * 2 + sheet.stages.length);
+  });
+
+  it("يرسم GraphPlot تحت نص السؤال ذي الرسم وحده", async () => {
+    const plain = mount(PrepPage);
+    await flushPromises();
+    expect(plain.findAllComponents(GraphPlot)).toHaveLength(0);
+    const graph = { window: [-3, 3, -3, 3], label: "f", curves: [], dots: [], asymptotes: [], lines: [] };
+    const drawn = {
+      ...sheet,
+      warmup_graphs: [graph],
+      closing_graphs: [graph],
+      objectives: sheet.objectives.map((o, i) => (i === 1 ? { ...o, check_assessment_graphs: [graph] } : o)),
+    };
+    get.mockImplementation((url: string) => Promise.resolve(url.endsWith("/1.2/1") ? drawn : periods));
+    setActivePinia(createPinia());
+    useCourses();
+    useAuthStore().user = { id: 1, username: "t", is_staff: false, admin_url: "", permissions: [GENERATE_PERMISSION] };
+    const wrapper = mount(PrepPage);
+    await flushPromises();
+    const plots = wrapper.findAllComponents(GraphPlot);
+    expect(plots).toHaveLength(3);
+    expect(plots.every((p) => p.props("compact"))).toBe(true);
+    expect(plots[1].element.closest("td")?.textContent).toContain(sheet.objectives[1].check_assessment);
   });
 
   it("الوحدة المعلَّقة بلا تعديل ولا علامة مراجعة", async () => {

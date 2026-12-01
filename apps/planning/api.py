@@ -41,6 +41,7 @@ from apps.assets.storage import StorageError, get_storage
 from apps.core.middleware import request_id_of
 from apps.core.services import record_audit
 from apps.papers.access import TeacherAuth
+from apps.papers.api import GraphOut
 from apps.papers.domain.item_bank import OPTION_COUNT
 
 from . import package_build, selectors, services
@@ -195,6 +196,8 @@ class ObjectiveOut(Schema):
     check_activity: str
     check_assessment: str
     check_minutes: int
+    teach_assessment_graphs: list[GraphOut] = []  # رسوم أسئلة الحقل بترتيبها
+    check_assessment_graphs: list[GraphOut] = []
 
 
 class StageOut(Schema):
@@ -271,9 +274,11 @@ class PrepOut(Schema):
     terms: list[tuple[str, str]] = []
     warmup: str
     warmup_minutes: int
+    warmup_graphs: list[GraphOut] = []
     objectives: list[ObjectiveOut]
     closing: str
     closing_minutes: int
+    closing_graphs: list[GraphOut] = []
     homework: str
     basic: str
     advanced: str
@@ -526,6 +531,7 @@ class EntryItemOut(Schema):
     seed: int
     stem: str
     options: list[str]
+    graph: GraphOut | None = None  # رسم السؤال وحده
 
 
 class EntryItemsOut(Schema):
