@@ -45,6 +45,12 @@ const dir = computed(() =>
 .math {
   unicode-bidi: isolate;
 }
+/* المعادلة السطرية قطعة واحدة: KaTeX يسمح بالكسر بعد «=» و«+»، فكانت تنقسم بين سطرين في نص السؤال الطويل.
+   الصندوق السطري ينزل كله إلى السطر التالي، وعرضه لا يتجاوز عرض السطر، فالأعرض من السطر وحدها تنكسر داخله
+   ولا تخرج عن الهامش (ولهذا لا white-space: nowrap). */
+.math:not(.display) {
+  display: inline-block;
+}
 .math.display {
   display: block;
   text-align: center;

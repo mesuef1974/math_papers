@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import MathText from "./MathText.vue";
@@ -48,6 +50,23 @@ describe("MathText", () => {
     const display = strut("$$\\frac{3}{4}$$");
     expect(Number(inline)).toBeGreaterThan(1.9); // textstyle ≈ 1.3
     expect(inline).toBe(display);
+  });
+
+  // jsdom لا يرسم، فالحارس على القاعدة نفسها: صندوق سطري للمعادلة السطرية وحدها، وبلا nowrap الذي يُخرج الأعرض
+  // من السطر عن الهامش. السلوك المرسوم (لا انكسار عند «=»، والأعرض من السطر تنكسر) يقيسه المتصفح الحقيقي.
+  it("المعادلة السطرية صندوق سطري لا ينكسر بين سطرين، والمعروضة كتلة كما هي", () => {
+    const style = readFileSync(join(process.cwd(), "src", "components", "MathText.vue"), "utf-8").split("<style")[1];
+    const block = (selector: string) => new RegExp(`\\n${selector.replace(/[.()]/g, "\\$&")} \\{([^}]*)\\}`).exec(style)?.[1] ?? "";
+    expect(block(".math:not(.display)")).toContain("display: inline-block;");
+    expect(block(".math.display")).toContain("display: block;");
+    expect(style.replace(/\/\*[\s\S]*?\*\//g, "")).not.toContain("nowrap");
+
+    const wrapper = mount(MathText, { props: { text: "للدالة $f(x) = 2x^2 + 3x - 5$ ثم $$x$$" } });
+    const [inline, display] = wrapper.findAll("bdi.math");
+    expect(inline.classes()).not.toContain("display");
+    expect(display.classes()).toContain("display");
+    // KaTeX يقسم السطرية إلى قواعد عند «=» و«+»: الكسر بينها هو ما يمنعه الصندوق
+    expect(inline.findAll(".katex-base").length).toBeGreaterThan(1);
   });
 
   it("المعروض لا يُكرَّر فيه displaystyle", () => {
