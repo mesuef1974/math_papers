@@ -111,9 +111,10 @@ def test_each_lesson_has_its_figure_variants_after_the_text_ones():
 
 
 @pytest.mark.parametrize("lesson", LESSONS)
-def test_figure_variants_stay_outside_the_item_bank(lesson):
-    assert not any(usable(fn) for fn in figure_variants(lesson))
-    assert all(item.graph is None for item in bank(GRADE10_SLUG, lesson))
+def test_objective_figure_variants_enter_the_item_bank_with_their_figure(lesson):
+    drawn = {fn.__name__ for fn in figure_variants(lesson) if usable(fn)}
+    items = bank(GRADE10_SLUG, lesson)
+    assert {item.variant for item in items if item.graph is not None} == drawn
 
 
 def test_problems_that_differ_only_in_the_figure_have_different_fingerprints():

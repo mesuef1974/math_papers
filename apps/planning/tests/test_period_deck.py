@@ -313,7 +313,9 @@ def test_item_slide_carries_graph_and_alt_by_shape(name):
     slide = item_slide("exit", graph_item(GRAPHS[name]))
     assert slide.graph == GRAPHS[name] and slide.clip is None
     assert slide.alt == ALTS[name]
-    assert not fits_slide(graph_item(GRAPHS[name]))  # البوابة مغلقة في هذه البطاقة
+    assert fits_slide(graph_item(GRAPHS[name]))
+    long = replace(graph_item(GRAPHS[name]), stem="س" * 73)  # سطران بعرض النص بجانب الرسم لا يتسعان له
+    assert not fits_slide(long) and fits_slide(replace(long, graph=None))
     bare = item_slide("exit", graph_item(None))
     assert bare.graph is None and bare.alt == ""
 

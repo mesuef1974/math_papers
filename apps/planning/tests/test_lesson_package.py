@@ -66,7 +66,8 @@ UNCHANGED = [
         G12,
         "3.1",
         1,
-        "18f3dae317c2ad940e9937dda45661d2e9b7c771a0af91ab20ecca245b472cb7",  # pragma: allowlist secret
+        # أُعيد قياسها عند فتح بوابة الرسم: تقييم المثال 2 البنائي صار بندًا برسم المشتقة
+        "e680aa60080f79c6e2722810f2b5add9b3859267424288df2dd1b86b2ab6a6f4",  # pragma: allowlist secret
     ),
 ]
 
