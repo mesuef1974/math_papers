@@ -4,6 +4,7 @@
 المنسق للمعلم)، وتُملأ رموزه من `PrepSheet`. كتلة الهدف صفّان (التعليم والتحقق، وخانتا الهدف والزمن مدموجتان رأسيًا)
 تُنسخ مرة لكل هدف قبل الملء.
 خيارات الكفايات والقيم لدرس الحصة تُؤشَّر بمربع Wingdings مُعلَّم. الملء يجمع نص الفقرة الموزَّع على أشواط ثم يستبدل (`papers.word.school.fill`).
+رسم السؤال صورة `render_graph` المدمجة فقرةً موسَّطة في نهاية خلية سؤاله، ضمن عرضها، بنص `graph_alt`.
 """
 
 from __future__ import annotations
@@ -15,12 +16,16 @@ from pathlib import Path
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.table import _Cell
 
 from apps.knowledge.domain.sources import COMPETENCIES, CORE_VALUES
+from apps.papers.word import ooxml as x
 from apps.papers.word.builder import isolate_number_ranges
+from apps.papers.word.graph_png import render_graph
 from apps.papers.word.school.fill import fill
 
-from .domain.prep_sheet import SUPPORT_SOURCES, PrepSheet
+from .domain.graph_alt import graph_alt
+from .domain.prep_sheet import SUPPORT_SOURCES, Graphs, PrepSheet
 
 TEMPLATE = (Path(__file__).parent / "word" / "assets" / "ministry" / "prep.docx").read_bytes()
 TEACH_ROW, CHECK_ROW = 13, 14
@@ -33,6 +38,8 @@ DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessin
 
 
 GAP_TWIPS, TAIL_TWIPS = 120, 20  # الفاصل بين جداول القالب 6pt، والفقرة الختامية 1pt
+CELL_MARGINS_TWIPS = 216  # هامشا خلية Word الافتراضيان (108 لكل جانب)
+MAX_GRAPH_HEIGHT_CM = 4.5  # حتى لا يدفع الرسم صفَّي الهدف إلى ما يزيد على صفحة
 
 
 def _shrink(paragraph, twips: int) -> None:
@@ -84,6 +91,27 @@ def _tighten(document) -> None:
                 body.remove(extra)
             _shrink(run[0], TAIL_TWIPS if last else GAP_TWIPS)
             run = []
+
+
+def _token_cell(element, token: str):
+    """خلية الرمز قبل ملئه؛ نص الرمز موزَّع على أشواط فيُقرأ مجمَّعًا."""
+    cells = element.iter(qn("w:tc"))
+    return next(tc for tc in cells if token in "".join(t.text or "" for t in tc.iter(qn("w:t"))))
+
+
+def _add_graphs(table, tc, graphs: Graphs) -> None:
+    """صورة كل رسم فقرة موسَّطة في نهاية خلية سؤاله، تُصغَّر بعرض الخلية وبسقف ارتفاعها."""
+    if not graphs:
+        return
+    cell = _Cell(tc, table)
+    room_cm = (int(tc.tcPr.find(qn("w:tcW")).get(qn("w:w"))) - CELL_MARGINS_TWIPS) / 1440 * 2.54
+    for graph in graphs:
+        png, width, height = render_graph(graph, compact=True)
+        width_cm, height_cm = width / 96 * 2.54, height / 96 * 2.54
+        scale = min(1.0, room_cm / width_cm, MAX_GRAPH_HEIGHT_CM / height_cm)
+        paragraph = x.new_paragraph(cell, rtl=False, align="center", before=2, after=2, line=None)
+        x.add_picture(paragraph, png, width_cm * scale)
+        paragraph._p.find(".//" + qn("wp:docPr")).set("descr", graph_alt(graph))
 
 
 def _keep_objective_rows_together(rows) -> None:
@@ -202,7 +230,8 @@ def prep_docx(sheet: PrepSheet, teacher: str) -> bytes:
         anchor = pair[1]
         pairs.append(pair)
     for (teach_tr, check_tr), row in zip(pairs, sheet.objectives, strict=True):
-        _keep_objective_rows_together([teach_tr, check_tr])
+        teach_cell = _token_cell(teach_tr, "{teach_assessment}")
+        check_cell = _token_cell(check_tr, "{check_assessment}")
         fill(
             [teach_tr, check_tr],
             {
@@ -214,6 +243,11 @@ def prep_docx(sheet: PrepSheet, teacher: str) -> bytes:
                 "{objective_time}": _minutes(row.teach_minutes + row.check_minutes),
             },
         )
+        _add_graphs(table, teach_cell, row.teach_assessment_graphs)
+        _add_graphs(table, check_cell, row.check_assessment_graphs)
+        _keep_objective_rows_together([teach_tr, check_tr])
+    warmup_cell = _token_cell(table._tbl, "{warmup}")
+    closing_cell = _token_cell(table._tbl, "{closing}")
     mapping = {
         "{year}": isolate_number_ranges(sheet.year),
         "{semester}": sheet.semester,
@@ -237,6 +271,12 @@ def prep_docx(sheet: PrepSheet, teacher: str) -> bytes:
     for section in document.sections:
         parts += [section.header._element, section.footer._element]
     fill(parts, mapping)
+    _add_graphs(table, warmup_cell, sheet.warmup_graphs)
+    _add_graphs(table, closing_cell, sheet.closing_graphs)
+    drawn = [sheet.warmup_graphs, sheet.closing_graphs]
+    drawn += [row.teach_assessment_graphs + row.check_assessment_graphs for row in sheet.objectives]
+    if any(drawn):
+        x.number_shapes(document)  # معرّفات الصور المضافة لا تتصادم مع صور القالب
     _tighten(document)
     _paginate(document)
     out = BytesIO()

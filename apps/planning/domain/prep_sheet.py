@@ -9,11 +9,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from apps.papers.domain.bidi import isolate_number_ranges
 from apps.papers.domain.book_source import book_ref, numbers_with_pages
+from apps.papers.domain.generators import Problem
 from apps.papers.domain.item_bank import Item
 
 from .check_items import (
@@ -64,6 +65,10 @@ CHECK_TITLES = {
 }
 
 
+Graphs = tuple[dict, ...]  # رسوم أسئلة حقل نصي (`Item.graph`) بترتيب أسئلته؛ فارغة لسؤال بلا رسم
+Asked = tuple[str, Graphs]  # نص الحقل ورسوم أسئلته من دالة واحدة
+
+
 @dataclass(frozen=True)
 class ObjectiveRow:
     """صفّا الهدف في نموذج الوزارة: صف التعليم (المثال و«جرّب») وصف التحقق (التدريب والتقويم)."""
@@ -77,6 +82,8 @@ class ObjectiveRow:
     check_activity: str
     check_assessment: str
     check_minutes: int
+    teach_assessment_graphs: Graphs = field(default=(), hash=False)
+    check_assessment_graphs: Graphs = field(default=(), hash=False)
 
 
 @dataclass(frozen=True)
@@ -132,6 +139,8 @@ class PrepSheet:
     scope: tuple[str, ...] = ()  # دروس نطاق حصة غير الدرس
     competencies: tuple[str, ...] = ()  # خيارات القالب المؤشَّرة (مفاتيح من صف الدرس في الخطة)
     core_values: tuple[str, ...] = ()
+    warmup_graphs: Graphs = field(default=(), hash=False)
+    closing_graphs: Graphs = field(default=(), hash=False)
 
     @property
     def pending(self) -> bool:
@@ -179,13 +188,20 @@ def _outcomes(codes: Sequence[str], texts: Mapping[str, str]) -> str:
     return "؛ ".join(f"{code}: {texts[code].rstrip('.')}" if code in texts else code for code in codes)
 
 
-def _item_question(item: Item) -> str:
+def _graphs(*sources: Item | Problem) -> Graphs:
+    """رسم السؤال وحده، لا رسم إجابته."""
+    return tuple(s.graph for s in sources if s.graph is not None)
+
+
+def _item_question(item: Item) -> Asked:
     options = "، ".join(option_label(i, o.text) for i, o in enumerate(item.options))
-    return f"{item_stem(item)} [{options}] (الإجابة: {option_text(item.options[item.answer_index].text)})"
+    text = f"{item_stem(item)} [{options}] (الإجابة: {option_text(item.options[item.answer_index].text)})"
+    return text, _graphs(item)
 
 
-def _open_question(question: OpenQuestion) -> str:
-    return f"{item_stem(question.problem)} (الإجابة: {option_text(question.problem.answer)})"
+def _open_question(question: OpenQuestion) -> Asked:
+    text = f"{item_stem(question.problem)} (الإجابة: {option_text(question.problem.answer)})"
+    return text, _graphs(question.problem)
 
 
 def _book_question(prep: PeriodPrep, n: int, *, exit: bool = False) -> str:
@@ -197,24 +213,25 @@ def _book_question(prep: PeriodPrep, n: int, *, exit: bool = False) -> str:
     return f"{prefix}{book_ref('التمرين', number, prep.exercise_pages.get(number))} من كتاب الطالب"
 
 
-def _formative_question(prep: PeriodPrep, items: PeriodItems, n: int) -> str:
+def _formative_question(prep: PeriodPrep, items: PeriodItems, n: int) -> Asked:
     """سؤال المثال كما على شريحته: بنده الموضوعي إن كانت له شريحة، وإلا سؤاله المقالي؛ الفارغ لمقرر بلا صيغة."""
     with_item, _ = split_check_questions(prep, items)
     if n in with_item:
         return _item_question(items.formative[n])
-    return _open_question(items.open[n]) if n in items.open else _book_question(prep, n)
+    return _open_question(items.open[n]) if n in items.open else (_book_question(prep, n), ())
 
 
-def _assessment(prep: PeriodPrep, example: PrepExample) -> str:
+def _assessment(prep: PeriodPrep, example: PrepExample) -> Asked:
     if example.conceptual:
-        return "أسئلة شفهية عن الاشتقاق (مثال مفاهيمي)"
+        return "أسئلة شفهية عن الاشتقاق (مثال مفاهيمي)", ()
     if not example.has_generator:
-        return f"التقييم البنائي {PENDING_MARK}: لا صيغة لمهارة {_the_ref(example)} بعد"
+        return f"التقييم البنائي {PENDING_MARK}: لا صيغة لمهارة {_the_ref(example)} بعد", ()
     items = period_items(prep)
-    question = _formative_question(prep, items, example.n) if example.n in prep.formative else ""
+    asked = _formative_question(prep, items, example.n) if example.n in prep.formative else ("", ())
+    question, graphs = asked
     if question:
-        return f"تقييم بنائي على {_the_ref(example)}: {question}"
-    return f"تقييم بنائي: سؤال مولَّد من مهارة {_the_ref(example)}"
+        return f"تقييم بنائي على {_the_ref(example)}: {question}", graphs
+    return f"تقييم بنائي: سؤال مولَّد من مهارة {_the_ref(example)}", ()
 
 
 def _activity(head: str, strategy: Strategy | None) -> str:
@@ -239,6 +256,7 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
         example = examples[objective.example]
         text, pending = _objective_text(prep, objective, example)
         work = classwork.get(example.n)
+        assessment, graphs = _assessment(prep, example)
         rows.append(
             ObjectiveRow(
                 example=example.n,
@@ -253,7 +271,8 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
                     else "مناقشة الاشتقاق وتطبيقه",
                     chosen["independent"],
                 ),
-                check_assessment=_assessment(prep, example),
+                check_assessment=assessment,
+                check_assessment_graphs=graphs,
                 check_minutes=check[i],
             )
         )
@@ -284,16 +303,19 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
     return tuple(rows)
 
 
-def _warmup_questions(prep: PeriodPrep) -> str:
+def _warmup_questions(prep: PeriodPrep) -> Asked:
     """سؤالا التهيئة بإجابتيهما (بندا شريحتي التذكّر نفسهما)."""
-    return "".join(
+    items = period_items(prep).warmup
+    text = "".join(
         f" — السؤال {i}: {item_stem(item)} (الإجابة: {option_text(item.options[item.answer_index].text)})"
-        for i, item in enumerate(period_items(prep).warmup, 1)
+        for i, item in enumerate(items, 1)
     )
+    return text, _graphs(*items)
 
 
-def _closing(prep: PeriodPrep, strategy: Strategy | None) -> str:
+def _closing(prep: PeriodPrep, strategy: Strategy | None) -> Asked:
     title = strategy.title if strategy else ""
+    graphs: Graphs = ()
     if prep.is_last and prep.quiz:
         head = f"{title}: اختبار الدرس وتلخيص أفكاره"
     elif prep.exit_ticket:
@@ -301,14 +323,16 @@ def _closing(prep: PeriodPrep, strategy: Strategy | None) -> str:
         head = f"{title}: بطاقة خروج من مهارة {book_ref('المثال', n, prep.pages.get(n))}"
         items = period_items(prep)
         if items.exit is not None:  # سؤال شريحة الخروج نفسه بإجابته
-            head += f" — {_item_question(items.exit)}"
+            question, graphs = _item_question(items.exit)
+            head += f" — {question}"
         elif items.exit_open is not None:
-            head += f" — {_open_question(items.exit_open)}"
+            question, graphs = _open_question(items.exit_open)
+            head += f" — {question}"
         elif book := _book_question(prep, n, exit=True):
             head += f" — {book}"
     else:
         head = f"{title}: تلخيص أفكار الحصة"
-    return _activity(head, strategy)
+    return _activity(head, strategy), graphs
 
 
 def _day_date(week: int, dates: tuple[date, date], k: int, n: int) -> str:
@@ -354,6 +378,8 @@ def prep_sheet(
     stages = {s.name: s for s in prep.stages}
     examples = prep.practice_examples
     pages = [_example_ref(e) for e in examples]
+    warmup, warmup_graphs = _warmup_questions(prep)
+    closing, closing_graphs = _closing(prep, library.get(stages["closing"].strategy or ""))
     return PrepSheet(
         course=prep.course,
         lesson=prep.lesson,
@@ -376,13 +402,15 @@ def prep_sheet(
         main_sources="كتاب الطالب: " + "، ".join(pages) if pages else "كتاب الطالب",
         support_sources=SUPPORT_SOURCES,
         warmup=_activity(
-            f"{titles.get(stages['warmup'].strategy or '', '')}: {recall_label(prep.recall)}{_warmup_questions(prep)}"
+            f"{titles.get(stages['warmup'].strategy or '', '')}: {recall_label(prep.recall)}{warmup}"
             f" — مناقشة أهداف التعلم ({stages['objectives'].minutes} د)",
             library.get(stages["warmup"].strategy or ""),
         ),
         warmup_minutes=stages["warmup"].minutes + stages["objectives"].minutes,
+        warmup_graphs=warmup_graphs,
         objectives=_objective_rows(prep, library),
-        closing=_closing(prep, library.get(stages["closing"].strategy or "")),
+        closing=closing,
+        closing_graphs=closing_graphs,
         closing_minutes=stages["closing"].minutes,
         homework=f"تمارين الكتاب {numbers_with_pages(list(prep.homework), prep.exercise_pages)}"
         if prep.homework

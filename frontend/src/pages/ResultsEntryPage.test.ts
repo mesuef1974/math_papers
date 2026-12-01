@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import GraphPlot from "@/components/GraphPlot.vue";
 import { GENERATE_PERMISSION, useAuthStore } from "@/stores/auth";
 import { useMisconceptionsStore } from "@/stores/misconceptions";
 
@@ -97,6 +98,22 @@ describe("ResultsEntryPage", () => {
 
   afterEach(() => {
     document.body.innerHTML = "";
+  });
+
+  it("يرسم GraphPlot للبند ذي الرسم وحده، بين نص السؤال والخيارات", async () => {
+    const graph = { window: [-3, 3, -3, 3], label: "f", curves: [], dots: [], asymptotes: [], lines: [] };
+    const drawn = [{ ...items[0], graph }, { ...items[1], graph: null }];
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((path: string) =>
+      path === ITEMS_PATH ? Promise.resolve({ course: "g10-s1", lesson: "1.1", items: drawn }) : base(path),
+    );
+    const wrapper = await open();
+    const [first, second] = wrapper.findAll(".item");
+    expect(first.findAllComponents(GraphPlot)).toHaveLength(1);
+    expect(second.findAllComponents(GraphPlot)).toHaveLength(0);
+    const plot = first.findComponent(GraphPlot).element;
+    expect(plot.previousElementSibling?.className).toBe("stem");
+    expect(plot.nextElementSibling?.className).toBe("options");
   });
 
   it("إدخال طالبين وبندين يرسل الجسم المتوقع بلا البند المتروك ولا يكتب في التخزين المحلي", async () => {

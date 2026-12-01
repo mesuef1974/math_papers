@@ -15,7 +15,6 @@ from dataclasses import dataclass, field, replace
 
 from apps.papers.domain.bidi import isolate_number_ranges
 from apps.papers.domain.book_source import book_ref, number_list, numbers_with_pages
-from apps.papers.domain.graphs import is_number_line, is_triangle
 
 from .calendar_engine import PlanningError
 from .check_items import (
@@ -27,6 +26,7 @@ from .check_items import (
     split_check_questions,
     split_stem,
 )
+from .graph_alt import GRAPH_ALT_TEXT, graph_alt
 from .plain_math import plain_math
 from .prep import PeriodPrep, PrepExample, prep_digest
 from .prep_sheet import STAGE_LABELS, recall_label, split_minutes
@@ -126,10 +126,7 @@ PERIOD_TEXT = {
     "alt": "{ref} من كتاب الطالب",
     "try_continued_title": "تابع حاول أن تحل: {ref}",
     "try_alt": "حاول أن تحل: {ref} من كتاب الطالب",
-    # النص البديل لرسم البند بنوع مسار عرضه؛ «شكل هندسي» لكل kind = "triangle" (مثلثات وقواطع ومستطيل)
-    "graph_plane_alt": "مستوى إحداثي",
-    "graph_number_line_alt": "خط أعداد",
-    "graph_figure_alt": "شكل هندسي",
+    **GRAPH_ALT_TEXT,  # النص البديل لرسم البند (`graph_alt.py`، يشاركه ملف التحضير)
     "classwork_title": "تدريب صفي: {ref}",
     "exercises": "حلّ تمارين الكتاب: {numbers}",
     "independent_title": "الممارسة المستقلة",
@@ -360,11 +357,6 @@ def _slide(kind: str, title: str, **fields) -> PeriodSlide:
     return PeriodSlide(kind=kind, phase=SLIDE_PHASE[kind], title=title, **fields)
 
 
-def _graph_alt(graph: dict) -> str:
-    shape = "number_line" if is_number_line(graph) else "figure" if is_triangle(graph) else "plane"
-    return _t(f"graph_{shape}_alt")
-
-
 def item_slide(kind: str, item, *, head: tuple[str, ...] = (), refs: tuple[int, ...] = ()) -> PeriodSlide:
     """شريحة بند (تذكّر أو تحقّق أو خروج): سؤاله وخياراته ورسمه إن كان له رسم بنصه البديل، و`head` ملاحظات تسبق
     ملاحظات البند."""
@@ -375,7 +367,7 @@ def item_slide(kind: str, item, *, head: tuple[str, ...] = (), refs: tuple[int, 
         notes=(*head, *item_notes(item)),
         refs=refs,
         graph=item.graph,
-        alt="" if item.graph is None else _graph_alt(item.graph),
+        alt="" if item.graph is None else graph_alt(item.graph),
     )
 
 

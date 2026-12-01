@@ -1,7 +1,7 @@
 import { defineStore } from "pinia";
 import { api, API_BASE, ApiError } from "@/api/client";
 import { useCoursesStore } from "@/stores/courses";
-import { accessMessage } from "@/stores/papers";
+import { accessMessage, type Graph } from "@/stores/papers";
 import type { PaperLink } from "@/utils/paperLink";
 
 // تحضير الحصة: حصص الدروس بترتيب الخطة الفصلية، وتحضير الحصة المختارة بمعاييره، وتنزيله في Word بنموذج الوزارة.
@@ -65,6 +65,9 @@ export interface PrepObjective {
   check_activity: string;
   check_assessment: string;
   check_minutes: number;
+  // رسوم أسئلة الحقل بترتيبها؛ فارغة لسؤال بلا رسم
+  teach_assessment_graphs?: Graph[];
+  check_assessment_graphs?: Graph[];
 }
 
 export interface PrepStage {
@@ -113,6 +116,8 @@ export interface PrepCheck {
 }
 
 export interface PrepSheet {
+  warmup_graphs?: Graph[];
+  closing_graphs?: Graph[];
   course: string;
   lesson: string;
   lesson_title: string;
