@@ -482,16 +482,21 @@ def test_s16_fails_for_a_picture_below_the_limits(sample):
 
 # ---- العروض القائمة لم يتغير منها بايت ----
 
-# (المقرر، ترتيب الحصة، مفتاح العرض، تجزئة أجزاء الملف) مثبتة قبل إضافة رسم البند. التجزئة على محتوى الأجزاء لا على
-# الأرشيف المضغوط فلا تتبع إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
+# (المقرر، ترتيب الحصة، مفتاح العرض، تجزئة أجزاء الملف). التجزئات مقيسة على main (9eda264، بعد إعادة صياغة البدائل
+# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 19. التجزئة على محتوى الأجزاء لا على الأرشيف المضغوط فلا تتبع
+# إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
 PINNED = [
-    ("g10-s1", 0, "1.1-k1of3-p45-fcd503b8d9539c76", "ef9b4c993aa6af8be0941a3a3643deec56d1cd568c5e9a393096c4ed533edc24"),  # pragma: allowlist secret
-    ("g10-s1", 24, "2.6-k1of3-p45-55a66c2fd09df4ba", "3d9527f7000f34ef31aa97d174d38766f88545cd80b3b1ae213503b533a3a9e6"),  # pragma: allowlist secret
-    ("g10-s1", 47, "3.5-k3of3-p45-d854b61a77ec2941", "cc1f155f3a515bd9174376ba28fbf474ed93adf7d516f893452b6d3651bc0a1f"),  # pragma: allowlist secret
-    ("g12-sci-s1", 0, "1.1-k1of4-p45-ac089287a8b14a43", "a0fc68429e9fc5cfe1bd0f87edc8566d94724fc30686bb7e1739148b899d5200"),  # pragma: allowlist secret
-    ("g12-sci-s1", 32, "2.6-k2of3-p45-c727a37a6fd82399", "f1421ff2c470d8ebb5ab1210f8fe9e5492b83b18cbbb2262b321c3415fb1b8b6"),  # pragma: allowlist secret
-    ("g12-sci-s1", 63, "3.5-k4of4-p45-1dd0ae83e870ad86", "066e1d53d8107971add90dd0748d36a4829c42214a40a357620d6afbf8e70a30"),  # pragma: allowlist secret
+    ("g10-s1", 0, "1.1-k1of3-p45-202358b2e057dc98", "ef9f2d5c93ac3b149190a94eec5a69b52bfeb8b4aadd46f73ad96708265f5943"),  # pragma: allowlist secret
+    ("g10-s1", 24, "2.6-k1of3-p45-725e318193e37cc8", "75db336b4b50da490e7e5225549c4a3ec79b2556df75e028b3d93b653aa46ca7"),  # pragma: allowlist secret
+    ("g10-s1", 47, "3.5-k3of3-p45-d492d541de513d94", "a7003244ad753a77c405a211117206fad74044b969ccdb4c83c6fb66c85f3c84"),  # pragma: allowlist secret
+    ("g12-sci-s1", 0, "1.1-k1of4-p45-0b97628daedc6057", "a0fc68429e9fc5cfe1bd0f87edc8566d94724fc30686bb7e1739148b899d5200"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-5e51f944a75d9419", "f1421ff2c470d8ebb5ab1210f8fe9e5492b83b18cbbb2262b321c3415fb1b8b6"),  # pragma: allowlist secret
+    ("g12-sci-s1", 63, "3.5-k4of4-p45-1954b2654a7cec1a", "1374dc7178ff6986b64b6536f7ea6be74637dcefa4a163c711a0c67b93deb889"),  # pragma: allowlist secret
 ]  # fmt: skip
+STALE_DECKS = (
+    "تغيّرت بايتات عرض قائم ومفتاحه كما هو: العروض المخزَّنة بهذا المفتاح تُعاد قديمة. "
+    "ارفع PERIOD_DECK_FORMAT ثم ثبّت المفاتيح والتجزئات معًا"
+)
 
 
 @pytest.mark.django_db
@@ -506,4 +511,4 @@ def test_existing_decks_are_byte_for_byte_unchanged(loaded_courses, course, inde
         if name.endswith(".svg"):
             data = data.replace(b"\r\n", b"\n")
         digest.update(name.encode() + b"\0" + data)
-    assert digest.hexdigest() == expected
+    assert digest.hexdigest() == expected, STALE_DECKS
