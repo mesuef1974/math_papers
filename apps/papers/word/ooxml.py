@@ -147,8 +147,10 @@ def add_text(paragraph: Paragraph, text: str, **fmt) -> None:
                 paragraph._p.append(parse_xml(xml))
 
 
-def add_math(paragraph: Paragraph, latex: str) -> None:
-    paragraph._p.append(parse_xml(to_omml(latex)))
+def add_math(paragraph: Paragraph, latex: str, room_cm: float | None) -> None:
+    """room_cm عرض السطر في حاوي الفقرة: المعادلة التي يسعها لا تنكسر بين سطرين (انظر to_omml). إلزامي عمدًا،
+    فكل موضع يكتب معادلة يذكر عرض حاويه، وNone للموضع الذي لا عرض له."""
+    paragraph._p.append(parse_xml(to_omml(latex, room_cm=room_cm)))
 
 
 def add_picture(paragraph: Paragraph, png: bytes, width_cm: float) -> None:

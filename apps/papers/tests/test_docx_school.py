@@ -237,7 +237,11 @@ def test_value_table_inside_a_question_frame_adds_no_blank_line():
     """جدول القيم في نص السؤال داخل إطاره جدول في خلية كالبدائل: الفقرة التي يشترطها Word بعده نقطة واحدة،
     من make_table نفسه لا من كل موضع يستدعيه."""
     cell = x.make_table(Document(), 1, [17.0]).cell(0, 0)
-    rich(cell, r"قيم الدالة: $\begin{array}{c|cc} x & 1 & 2 \\ \hline f(x) & 3 & 4 \end{array}$ أوجد $a$.")
+    rich(
+        cell,
+        r"قيم الدالة: $\begin{array}{c|cc} x & 1 & 2 \\ \hline f(x) & 3 & 4 \end{array}$ أوجد $a$.",
+        room_cm=17.0,
+    )
     (table,) = cell._tc.findall(f"{W}tbl")
     spacing = table.getnext().find(f"{W}pPr/{W}spacing")
     assert spacing.get(f"{W}lineRule") == "exact" and spacing.get(f"{W}line") == "20"

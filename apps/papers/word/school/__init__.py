@@ -347,11 +347,11 @@ def question(doc, item: dict) -> None:
         label = part.get("label") or ""
         if label:
             x.add_text(stem, f"{label}.{x.RLM} ", size=11, bold=True, force_rtl=True)
-        rich(merged, part["stem"], size=11, bold=True, first=stem, keep_next=True)
+        rich(merged, part["stem"], room_cm=inner, size=11, bold=True, first=stem, keep_next=True)
         if part.get("graph"):
             graph_picture(merged, part["graph"], compact=True, align="right")
         if part.get("spotting"):
-            spotting_steps(merged, part)
+            spotting_steps(merged, part, inner)
         if part["options"]:
             _options(merged, part, inner, keep=False)
         else:
