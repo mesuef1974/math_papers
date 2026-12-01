@@ -41,6 +41,7 @@ SHORT_OPTION = 26
 OPTION_MARK_CM = 1.1  # خلية مربع التظليل وحرف البديل، وبعدها خلية قيمته
 OPTION_MARGIN_CM = 0.05  # هامش خلايا جدول البدائل من كل جانب
 OPTION_LEAD_CM = 0.15  # المسافة غير المنكسرة التي تسبق قيمة البديل في فقرتها (حجم 11)
+CELL_PAD_CM = 0.3  # هامشا خلية الجدول (0.12 سم لكل جانب في make_table) وفسحة: عرض الخلية ناقصها عرض سطرها
 MAX_GRAPH_HEIGHT_CM = 6.2
 KEY_GRAPH_HEIGHT_CM = 5.0  # رسم الإجابة في خانة المفتاح: أصغر من رسم السؤال حتى لا يطول الصف
 FOOTER_LOGO_CM = 1.9  # عرض الشعار المقفل في التذييل (ارتفاعه نحو 0.8 سم): أكبر من الكلمة الحية 8.5pt ويبقى داخل هامش التذييل
@@ -157,8 +158,19 @@ def short_grade(grade: str) -> str:
 # ---------- نص غني: عربي ورياضيات ----------
 
 
-def rich(container, text: str, *, size: float = 11, bold: bool = False, rtl: bool = True, first=None, **par):
-    """يكتب نصًا فيه $...$ في فقرة (أو أكثر عند مصفوفة/معادلة معروضة). first: فقرة جاهزة تُكمَل. يعيد آخر فقرة."""
+def rich(
+    container,
+    text: str,
+    *,
+    room_cm: float,
+    size: float = 11,
+    bold: bool = False,
+    rtl: bool = True,
+    first=None,
+    **par,
+):
+    """يكتب نصًا فيه $...$ في فقرة (أو أكثر عند مصفوفة/معادلة معروضة). first: فقرة جاهزة تُكمَل. يعيد آخر فقرة.
+    room_cm عرض السطر في الحاوي: المعادلة التي يسعها لا تنكسر بين سطرين، والأعرض منه تنكسر داخله (to_omml)."""
     paragraph = first if first is not None else x.new_paragraph(container, rtl=rtl, **par)
     fmt = {"size": size, "bold": bold}
     for is_math, display, value in split_math(text):
@@ -169,21 +181,21 @@ def rich(container, text: str, *, size: float = 11, bold: bool = False, rtl: boo
         if found:
             before, table, after = found
             if before.strip():
-                x.add_math(paragraph, before)
+                x.add_math(paragraph, before, room_cm)
             value_table(container, table)
             paragraph = x.new_paragraph(container, rtl=rtl, **par)
             if after.strip():
-                x.add_math(paragraph, after)
+                x.add_math(paragraph, after, room_cm)
         elif display:
             if len(paragraph._p) > 1:  # فيها ما قبلها
                 paragraph = x.new_paragraph(container, rtl=rtl, **{**par, "keep_next": True})
             paragraph = x.new_paragraph(
                 container, rtl=rtl, align="center", **{k: v for k, v in par.items() if k != "align"}
             )
-            x.add_math(paragraph, value)
+            x.add_math(paragraph, value, room_cm)
             paragraph = x.new_paragraph(container, rtl=rtl, **par)
         else:
-            x.add_math(paragraph, value)
+            x.add_math(paragraph, value, room_cm)
     return paragraph
 
 
@@ -205,12 +217,12 @@ def value_table(container, table) -> None:
             x.set_cell(cell, widths[c], borders=edges or None)
             par = x.new_paragraph(cell, rtl=False, align="center", after=0, line=None)
             if c < len(row):
-                x.add_math(par, row[c])
+                x.add_math(par, row[c], widths[c] - CELL_PAD_CM)
     x.spacer(container, 4)
     _ = letters
 
 
-def numbered_step(container, number: int, step: str, *, size: float = 9.5, **par) -> None:
+def numbered_step(container, number: int, step: str, *, room_cm: float, size: float = 9.5, **par) -> None:
     """خطوة مرقّمة «1- ». Word يقلب «1-» إلى «-1» ما لم تُحَط الشرطة بعلامتي RLM، وRLM قبل الرقم وبعده يفصله عن خطوة
     تبدأ بمعادلة لاتينية."""
     paragraph = x.new_paragraph(container, after=1, indent_cm=0.0, **par)
@@ -222,16 +234,16 @@ def numbered_step(container, number: int, step: str, *, size: float = 9.5, **par
         color=x.SOFT,
         force_rtl=True,
     )
-    rich(container, step, size=size, first=paragraph, **par)
+    rich(container, step, room_cm=room_cm, size=size, first=paragraph, **par)
 
 
-def spotting_steps(container, part: dict) -> None:
+def spotting_steps(container, part: dict, room_cm: float) -> None:
     """حل «اكتشف الخطأ» المعروض تحت نص السؤال، ملتصقًا بمساحة التصحيح بعده."""
     for number, step in enumerate(part["spotting"]["steps"], start=1):
-        numbered_step(container, number, step, size=11, keep_next=True)
+        numbered_step(container, number, step, room_cm=room_cm, size=11, keep_next=True)
 
 
-def spotting_key(cell, part: dict) -> None:
+def spotting_key(cell, part: dict, room_cm: float) -> None:
     """خلية المفتاح: رقم الخطوة الخاطئة ونوع الخطأ (مشتق من مفتاحه) والخطوة الصحيحة والجواب."""
     spotting = part["spotting"]
     for label, text in (
@@ -242,7 +254,7 @@ def spotting_key(cell, part: dict) -> None:
     ):
         paragraph = x.new_paragraph(cell, after=1)
         x.add_text(paragraph, f"{label}: ", size=10.5, bold=True, color=x.BRAND_STRONG)
-        rich(cell, text, size=10.5, first=paragraph)
+        rich(cell, text, room_cm=room_cm, size=10.5, first=paragraph)
 
 
 # ---------- الرسوم ----------
@@ -585,7 +597,15 @@ def option_value(
         scale = min(1.0, graph_cm / h_cm, (room_cm - latin_indent_cm - OPTION_LEAD_CM) / w_cm)
         x.add_picture(par, png, w_cm * scale)
     else:
-        rich(cell, part["options"][index], size=11, rtl=rtl, first=par, keep_next=keep_next)
+        rich(
+            cell,
+            part["options"][index],
+            room_cm=room_cm - (0 if rtl else latin_indent_cm) - OPTION_LEAD_CM,
+            size=11,
+            rtl=rtl,
+            first=par,
+            keep_next=keep_next,
+        )
 
 
 def option_cells(mark, value, index: int, part: dict, width: float, keep_next: bool) -> None:
@@ -708,7 +728,7 @@ def work_box(doc, part: dict, booklet: bool, *, keep: bool = False) -> None:
     x.add_picture(picture, png, width_cm * scale)
     if graph["label"]:  # رسم بلا اسم دالة (نظام، أو شبكة فارغة يرسم عليها الطالب) لا تسمية تحته
         caption = x.new_paragraph(merged, rtl=False, align="center", after=0, keep_next=True)
-        x.add_math(caption, f"y={graph['label']}(x)")
+        x.add_math(caption, f"y={graph['label']}(x)", side - CELL_PAD_CM)
     x.spacer(doc, 4, keep_next=keep)
 
 
@@ -733,7 +753,7 @@ def question_block(
         if label:
             # ترقيم عربي: «.A» بصريًا (الحرف يمينًا ثم النقطة) ثم مسافة قبل نص السؤال
             x.add_text(stem, f"{label}.{x.RLM} ", size=11, bold=True, force_rtl=True, color=x.BRAND_STRONG)
-        rich(doc, part["stem"], size=11, first=stem)
+        rich(doc, part["stem"], room_cm=CONTENT_CM, size=11, first=stem)
         if label and not booklet and part.get("marks"):
             x.add_text(stem, f"  ({part['marks']})", size=9.5, color=x.SOFT)
         if part.get("graph") and not side:
@@ -742,9 +762,9 @@ def question_block(
                 caption = x.new_paragraph(
                     doc, rtl=False, align="center", after=3, keep_next=bool(part["options"])
                 )
-                x.add_math(caption, f"y={part['graph']['label']}(x)")
+                x.add_math(caption, f"y={part['graph']['label']}(x)", CONTENT_CM)
         if part.get("spotting"):
-            spotting_steps(doc, part)
+            spotting_steps(doc, part, CONTENT_CM)
         if part["options"]:
             options_block(doc, part, booklet, keep=bind)
         else:
@@ -1050,6 +1070,7 @@ def key_pages(
         columns.append(_KeyColumn("total", "المجموع", 1.7))
     widths = [c.width for c in columns]
     widths[1] = round(KEY_TABLE_WIDTH - sum(widths), 2)
+    answer_room = widths[1] - CELL_PAD_CM  # عرض السطر في خانة «الإجابة والخطوات»
     heads = [c.head for c in columns]
     col = {c.key: index for index, c in enumerate(columns)}
     per_item = {
@@ -1082,15 +1103,23 @@ def key_pages(
                         vmerge="" if c in per_item else merge,
                     )
                 if part.get("spotting"):
-                    spotting_key(cells[1], part)
+                    spotting_key(cells[1], part, answer_room)
                 elif entry["plain"] or entry["final"]:
                     first = None
                     if entry["final"]:
                         first = x.new_paragraph(cells[1], after=1)
                         x.add_text(first, "الجواب النهائي: ", size=10.5, bold=True, color=x.BRAND_STRONG)
-                    rich(cells[1], part["answer"], size=10.5, bold=True, after=2, first=first)
+                    rich(
+                        cells[1],
+                        part["answer"],
+                        room_cm=answer_room,
+                        size=10.5,
+                        bold=True,
+                        after=2,
+                        first=first,
+                    )
                 for number, step in enumerate(entry["steps"], start=entry["start"]):
-                    numbered_step(cells[1], number, step)
+                    numbered_step(cells[1], number, step, room_cm=answer_room)
                 # رسم الإجابة لسؤال «مثّل بيانيًا»: مع الجواب (الصف الوحيد أو صف الجواب النهائي) كما في الشاشة
                 if part.get("answer_graph") and (entry["plain"] or entry["final"]):
                     graph_picture(cells[1], part["answer_graph"], compact=True, cap_cm=KEY_GRAPH_HEIGHT_CM)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from xml.etree import ElementTree
 from xml.sax.saxutils import escape, quoteattr
 
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
@@ -339,10 +340,72 @@ class _Parser:
         return rows
 
 
-def to_omml(latex: str) -> str:
-    """معادلة سطرية كاملة: عنصر m:oMath جاهز للإلحاق بفقرة."""
-    nodes = _Parser(latex).sequence()
-    return f'<m:oMath xmlns:m="{M_NS}" xmlns:w="{W_NS}">{_xml(nodes)}</m:oMath>'
+def _math(body: str) -> str:
+    return f'<m:oMath xmlns:m="{M_NS}" xmlns:w="{W_NS}">{body}</m:oMath>'
+
+
+def to_omml(latex: str, *, room_cm: float | None = None) -> str:
+    """معادلة سطرية كاملة: عنصر m:oMath جاهز للإلحاق بفقرة.
+
+    room_cm عرض السطر المتاح لها في حاويها. Word يكسر المعادلة السطرية عند علامات العلاقة والعمليات، فكانت
+    «$g(x)=x^2$» تنقسم بين سطرين عند «=». المعادلة التي يتسع لها السطر تُكتب في صندوق لا ينكسر (m:box بـ
+    m:noBreak) فتنزل كاملة إلى السطر التالي؛ والأعرض من سطرها تبقى بلا صندوق فتنكسر داخله، لأن الصندوق الأعرض
+    من حاويه يخرج عن الهامش ويُقصّ في الخلية (مقيس في Word). نظير `.math:not(.display)` في MathText.vue.
+    None: بلا صندوق (PPTX، وكل موضع لا يُعرف عرضه)."""
+    body = _xml(_Parser(latex).sequence())
+    if room_cm is not None and body and width_cm(_math(body)) <= room_cm:
+        body = f'<m:box><m:boxPr><m:noBreak m:val="1"/></m:boxPr><m:e>{body}</m:e></m:box>'
+    return _math(body)
+
+
+# ---------- عرض المعادلة التقديري ----------
+# تقدير زائد عمدًا (نحو 15% إلى 20% فوق قياس Word): المعادلة التي يُظن أنها أعرض من سطرها وهي تسعه تبقى قابلة
+# للكسر كما كانت، والعكس (صندوق أعرض من حاويه) هو الخطأ الذي لا يُقبل.
+MATH_PT = 11  # حجم معادلات Word: تشغيلاتها بلا حجم خاص فتأخذ حجم نمط Normal (‎_setup‎ في builder)
+CHAR_EM = 0.6  # حرف أو رقم أو قوس
+OPERATOR_EM = 1.3  # علامة علاقة أو عملية مع مسافتيها
+SCRIPT_SCALE = 0.75  # الأس والدليل وحدّ النهاية
+DELIMITER_EM = 0.45  # قوس متحجّم (m:d) من كل جانب
+FRACTION_PAD_EM = 0.3
+RADICAL_EM = 0.8
+COLUMN_GAP_EM = 1.0
+OPERATORS = frozenset("=<>≤≥≠≈+−±∓×÷⋅→∈∪∩⇒⇔∼")
+_M = f"{{{M_NS}}}"
+_PT_CM = 2.54 / 72
+
+
+def _em(node: ElementTree.Element) -> float:
+    tag = node.tag.rsplit("}", 1)[-1]
+
+    def part(name: str) -> float:
+        return sum(_em(child) for child in node.findall(f"{_M}{name}"))
+
+    if tag.endswith("Pr"):
+        return 0.0
+    if tag == "r":
+        text = "".join(t.text or "" for t in node.findall(f"{_M}t"))
+        return sum(OPERATOR_EM if ch in OPERATORS else CHAR_EM for ch in text)
+    if tag == "f":
+        return max(part("num"), part("den")) + FRACTION_PAD_EM
+    if tag in ("sSup", "sSub", "sSubSup"):
+        return part("e") + SCRIPT_SCALE * max(part("sub"), part("sup"))
+    if tag == "rad":
+        return part("e") + RADICAL_EM + SCRIPT_SCALE * part("deg")
+    if tag == "d":
+        return part("e") + 2 * DELIMITER_EM
+    if tag == "limLow":
+        return max(part("e"), SCRIPT_SCALE * part("lim"))
+    if tag == "m":
+        rows = [[_em(cell) for cell in row.findall(f"{_M}e")] for row in node.findall(f"{_M}mr")]
+        columns = max((len(row) for row in rows), default=0)
+        widest = [max((row[c] for row in rows if c < len(row)), default=0.0) for c in range(columns)]
+        return sum(widest) + COLUMN_GAP_EM * max(columns - 1, 0)
+    return sum(_em(child) for child in node)  # oMath وe وnum وbar وbox: عرض ما فيها متتاليًا
+
+
+def width_cm(omml: str) -> float:
+    """عرض معادلة OMML التقديري بالسنتيمتر في متن Word (حجم MATH_PT)."""
+    return _em(ElementTree.fromstring(omml)) * MATH_PT * _PT_CM  # noqa: S314 — النص من to_omml نفسه لا من الخارج
 
 
 ARRAY = re.compile(r"^(.*?)\\begin\{array\}\{([^}]*)\}(.*?)\\end\{array\}(.*)$", re.S)
