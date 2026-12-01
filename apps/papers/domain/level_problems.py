@@ -12,6 +12,7 @@ import sympy as sp
 from .generators import (
     Problem,
     cases,
+    choose,
     cubic_with_critical_points,
     frac,
     lim,
@@ -933,10 +934,13 @@ def decline_start(rng: random.Random) -> Problem:
         ("concept", "$t=0$"),
         ("nearby", f"$t={q - 1}$"),
     )
+    asked = (
+        f"{modelled} {quantity} بعد $t$ {unit} من {since} بالدالة $N(t)={tex(shown)}$ حيث $0\\le t\\le {end}$. "
+        f"عند أي قيمة للزمن $t$ {begins} {name} بالتناقص؟"
+    )
     return Problem(
         "3.1",
-        f"{modelled} {quantity} بعد $t$ {unit} من {since} بالدالة $N(t)={tex(shown)}$ حيث $0\\le t\\le {end}$. "
-        f"عند أي قيمة للزمن $t$ {begins} {name} بالتناقص؟ برر إجابتك.",
+        f"{asked} برر إجابتك.",
         answer,
         wrong,
         (
@@ -948,6 +952,7 @@ def decline_start(rng: random.Random) -> Problem:
         "R",
         {"type": "turning", "f": model, "at": q, "low": 0, "high": end},
         wrong_kinds=kinds,
+        mcq_stem=asked,
     )
 
 
@@ -974,10 +979,11 @@ def surface_in_one_variable(rng: random.Random) -> Problem:
         ("formula", f"$S(x)={tex(bases * x**2 + sp.Rational(volume) / x)}$"),
         ("formula", f"$S(x)={tex(bases * x**2 + sp.Rational(4 * volume) / x**2)}$"),
     )
+    given = f"{shape} قاعدته مربعة طول ضلعها $x$ سم وحجمه ${volume}$ سم³."
+    what = "المساحة السطحية $S$ بدلالة $x$ فقط"
     return Problem(
         "3.5",
-        f"{shape} قاعدته مربعة طول ضلعها $x$ سم وحجمه ${volume}$ سم³. "
-        "اكتب المساحة السطحية $S$ بدلالة $x$ فقط.",
+        f"{given} اكتب {what}.",
         answer,
         wrong,
         (
@@ -989,4 +995,5 @@ def surface_in_one_variable(rng: random.Random) -> Problem:
         "K",
         {"type": "surface", "S": surface, "volume": volume, "closed": closed},
         wrong_kinds=kinds,
+        mcq_stem=f"{given} {choose(what)}",
     )

@@ -95,7 +95,7 @@ def build_item(
         variant=problem.variant,
         example=example,
         level=problem.level,
-        stem=problem.stem,
+        stem=problem.stem_for("mcq"),
         options=tuple(options),
         steps=problem.steps,
         fingerprint=problem.fingerprint,
