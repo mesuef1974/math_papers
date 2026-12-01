@@ -12,6 +12,7 @@ from collections.abc import Iterable, Sequence
 
 from apps.knowledge.domain.course_index import REPRESENTATIONS
 from apps.papers.domain.bidi import LRM, NB_HYPHEN, RLM, isolate_number_ranges, range_matches, strip_isolation
+from apps.papers.domain.item_bank import OPTION_COUNT
 
 from .check_items import GRAPH_LINE_CHARS, item_words_source, period_items
 from .deck import (
@@ -218,7 +219,8 @@ def s6_density(deck: PeriodDeck) -> CheckResult:
     for i, s in enumerate(deck.slides, 1):
         if len(s.bullets) > MAX_BULLETS:
             problems.append(f"الشريحة {i}: {len(s.bullets)} نقاط")
-        width = LINE_CHARS if s.graph is None else GRAPH_LINE_CHARS  # نص شريحة الرسم أضيق
+        # نص شريحة الرسم أضيق، إلا فوق شبكة الخيارات الرسومية فبعرض الشريحة
+        width = LINE_CHARS if s.graph is None or s.option_graphs else GRAPH_LINE_CHARS
         problems += [
             f"الشريحة {i}: نقطة أطول من {MAX_LINES} سطرين" for b in s.bullets if _lines(b, width) > MAX_LINES
         ]
@@ -350,13 +352,15 @@ def s16_item_graph(deck: PeriodDeck) -> CheckResult:
     """رسم البند في شرائح البنود وحدها، ولا يجتمع مع مقطع، وله نص بديل (صورته في الملف: `pptx_checks`)."""
     problems = []
     for i, s in enumerate(deck.slides, 1):
-        if s.graph is None:
+        if s.graph is None and not s.option_graphs:
             continue
+        if s.option_graphs and len(s.option_graphs) != OPTION_COUNT:
+            problems.append(f"الشريحة {i}: رسوم الخيارات {len(s.option_graphs)}")
         if s.clip is not None:
             problems.append(f"الشريحة {i}: رسم ومقطع معًا")
         if s.kind not in ITEM_KINDS:
             problems.append(f"الشريحة {i}: رسم في غير شريحة بند ({s.kind})")
-        if not s.alt.strip():
+        if s.graph is not None and not s.alt.strip():
             problems.append(f"الشريحة {i}: رسم بلا نص بديل")
     return _result("S16", problems)
 

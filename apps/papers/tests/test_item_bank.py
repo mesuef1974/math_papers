@@ -40,8 +40,13 @@ def test_drawn_lesson_bank_carries_the_given_graph(course, lesson):
     assert any(item.graph is not None for item in items)
     for item in items:
         assert sum(option.correct for option in item.options) == 1
-        assert len({option.text for option in item.options}) == OPTION_COUNT
+        assert len(distinct_options(item)) == OPTION_COUNT
         assert all(option.correct or option.kind in ERROR_KINDS for option in item.options)
+
+
+def distinct_options(item) -> set[str]:
+    """قيم الخيارات المختلفة: نصها، أو رسمها حين تكون الخيارات رسومًا."""
+    return {repr(option.graph) if option.graph else option.text for option in item.options}
 
 
 @pytest.mark.parametrize("lesson", LESSONS)
@@ -49,7 +54,7 @@ def test_every_item_has_one_correct_and_tagged_distractors(lesson):
     for item in bank(COURSE, lesson, per_variant=3, seed=1):
         assert len(item.options) == OPTION_COUNT
         assert sum(option.correct for option in item.options) == 1
-        assert len({option.text for option in item.options}) == OPTION_COUNT
+        assert len(distinct_options(item)) == OPTION_COUNT
         for index, option in enumerate(item.options):
             if option.correct:
                 assert item.diagnose(index) is None

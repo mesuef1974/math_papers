@@ -2,6 +2,7 @@
 import ErrorSpottingPart from "@/components/ErrorSpottingPart.vue";
 import GraphPlot from "@/components/GraphPlot.vue";
 import MathText from "@/components/MathText.vue";
+import OptionValue from "@/components/OptionValue.vue";
 import type { Part } from "@/stores/papers";
 import { OPTION_LABELS } from "@/utils/options";
 
@@ -59,8 +60,7 @@ function besideGraph(): boolean {
       <li v-for="(option, index) in part.options" :key="index" :class="{ 'graph-option': part.option_graphs.length }">
         <span class="box" aria-hidden="true" />
         <bdi class="option-label" dir="ltr">{{ OPTION_LABELS[index] }}.</bdi>
-        <GraphPlot v-if="part.option_graphs[index]" :graph="part.option_graphs[index]" compact />
-        <MathText v-else :text="option" />
+        <OptionValue :text="option" :graph="part.option_graphs[index]" />
       </li>
     </ol>
     <div v-else-if="booklet" class="work">

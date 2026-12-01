@@ -13,6 +13,7 @@ export interface EntryItem {
   stem: string;
   options: string[];
   graph?: Graph | null;
+  option_graphs?: Graph[];
 }
 
 export interface SavedChoice {

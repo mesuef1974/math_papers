@@ -1,7 +1,7 @@
 """بنود التقييم البنائي وبطاقة الخروج من بنك الأسئلة (`apps/papers/domain/item_bank.py`): نقي حتمي بلا قراءة قاعدة.
 
 لكل مثال في `prep.formative` بند، ولبطاقة الخروج بند لمثالها، ببذرة مشتقة من هوية الحصة فيبقى التحضير والعرض حتميين.
-مثال بلا بند موضوعي نصّي الخيارات (لا صيغة موضوعية أو رسم خياري أو نص أطول من سطرين) يبقى «سؤالًا من مهارة المثال» كما كان.
+مثال بلا بند موضوعي (لا صيغة موضوعية أو نص أطول من سطرين) يبقى «سؤالًا من مهارة المثال» كما كان.
 """
 
 from __future__ import annotations
@@ -71,9 +71,15 @@ def lettered_options(item: Item) -> tuple[str, ...]:
 
 def fits_slide(item: Item) -> bool:
     """بند يصلح للشريحة: سؤاله وكل خيار منه بحرفه في سطرين على الأكثر، كما يقيسه S6. نص البند ذي الرسم بجانب
-    صورته أضيق (`GRAPH_LINE_CHARS`)."""
-    width = ITEM_LINE_CHARS if item.graph is None else GRAPH_LINE_CHARS
-    return _fits((item.stem, *lettered_options(item)), width)
+    صورته أضيق (`GRAPH_LINE_CHARS`)؛ والخيارات الرسومية شبكة تحت سؤال بعرض الشريحة."""
+    if item.option_graphs:
+        return _fits((item.stem,))
+    return _fits((item.stem, *lettered_options(item)), line_chars(item.graph))
+
+
+def line_chars(graph: dict | None) -> int:
+    """حروف سطر السؤال على الشريحة: أضيق حين يجاوره رسم."""
+    return ITEM_LINE_CHARS if graph is None else GRAPH_LINE_CHARS
 
 
 def _fits(texts: tuple[str, ...], width: int = ITEM_LINE_CHARS) -> bool:
@@ -151,16 +157,16 @@ def _warmup_items(prep: PeriodPrep, seed: int) -> tuple[Item, ...]:
     return tuple(found)
 
 
-def split_stem(stem: str) -> tuple[str, ...]:
+def split_stem(stem: str, width: int = ITEM_LINE_CHARS) -> tuple[str, ...]:
     """نص السؤال في بند واحد، أو بندين كلٌّ منهما سطران (S6) يُقطع عند فراغ خارج الصيغة، والأولى بعد نقطة أو فاصلة؛
     الفارغ لما لا يتسع."""
-    if _fits((stem,)):
+    if _fits((stem,), width):
         return (stem,)
     cuts = [i for i, c in enumerate(stem) if c == " " and stem[:i].count("$") % 2 == 0]
     cuts.sort(key=lambda i: (stem[i - 1] not in ".،؛؟:", abs(len(stem) - 2 * i)))
     for i in cuts:
         parts = (stem[:i], stem[i + 1 :])
-        if all(_fits((part,)) for part in parts):
+        if all(_fits((part,), width) for part in parts):
             return parts
     return ()
 
@@ -206,18 +212,26 @@ def reserve_exit(prep: PeriodPrep) -> PeriodPrep:
     return replace(prep, classwork=tuple(kept if c is work else c for c in prep.classwork))
 
 
-def _open_question(prep: PeriodPrep, example: int, kind: str, taken: set[str]) -> OpenQuestion | None:
+def question_parts(problem: Problem) -> tuple[str, ...]:
+    """نص السؤال المفتوح مقسومًا كما يُعرض؛ «مثّل بيانيًا» تجاوره شبكته فسطره أضيق."""
+    return split_stem(problem.stem, line_chars(problem.graph))
+
+
+def _open_question(
+    prep: PeriodPrep, example: int, kind: str, taken: set[str], *, drawn: bool = True
+) -> OpenQuestion | None:
+    """`drawn` يسمح بسؤال «مثّل بيانيًا»: لا يُسمح به إلا حين تنفرد شريحته بشبكته."""
     seed = f"{items_seed(prep)}|{kind}|{example}"
     found = [
         (problem, used)
         for problem, used in open_problems(prep.course, prep.lesson, example, seed=seed)
-        if problem.fingerprint not in taken and split_stem(problem.stem)
+        if problem.fingerprint not in taken
+        and (drawn or problem.answer_graph is None)
+        and question_parts(problem)
     ]
     if not found:
         return None
-    problem, used = min(
-        found, key=lambda pair: len(split_stem(pair[0].stem))
-    )  # الأقصر أولًا، ثم ترتيب التوليد
+    problem, used = min(found, key=lambda pair: len(question_parts(pair[0])))  # الأقصر أولًا، ثم ترتيب التوليد
     taken.add(problem.fingerprint)
     return OpenQuestion(example, used, problem)
 
@@ -276,7 +290,13 @@ def _build_items(prep: PeriodPrep) -> PeriodItems:
     warmup = _warmup_items(prep, seed + 2)
     shown = [*formative.values(), *warmup, *([ticket] if ticket else [])]
     taken = {item.fingerprint for item in shown}
-    opened = {n: q for n in prep.formative if (q := _open_question(prep, n, "formative", taken))}
+    # أمثلة التقييم البنائي بلا شريحة بند تجتمع في شريحة واحدة: الشبكة لسؤال ينفرد بها
+    _, as_open = split_check_questions(prep, PeriodItems(formative=formative, exit=ticket))
+    opened = {
+        n: q
+        for n in prep.formative
+        if (q := _open_question(prep, n, "formative", taken, drawn=as_open == (n,)))
+    }
     exit_open = None
     if prep.exit_ticket and ticket is None:
         exit_open = _open_question(prep, prep.exit_ticket.example, "exit", taken)

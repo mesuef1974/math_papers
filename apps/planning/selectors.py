@@ -730,6 +730,7 @@ def entry_items(owner: AbstractBaseUser, course: str, lesson: str) -> dict:
                 "stem": item_stem(items.exit),
                 "options": [option_text(option.text) for option in items.exit.options],
                 "graph": items.exit.graph,
+                "option_graphs": list(items.exit.option_graphs),
             }
         )
     return {"course": course, "lesson": lesson, "items": rows}

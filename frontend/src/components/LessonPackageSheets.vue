@@ -2,6 +2,7 @@
 import { bookRef } from "@/utils/bookRef";
 import GraphPlot from "@/components/GraphPlot.vue";
 import MathText from "@/components/MathText.vue";
+import OptionValue from "@/components/OptionValue.vue";
 import PaperHeader from "@/components/PaperHeader.vue";
 import type { PaperHeaderData, PrintProfile } from "@/stores/print";
 import type { LessonPackage, PackageEntry, PackageSheet } from "@/types/lessonPackage";
@@ -61,8 +62,8 @@ function bookText(entry: PackageEntry): string {
           </p>
           <GraphPlot v-if="entry.graph" :graph="entry.graph" compact />
           <ol v-if="entry.options.length" class="options">
-            <li v-for="(option, i) in entry.options" :key="i">
-              <span class="box" aria-hidden="true" /> {{ LETTERS[i] }}) <MathText :text="option" />
+            <li v-for="(option, i) in entry.options" :key="i" :class="{ 'graph-option': entry.option_graphs?.length }">
+              <span class="box" aria-hidden="true" /> {{ LETTERS[i] }}) <OptionValue :text="option" :graph="entry.option_graphs?.[i]" />
             </li>
           </ol>
           <!-- تمارين الكتاب تُحل في الدفتر: أسطر الحل للمسائل المطبوعة وحدها -->
@@ -119,6 +120,12 @@ function bookText(entry: PackageEntry): string {
   gap: var(--space-1) var(--space-4);
   list-style: none;
   padding: 0;
+}
+.graph-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  break-inside: avoid;
 }
 .box {
   display: inline-block;

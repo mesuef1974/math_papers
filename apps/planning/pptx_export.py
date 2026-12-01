@@ -3,7 +3,8 @@
 شريحة 16:9 بهوية «أوراق»: العنابي للشريط والعناوين، والذهبي خطًّا زخرفيًا فقط، والحبر الداكن للنص على الأبيض. الاتجاه RTL
 على مستوى العرض (`rtl="1"`) وفي كل فقرة. العناوين بخط Cairo (خط الهوية) والنص بـArial. مقطع المثال يملأ منطقة المحتوى
 بنسبته، ونصه البديل رقم المثال وصفحته، وجانب المعلم (الطور والدقائق والعمق والتمايز) في ملاحظات المتحدث لا على الشريحة.
-رسم البند صورة `render_graph` نفسها: النص في بداية السطر والصورة في نهايته.
+رسم البند صورة `render_graph` نفسها: النص في بداية السطر والصورة في نهايته. الخيارات الرسومية شبكة 2×2 بحروفها تحت
+السؤال، ورسم السؤال إن وُجد في نهاية السطر بجانبها.
 المخرج حتمي: طوابع الأرشيف ثابتة فيخرج الملف نفسه من العرض نفسه. معايير الملف (S7 وS8 وS12 وS15 وS16) في `pptx_checks.py`.
 """
 
@@ -19,8 +20,9 @@ from apps.papers.domain.bidi import isolate_number_ranges
 from apps.papers.word.graph_png import render_graph
 from apps.papers.word.omml import M_NS, MATH_FONT, W_NS, WORD_RUN_PROPS, to_omml
 
-from .domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS
+from .domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS, OPTION_LETTERS
 from .domain.deck import MINUTES_BADGE, STAGE_SHORT, PeriodDeck, PeriodSlide
+from .domain.graph_alt import graph_alt
 from .domain.slide_math import display, segments
 
 WIDTH, HEIGHT = 12192000, 6858000  # 13.333in × 7.5in
@@ -52,6 +54,8 @@ CONTENT_BOX = (MARGIN, BAR_H + 200000, WIDTH - 2 * MARGIN, FOOT_Y - 150000 - (BA
 CLIP_PREFIX = "مقطع"  # اسم شكل صورة المثال، يميّزه عن الشعار في الفحص
 GRAPH_PREFIX = "رسم"  # اسم شكل صورة رسم البند (S16)
 GRAPH_GAP = 200000  # الفراغ بين نص البند وصورة رسمه
+OPTIONS_STEM_H = 1100000  # سطرا السؤال فوق شبكة الخيارات الرسومية
+OPTION_LETTER_W = 700000
 
 NS = (
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
@@ -299,6 +303,40 @@ def _stage_strip(c: _Canvas, slide: PeriodSlide, phases: tuple[str, ...]) -> Non
     )
 
 
+def _graph_picture(c: _Canvas, graph: dict, box: tuple[int, int, int, int], descr: str) -> None:
+    """صورة الرسم موسَّطة في صندوقها بنسبتها؛ بادئة اسمها يقيسها S16."""
+    x, y, cx, cy = box
+    png, width, height = render_graph(graph)
+    w, h = fit(width, height, cx, cy)
+    c.picture(png, x + (cx - w) // 2, y + (cy - h) // 2, w, h, descr, name=GRAPH_PREFIX)
+
+
+def _option_grid(c: _Canvas, slide: PeriodSlide) -> None:
+    """السؤال بعرض الشريحة، وتحته الخيارات الأربعة شبكة 2×2 من اليمين بحرف كل منها."""
+    x, y, cx, cy = CONTENT_BOX
+    c.text(x, y, cx, OPTIONS_STEM_H, [_para(b, slide.body_pt, INK, bullet=True) for b in slide.bullets])
+    top, height = y + OPTIONS_STEM_H, cy - OPTIONS_STEM_H
+    side = 0 if slide.graph is None else cx // 3
+    if slide.graph is not None:
+        _graph_picture(c, slide.graph, (x, top, side - GRAPH_GAP, height), slide.alt)
+    cell_cx, cell_cy = (cx - side) // 2, height // 2
+    for i, graph in enumerate(slide.option_graphs):
+        left = x + cx - (i % 2 + 1) * cell_cx
+        row = top + (i // 2) * cell_cy
+        letter = f"{OPTION_LETTERS[i]})"
+        c.text(
+            left + cell_cx - OPTION_LETTER_W,
+            row,
+            OPTION_LETTER_W,
+            cell_cy,
+            [_para(letter, slide.body_pt, INK, bold=True)],
+            anchor="ctr",
+            name="حرف",
+        )
+        box = (left, row, cell_cx - OPTION_LETTER_W, cell_cy - GRAPH_GAP // 2)
+        _graph_picture(c, graph, box, f"{letter} {graph_alt(graph)}")
+
+
 def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), school: str = "") -> _Canvas:
     """الترتيب في الشجرة ترتيب القراءة: العنوان أولًا ثم المحتوى ثم التذييل."""
     c = _Canvas(layout=layout_of(slide))
@@ -342,6 +380,8 @@ def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), sc
     if slide.clip is not None:
         w, h = fit(slide.clip.width_px, slide.clip.height_px, cx, cy)
         c.picture(slide.clip.png, x + (cx - w) // 2, y + (cy - h) // 2, w, h, slide.alt, name=CLIP_PREFIX)
+    elif slide.option_graphs:
+        _option_grid(c, slide)
     else:
         # مع الرسم يضيق صندوق النص ويبقى في بداية السطر (اليمين)، والصورة في نهايته (اليسار)
         text_cx = cx if slide.graph is None else cx * GRAPH_LINE_CHARS // ITEM_LINE_CHARS
@@ -349,10 +389,7 @@ def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), sc
             paragraphs = [_para(b, slide.body_pt, INK, bullet=True) for b in slide.bullets]
             c.text(x + cx - text_cx, y, text_cx, cy, paragraphs)
         if slide.graph is not None:
-            png, width, height = render_graph(slide.graph)
-            box_cx = cx - text_cx - GRAPH_GAP
-            w, h = fit(width, height, box_cx, cy)
-            c.picture(png, x + (box_cx - w) // 2, y + (cy - h) // 2, w, h, slide.alt, name=GRAPH_PREFIX)
+            _graph_picture(c, slide.graph, (x, y, cx - text_cx - GRAPH_GAP, cy), slide.alt)
     _footer(c, k, n)
     return c
 
