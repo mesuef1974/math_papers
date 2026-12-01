@@ -12,10 +12,10 @@ W, H = 960, 540
 MARK = "Zyqmark"
 
 
-def ln(text, x, y, size=20, width=300, word2=None):
+def ln(text, x, y, size=20, width=300, text_x=None):
     line = {"text": text, "bbox": [x, y, x + width, y + size * 1.2], "size": size, "bold": False}
-    if word2 is not None:
-        line["word2"] = [word2, word2 + 8]
+    if text_x is not None:
+        line["text_x"] = [text_x, text_x + 8]
     return line
 
 
@@ -83,9 +83,9 @@ def test_body_sized_title_does_not_swallow_numbered_item():
 
 def test_wrapped_line_joins_its_item_and_bullet_starts_another():
     slide = one(
-        ln("• first item that", 60, 250, word2=80),
+        ln("• first item that", 60, 250, text_x=80),
         ln("wraps around", 80, 275),
-        ln("• second", 60, 300, word2=80),
+        ln("• second", 60, 300, text_x=80),
         ln("plain far below", 80, 400),
     )
     assert [item["text"] for item in slide["items"]] == [
@@ -239,7 +239,7 @@ def slide_b():
 
 def slide_c():
     lines = [
-        ln(f"• {text_of(20)}", 23, y, 36, width=400, word2=41)
+        ln(f"• {text_of(20)}", 23, y, 36, width=400, text_x=41)
         if y in (154, 281, 408)
         else ln(text_of(20), 41, y, 36, width=360)
         for y in (154, 194, 233, 281, 320, 359, 408, 447)
@@ -276,6 +276,196 @@ def test_measured_template(build, indices, title_chars, items, kind, background)
     assert len("".join((slide["title"] or "").split())) == title_chars
     assert (len(slide["items"]), slide["kind"], slide["background"]) == (items, kind, background)
     assert (slide["coverage"], slide["status"]) == (1.0, "ok")
+
+
+# ── القالب الثاني: عنوان أعلى الشريحة (نص مختلق بالمواضع والأحجام المقيسة) ──
+
+
+def row(x0, y0, x1, y1, size, chars, fill="l", mark="", text_x=None):
+    line = {"text": mark + fill * chars, "bbox": [x0, y0, x1, y1], "size": size, "bold": False}
+    if text_x is not None:
+        line["text_x"] = [text_x, text_x + 9]
+    return line
+
+
+def stack(x0, size, height, tops, counts, **kw):
+    return [row(x0, y, x0 + 600, y + height, size, c, **kw) for y, c in zip(tops, counts, strict=True)]
+
+
+def deck_a():
+    return page(
+        row(163.2, 162.6, 835.7, 235.8, 44.04, 30),
+        row(386.7, 215.3, 598.3, 288.6, 44.04, 10),
+        row(428.0, 324.9, 557.3, 378.1, 32.04, 8),
+    )
+
+
+def deck_b():
+    tops = [107.4, 151.1, 194.7, 228.3, 271.9, 305.5, 349.1, 392.8, 436.3]
+    body = stack(60.7, 27.96, 31.2, tops, [27, 35, 54, 10, 52, 8, 37, 46, 50])
+    return page(row(388.7, 29.9, 559.7, 62.3, 29.04, 10), *body)
+
+
+def deck_c():
+    bullets = stack(60.7, 24.0, 28.8, [120, 220], [30, 40], mark="▪", text_x=87.6)
+    return page(row(60.7, 36.6, 164.6, 63.4, 24.0, 8), *bullets)
+
+
+def titled(x1, y0, y1, size, fill):
+    """شريحة أخرى من الملف عنوانها بالقاعدة الأولى."""
+    return page(
+        row(60.67, y0, x1, y1, size, 30, fill=fill), row(60.7, 200, 800, 228.8, 24.0, 90, fill=fill.upper())
+    )
+
+
+def deck_d():
+    tops = [99.5, 125.9, 152.3, 225.2, 261.6, 297.9, 334.4, 370.8, 407.2, 443.6, 470.0]
+    body = stack(53.5, 21.96, 25.1, tops, [67, 65, 67, 22, 32, 51, 47, 22, 43, 64, 6])
+    return page(row(60.7, 34.6, 871.1, 62.4, 24.96, 59), *body)
+
+
+def deck_e():
+    tops = [103.1, 166.1, 228.8, 291.6, 354.5, 443.7]
+    bullets = stack(60.5, 21.96, 24.5, tops, [40] * 6, mark="▪", text_x=87.6)
+    wrapped = [129.6, 192.5, 255.2, 318.0, 380.9, 407.3, 470.0]
+    wraps = stack(87.5, 21.96, 24.5, wrapped, [40] * 7)
+    return page(row(60.7, 30.4, 730.9, 58.3, 24.96, 46), *bullets, *wraps)
+
+
+def deck_f():
+    bullets = stack(23.0, 36.02, 39.9, [154.3, 280.9, 407.5], [30] * 3, mark="▪", text_x=41.0)
+    wraps = stack(41.0, 36.0, 39.9, [193.7, 232.6, 320.3, 359.2, 447.0], [30] * 5)
+    return page(*bullets, *wraps)
+
+
+def deck_g():
+    tops = [203.4, 224.6, 245.7, 266.8, 329.1, 350.2, 371.3, 392.4]
+    return page(
+        row(60.7, 53.5, 569.6, 85.9, 29.04, 34),
+        *stack(60.7, 21.96, 24.5, tops, [40] * 8),
+        row(834.3, 207.3, 840.2, 227.0, 17.64, 1, fill="▪"),
+        row(825.8, 333.0, 831.6, 352.7, 17.64, 1, fill="▪"),
+        row(80.3, 426.8, 87.7, 449.8, 20.06, 1, fill="▪"),
+    )
+
+
+OTHERS = (titled(463.5, 28.5, 60.9, 29.04, "q"), titled(501.0, 27.9, 63.6, 32.04, "z"))
+PLAIN, BULLET = (1, "none"), (1, "bullet")
+
+
+@pytest.mark.parametrize(
+    ("pages", "indices", "title_chars", "items", "kind"),
+    [
+        ([deck_a()], [0, 1], 40, [PLAIN], "title"),
+        ([deck_b()], [0], 10, [PLAIN] * 7, "content"),
+        ([deck_c(), *OTHERS], [0], 8, [BULLET] * 2, "content"),
+        ([deck_c()], [], 0, [PLAIN, BULLET, BULLET], "content"),
+        ([deck_c(), OTHERS[0]], [], 0, [PLAIN, BULLET, BULLET], "content"),
+        ([deck_d()], [0], 59, [PLAIN] * 8, "content"),
+        ([deck_e()], [0], 46, [BULLET] * 6, "content"),
+        ([deck_f()], [], 0, [BULLET] * 3, "content"),
+        ([deck_g()], [0], 34, [PLAIN] * 5, "content"),
+    ],
+    ids=["a", "b", "c-in-file", "c-alone", "c-one-other", "d", "e", "f", "g"],
+)
+def test_second_template(pages, indices, title_chars, items, kind):
+    slide = parse(pages)["slides"][0]
+    lines = pages[0]["lines"]
+    assert slide["title"] == (" ".join(lines[i]["text"] for i in indices) or None)
+    assert len("".join((slide["title"] or "").split())) == title_chars
+    assert [(item["level"], item["marker"]) for item in slide["items"]] == items
+    assert all(item["text"] for item in slide["items"])
+    assert (slide["kind"], slide["coverage"], slide["status"]) == (kind, 1.0, "ok")
+
+
+def test_lone_glyph_is_its_own_item_and_keeps_paragraphs_whole():
+    items = parse([deck_g()])["slides"][0]["items"]
+    assert [(i["marker"], i["marker_chars"]) for i in items] == [("none", 0)] * 5
+    assert [len(i["text"].replace(" ", "")) for i in items] == [160, 1, 160, 1, 1]
+    assert [i["text"] for i in items if len(i["text"]) == 1] == ["▪"] * 3
+
+
+def test_lone_glyph_never_owns_a_wrapped_line_nor_shifts_levels():
+    slide = one(
+        ln("• outer", 60, 100, text_x=80),
+        ln("▪", 100, 200, width=8),
+        ln("after the glyph", 100, 225),
+        ln("• inner", 140, 300, text_x=160),
+    )
+    assert [(i["level"], i["text"]) for i in slide["items"]] == [
+        (1, "outer"),
+        (2, "▪"),
+        (2, "after the glyph"),
+        (3, "inner"),
+    ]
+
+
+def test_title_seed_may_be_numbered_but_not_bulleted():
+    body = ln("a body line long enough to carry most of the characters", 40, 250, 18)
+    assert one(ln("2. Heading", 40, 40, 21.96), body)["title"] == "2. Heading"
+    assert one(ln("• Heading", 40, 40, 40), body)["title"] is None
+    assert one(body, ln("• Heading", 40, 400, 40))["title"] is None
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [ln("Heading", 40, 40, 21), ln("touching " * 6, 40, 66)],
+        [ln("• Heading", 40, 40, 21), ln("far below " * 6, 40, 300)],
+        [ln("1. Heading", 40, 40, 21), ln("far below " * 6, 40, 300)],
+        [*(ln("block", 40, 40 + 25 * i, 21) for i in range(5)), ln("far below " * 9, 40, 400)],
+        [ln("Heading", 40, 40, 21), ln("side", 600, 40), ln("far below " * 6, 40, 300)],
+    ],
+    ids=["adjacent", "bullet", "number", "long-block", "same-row"],
+)
+def test_top_block_that_is_not_a_title(lines):
+    assert one(*lines)["title"] is None
+
+
+@pytest.mark.parametrize("mark", ["• ", "▪"])
+def test_text_x_joins_wrapped_line_with_or_without_space(mark):
+    slide = one(ln(f"{mark}first", 60, 300, text_x=87), ln("wrapped", 87, 325))
+    assert [(i["level"], i["text"]) for i in slide["items"]] == [(1, "first wrapped")]
+
+
+def test_wrap_gap():
+    def items(share, **options):
+        lines = (ln("• first", 40, 300, text_x=60), ln("second", 60, 324 + 24 * share))
+        return len(one(*lines, options=options)["items"])
+
+    assert (items(0.25), items(0.40), items(0.40, wrap_gap=0.5)) == (1, 2, 1)
+
+
+def test_wrap_gap_from_yaml(tmp_path, capsys):
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"x")
+    out = tmp_path / "out"
+    pages = [page(ln("• first", 40, 300, text_x=60), ln("second", 60, 333.6))]
+
+    def items():
+        assert main([str(pdf), "--out", str(out)], read=lambda _: pages) == 0
+        capsys.readouterr()
+        return len(json.loads((out / "a.slides.json").read_text(encoding="utf-8"))["slides"][0]["items"])
+
+    assert items() == 2
+    (out / "slides.yaml").write_text("wrap_gap: 0.5\n", encoding="utf-8")
+    assert items() == 1
+
+
+def test_reader_text_x_with_or_without_space(tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    document = pymupdf.open()
+    sheet = document.new_page(width=W, height=H)
+    writer = pymupdf.TextWriter(sheet.rect)  # يحفظ رمز النقطة بـ Unicode
+    font = pymupdf.Font("helv")
+    for y, text in ((100, "•alpha"), (200, "•  alpha"), (300, "plain"), (400, "•")):
+        writer.append((60, y), text, font=font, fontsize=20)
+    writer.write_text(sheet)
+    document.save(tmp_path / "a.pdf")
+    document.close()
+    glued, spaced, plain, lone = slides.read_pdf(tmp_path / "a.pdf")[0]["lines"]
+    assert 60 < glued["text_x"][0] < spaced["text_x"][0]
+    assert plain["text_x"] is None and lone["text_x"] is None
 
 
 # ── الصور ──
@@ -366,6 +556,46 @@ def test_unexpected_error_names_slide_and_type_only(tmp_path, capsys):
         assert all(part in err for part in expected)
         assert MARK not in err and "Traceback" not in err
     assert not (tmp_path / "out").exists()
+
+
+def test_direction_error_names_slide(tmp_path, capsys):
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"x")
+    broken = page(ln(MARK, 40, 300))
+    broken["lines"][0]["text"] = None
+    pages = [page(ln("fine", 40, 300)), broken]
+    assert main([str(pdf), "--out", str(tmp_path / "out")], read=lambda _: pages) == 2
+    err = capsys.readouterr().err
+    assert "الشريحة 2" in err and "TypeError" in err
+    assert MARK not in err and "Traceback" not in err
+
+
+def test_partial_failure_over_good_output_leaks_nothing(tmp_path, capsys):
+    folder = tmp_path / "src"
+    folder.mkdir()
+    for name in ("a.pdf", "b.pdf"):
+        (folder / name).write_bytes(name.encode())
+    out = tmp_path / "out"
+    args = [str(folder), "--out", str(out)]
+
+    def good(path):
+        return [page(ln(MARK if path.name == "a.pdf" else "plain", 40, 300))]
+
+    def failing(path):
+        if path.name == "b.pdf":
+            raise RuntimeError(MARK)
+        return good(path)
+
+    assert main(args, read=good) == 0
+    capsys.readouterr()
+    before = outputs(out)
+    assert sorted(before) == ["a.slides.json", "b.slides.json", "slides_index.json"]
+    assert main([*args, "--force"], read=failing) == 2
+    captured = capsys.readouterr()
+    assert "b.pdf" in captured.err and MARK not in captured.out + captured.err
+    after = outputs(out)
+    assert after == before
+    assert [name for name, data in after.items() if MARK.encode() in data] == ["a.slides.json"]
 
 
 # ── القارئ والأمر بملف مولَّد ──
@@ -477,17 +707,18 @@ def test_idempotence_force_and_changes(tmp_path, capsys):
     assert counts() == (0, 1)
 
 
-def test_schema_one_output_is_rebuilt(tmp_path, capsys):
+@pytest.mark.parametrize("old", [1, 2])
+def test_old_schema_output_is_rebuilt(tmp_path, capsys, old):
     pdf = make_pdf(tmp_path / "a.pdf")
     out = tmp_path / "out"
     assert run(capsys, pdf, "--out", out)[0] == 0
     target = out / "a.slides.json"
     data = json.loads(target.read_text(encoding="utf-8"))
-    target.write_text(json.dumps({**data, "schema_version": 1}), encoding="utf-8")
+    target.write_text(json.dumps({**data, "schema_version": old}), encoding="utf-8")
     code, stdout, _ = run(capsys, pdf, "--out", out, "--check")
     assert code == 1 and "مخطط قديم" in stdout
     assert json.loads(run(capsys, pdf, "--out", out)[1])["written"] == 1
-    assert json.loads(target.read_text(encoding="utf-8"))["schema_version"] == 2
+    assert json.loads(target.read_text(encoding="utf-8"))["schema_version"] == 3
 
 
 def test_check_reports_without_writing(tmp_path, capsys):

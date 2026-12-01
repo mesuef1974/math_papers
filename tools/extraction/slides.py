@@ -25,11 +25,11 @@ from typing import Any
 
 from .text import norm
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULTS: dict[str, Any] = {
     "title_ratio": 1.15,  # أقل نسبة لحجم خط العنوان إلى حجم المتن
     "title_lines": 4,  # أقصى أسطر شريحة العنوان ذات الحجم الواحد
-    "wrap_gap": 0.5,  # أقصى فجوة رأسية للسطر الملتفّ، من ارتفاع السطر
+    "wrap_gap": 0.3,  # من ارتفاع السطر؛ المقيس: داخل الفقرة ≤ 0.25 وبين الفقرات ≥ 0.35
     "repeat_share": 0.6,  # حصة الصفحات التي يصير بها السطر المتكرر أثاثًا
     "figure_cover": 0.3,  # حصة صورة المحتوى من الصفحة لتصير الشريحة رسمًا
     "decor_pages": 3,  # عدد الشرائح التي يصير بها صندوق الصورة المتكرر زخرفة قالب
@@ -79,7 +79,7 @@ def _at(n: int) -> Iterator[None]:
 
 
 def read_pdf(path: Path) -> list[Page]:
-    """صفحات الملف: المقاس والأسطر (نص وصندوق وحجم وغامق وموضع الكلمة الثانية) والصور ومرجع المحارف الخام."""
+    """صفحات الملف: المقاس والأسطر (نص وصندوق وحجم وغامق وموضع بدء النص بعد الرمز) والصور ومرجع المحارف الخام."""
     import pymupdf  # ليس في بيئة المشروع: المستخرج يُشغَّل ببايثون فيه pymupdf
 
     pymupdf.TOOLS.mupdf_display_errors(False)  # رسائل المكتبة قد تقتبس من الملف
@@ -112,7 +112,7 @@ def _read_page(pymupdf: Any, page: Any) -> Page:
                     "bbox": [round(v, 2) for v in line["bbox"]],
                     "size": round(max(span["size"] for span in inked), 2),
                     "bold": any(span["flags"] & 16 or "bold" in span["font"].lower() for span in inked),
-                    "word2": _second_word(chars),
+                    "text_x": _text_x(chars),
                 }
             )
     rect = page.rect
@@ -132,24 +132,25 @@ def _read_page(pymupdf: Any, page: Any) -> Page:
     }
 
 
-def _second_word(chars: list[dict[str, Any]]) -> list[float] | None:
-    """[x0, x1] لأول محرف في الكلمة الثانية: بدء نص البند بعد رمز نقطته."""
-    seen = gap = False
-    for char in chars:
-        if char["c"].isspace():
-            gap = seen
-        elif gap:
-            return [round(char["bbox"][0], 2), round(char["bbox"][2], 2)]
-        else:
-            seen = True
-    return None
+def _text_x(chars: list[dict[str, Any]]) -> list[float] | None:
+    """[x0, x1] لأول محرف غير أبيض بعد الرمز، فصله فراغ أم لا؛ None بلا رمز أو بلا نص بعده."""
+    raw = "".join(char["c"] for char in chars)
+    text = raw.strip()
+    marker, rest = _split_marker(text)
+    if marker == "none" or not rest:
+        return None
+    box = chars[len(raw) - len(raw.lstrip()) + len(text) - len(rest)]["bbox"]
+    return [round(box[0], 2), round(box[2], 2)]
 
 
 # ── المحلّل النقي ──
 
 
 def _direction(pages: list[Page]) -> str:
-    kinds = [unicodedata.bidirectional(c) for page in pages for line in page["lines"] for c in line["text"]]
+    kinds: list[str] = []
+    for n, page in enumerate(pages, start=1):
+        with _at(n):
+            kinds += [unicodedata.bidirectional(c) for line in page["lines"] for c in line["text"]]
     return "rtl" if sum(k in ("R", "AL") for k in kinds) > kinds.count("L") else "ltr"
 
 
@@ -206,7 +207,7 @@ def _join_markers(lines: list[Line], direction: str) -> list[Line]:
                     **line,
                     "text": f"{pending['text'].strip()} {line['text'].strip()}",
                     "bbox": [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])],
-                    "word2": [b[0], b[2]],
+                    "text_x": [b[0], b[2]],
                 }
             else:
                 out.append(pending)
@@ -279,9 +280,18 @@ def _grow(lines: list[Line], seed: int, options: dict[str, Any]) -> list[int]:
     return sorted(chosen)
 
 
+def _one_size(lines: list[Line]) -> bool:
+    sizes = [line["size"] for line in lines]
+    return max(sizes) - min(sizes) <= _SAME_SIZE
+
+
 def _title(lines: list[Line], options: dict[str, Any]) -> list[int]:
-    """فهارس أسطر العنوان: أكبر خط في الشريحة أينما وقع، أو الشريحة كلها حين تكون مجموعة قصيرة بحجم واحد."""
-    candidates = [i for i, line in enumerate(lines) if not _marker_only(line)]
+    """القاعدة الأولى: أكبر خط في الشريحة أينما وقع، أو الشريحة كلها حين تكون مجموعة قصيرة بحجم واحد."""
+    candidates = [
+        i
+        for i, line in enumerate(lines)
+        if not _marker_only(line) and _split_marker(line["text"].strip())[0] != "bullet"
+    ]
     if not candidates:
         return []
     largest = max(lines[i]["size"] for i in candidates)
@@ -289,8 +299,7 @@ def _title(lines: list[Line], options: dict[str, Any]) -> list[int]:
         (i for i in candidates if largest - lines[i]["size"] <= _SAME_SIZE),
         key=lambda i: (lines[i]["bbox"][1], i),
     )
-    sizes = [line["size"] for line in lines]
-    if max(sizes) - min(sizes) <= _SAME_SIZE:
+    if _one_size(lines):
         if len(lines) > options["title_lines"] or not all(map(_plain, lines)):
             return []
         chosen = _grow(lines, seed, options)
@@ -300,6 +309,53 @@ def _title(lines: list[Line], options: dict[str, Any]) -> list[int]:
     return _grow(lines, seed, options)
 
 
+def _cover_title(lines: list[Line], options: dict[str, Any]) -> list[int]:
+    """القاعدة الثانية: شريحة قصيرة متعددة الأحجام أكبر خطها هو حجم المتن؛ عنوانها مجموعة أكبر خط."""
+    if not lines or len(lines) > options["title_lines"] or not all(map(_plain, lines)) or _one_size(lines):
+        return []
+    largest = max(line["size"] for line in lines)
+    if largest - _body_size(lines) > _SAME_SIZE:
+        return []
+    seed = min(
+        (i for i, line in enumerate(lines) if largest - line["size"] <= _SAME_SIZE),
+        key=lambda i: (lines[i]["bbox"][1], i),
+    )
+    return _grow(lines, seed, options)
+
+
+def _spot(lines: list[Line], indices: list[int], page: Page, direction: str) -> tuple[float, float, float]:
+    """موضع كتلة من الصفحة: إزاحة بدئها ومداها الرأسي، نسبًا من العرض والارتفاع."""
+    boxes = [lines[i]["bbox"] for i in indices]
+    return (
+        min(_start(box, direction) for box in boxes) / page["width"],
+        min(box[1] for box in boxes) / page["height"],
+        max(box[3] for box in boxes) / page["height"],
+    )
+
+
+def _top_title(
+    lines: list[Line],
+    page: Page,
+    spots: list[tuple[float, float, float]],
+    direction: str,
+    options: dict[str, Any],
+) -> list[int]:
+    """القاعدة الثالثة: كتلة منفصلة أعلى الشريحة، أكبر من المتن أو في موضع عناوين الملف (`spots`)."""
+    if not lines or not _plain(lines[0]):
+        return []
+    block = _grow(lines, 0, options)
+    others = [line for i, line in enumerate(lines) if i not in block]
+    if len(block) > options["title_lines"] or not others:
+        return []
+    if any(_same_row(o, lines[i]) or _adjacent(o, lines[i], options) for o in others for i in block):
+        return []
+    if lines[0]["size"] - _body_size(lines) > _SAME_SIZE:
+        return block
+    start, top, bottom = _spot(lines, block, page, direction)
+    matching = sum(abs(s - start) <= _SAME_X and min(bottom, b) > max(top, t) for s, t, b in spots)
+    return block if matching >= 2 else []
+
+
 def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any]) -> list[dict[str, Any]]:
     tolerance = _SAME_X * page["width"]
     items: list[dict[str, Any]] = []
@@ -307,13 +363,18 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
         text = line["text"].strip()
         marker, rest = _split_marker(text)
         start = _start(line["bbox"], direction)
-        if marker == "none":
+        # رمز وحيد بلا نص: بند نصه الرمز نفسه، لا يُضمّ إليه سطر ولا يزيح مستويات غيره
+        lone = marker != "none" and not rest
+        if lone:
+            marker, rest = "none", text
+        elif marker == "none":
             # من الأحدث: عمود مجاور يتخلل ترتيب القراءة لا يقطع التفاف البند
             owner = next(
                 (
                     item
                     for item in reversed(items)
-                    if abs(start - item["text_start"]) <= tolerance
+                    if not item["lone"]
+                    and abs(start - item["text_start"]) <= tolerance
                     and not _same_row(item["last"], line)
                     and line["bbox"][1] > item["last"]["bbox"][1]
                     and _gap(item["last"], line) <= options["wrap_gap"] * _height(line)
@@ -325,9 +386,9 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
                 owner["last"] = line
                 continue
         text_start = start
-        word2 = line.get("word2")
-        if marker != "none" and word2 and text[: len(text) - len(rest)][-1:].isspace():
-            text_start = _start([word2[0], 0, word2[1], 0], direction)
+        text_x = line.get("text_x")
+        if marker != "none" and text_x:
+            text_start = _start([text_x[0], 0, text_x[1], 0], direction)
         items.append(
             {
                 "marker": marker,
@@ -336,18 +397,19 @@ def _items(lines: list[Line], page: Page, direction: str, options: dict[str, Any
                 "start": start,
                 "text_start": text_start,
                 "last": line,
+                "lone": lone,
             }
         )
 
     clusters: list[float] = []
     previous = -math.inf
-    for start in sorted(item["start"] for item in items):
+    for start in sorted(item["start"] for item in items if not item["lone"]):
         if start - previous > tolerance:
             clusters.append(start)
         previous = start
     return [
         {
-            "level": sum(first <= item["start"] for first in clusters),
+            "level": max(1, sum(first <= item["start"] for first in clusters)),
             "marker": item["marker"],
             "marker_chars": item["marker_chars"],
             "text": item["text"],
@@ -390,14 +452,8 @@ def _images(
     }
 
 
-def _slide(
-    n: int,
-    page: Page,
-    repeated: set[int],
-    decor: set[tuple[int, ...]],
-    direction: str,
-    options: dict[str, Any],
-) -> dict[str, Any]:
+def _sheet(page: Page, repeated: set[int], direction: str) -> dict[str, Any]:
+    """أسطر الشريحة بترتيب القراءة بعد إسقاط الأثاث ورقم الشريحة المطبوع."""
     footer = (1 - FOOTER_BAND) * page["height"]
     numbers = [
         i
@@ -410,8 +466,29 @@ def _slide(
     furniture = [line for i, line in enumerate(page["lines"]) if i in dropped]
     furniture_chars = sum(_count(line["text"]) for line in furniture)
     body = [line for i, line in enumerate(page["lines"]) if i not in dropped and line["text"].strip()]
-    body = _join_markers(_ordered(body, direction), direction)
-    chosen = _title(body, options)
+    return {
+        "body": _join_markers(_ordered(body, direction), direction),
+        "printed": printed,
+        "furniture": len(furniture),
+        "furniture_chars": furniture_chars,
+    }
+
+
+def _slide(
+    n: int,
+    page: Page,
+    sheet: dict[str, Any],
+    spots: list[tuple[float, float, float]],
+    decor: set[tuple[int, ...]],
+    direction: str,
+    options: dict[str, Any],
+) -> dict[str, Any]:
+    body, chosen, furniture_chars = sheet["body"], sheet["title"], sheet["furniture_chars"]
+    cover_slide = False
+    if not chosen:
+        chosen = _cover_title(body, options)
+        cover_slide = bool(chosen)
+    chosen = chosen or _top_title(body, page, spots, direction, options)
     title = " ".join(body[i]["text"].strip() for i in chosen) or None
     rest = [line for i, line in enumerate(body) if i not in chosen]
     items = _items(rest, page, direction, options)
@@ -425,14 +502,14 @@ def _slide(
     if images["cover"] >= options["figure_cover"]:
         kind = "figure"
     else:
-        kind = "title" if title and not items else "content"
+        kind = "title" if title and (cover_slide or not items) else "content"
     return {
         "n": n,
-        "printed": printed,
+        "printed": sheet["printed"],
         "kind": kind,
         "title": title,
         "items": items,
-        "furniture": len(furniture),
+        "furniture": sheet["furniture"],
         "furniture_chars": furniture_chars,
         "chars": page["chars"],
         **images,
@@ -447,11 +524,21 @@ def parse(pages: list[Page], options: dict[str, Any] | None = None) -> dict[str,
     direction = options["direction"] if options["direction"] != "auto" else _direction(pages)
     repeated = _repeated(pages, options["repeat_share"])
     decor = _decor_boxes(pages, options)
-    slides = []
+    # مرحلتان: عناوين القاعدة الأولى لكل الشرائح (ومنها مواضع العنوان في الملف)، ثم البقية
+    sheets = []
+    spots = []
     for p, page in enumerate(pages):
         with _at(p + 1):
-            dropped = {i for q, i in repeated if q == p}
-            slides.append(_slide(p + 1, page, dropped, decor, direction, options))
+            sheet = _sheet(page, {i for q, i in repeated if q == p}, direction)
+            body = sheet["body"]
+            sheet["title"] = _title(body, options)
+            if sheet["title"] and not _one_size(body):
+                spots.append(_spot(body, sheet["title"], page, direction))
+            sheets.append(sheet)
+    slides = []
+    for n, (page, sheet) in enumerate(zip(pages, sheets, strict=True), start=1):
+        with _at(n):
+            slides.append(_slide(n, page, sheet, spots, decor, direction, options))
     return {"direction": direction, "slides": slides}
 
 
