@@ -18,7 +18,7 @@ from docx.table import _Cell
 from docx.text.paragraph import Paragraph
 from lxml import etree
 
-from ..domain.bidi import LRM, NB_HYPHEN, RLM  # noqa: F401 (يستعملها builder بـ x.LRM)
+from ..domain.bidi import ARABIC, LRM, NB_HYPHEN, RLM  # noqa: F401 (يستعملها builder بـ x.LRM)
 from .omml import to_omml
 
 # خط الورقة الموحَّد مع الطباعة وPDF (frontend/src/styles/fonts.css): يُضمَّن في الملف فيظهر على أي جهاز
@@ -50,7 +50,6 @@ ACCENT = "DB943C"
 WHITE = "FFFFFF"
 W = nsdecls("w")
 SWAPPED = {"left": "right", "right": "left"}
-ARABIC = re.compile(r"[؀-ۿݐ-ݿ]")
 
 
 def obfuscate_font(data: bytes, key: str) -> bytes:

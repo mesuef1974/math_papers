@@ -8,7 +8,7 @@ import pytest
 from django.core.cache import cache
 
 from apps.papers import services
-from apps.papers.domain.generators import available_lessons, generator_version
+from apps.papers.domain.generators import Problem, available_lessons, generator_version
 
 GOLDEN = Path(__file__).with_name("golden_papers.json")
 SLUG = "g12-sci-s1-2026-27-forecast"
@@ -55,6 +55,9 @@ def test_papers_regenerate_identically_after_course_keys(monkeypatch):
     # توزيع مواضع الإجابة (بعد التثبيت) ينقل الخيار الصحيح وحده بمولّد أعداد خاص؛ بتعطيله تعود الأوراق المثبتة حرفيًا،
     # فالبصمات تبقى شاهدًا على البذرة والصيغ. ما يفعله التوزيع نفسه في test_answer_positions.
     monkeypatch.setattr(services, "balance_answers", lambda questions, rng: None)
+    # والصياغة الموضوعية (بعد التثبيت) تبدّل نص السؤال المعروض ببدائل وحده، لا المسألة ولا بصمتها؛ ما تفعله في
+    # test_mcq_wording.
+    monkeypatch.setattr(Problem, "stem_for", lambda problem, kind: problem.stem)
     expected = json.loads(GOLDEN.read_text(encoding="utf-8"))
     actual = current_digests()
     assert actual.keys() == expected.keys()

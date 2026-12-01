@@ -18,7 +18,7 @@ from typing import Any
 import sympy as sp
 
 from .figure_layout import texts_stay_close
-from .generators import Problem, m, nz, tagged_wrongs, tex, variant, x
+from .generators import Problem, choose, m, nz, tagged_wrongs, tex, variant, x
 from .grade10_problems import (
     CRITERIA,
     G10,
@@ -175,9 +175,10 @@ def vertex_form_rule_from_graph(rng: random.Random) -> Problem:
         ("swap", f"$f(x)={vertex_form(a, k, h)}$"),
         ("sign", f"$f(x)={vertex_form(a, h, -k)}$"),
     )
+    what = "قاعدة الدالة $f$ بصيغة الرأس"
     return Problem(
         "1.2",
-        f"{GIVEN} اكتب قاعدة الدالة $f$ بصيغة الرأس.",
+        f"{GIVEN} اكتب {what}.",
         answer,
         wrong,
         (
@@ -189,6 +190,7 @@ def vertex_form_rule_from_graph(rng: random.Random) -> Problem:
         {"type": "g10_graph_rule", "graph": graph, "f": rule(a, h, k), "answer": answer, "text": answer},
         graph=graph,
         wrong_kinds=kinds,
+        mcq_stem=f"{GIVEN} {choose(what)}",
     )
 
 
@@ -350,9 +352,10 @@ def factored_form_from_graph(rng: random.Random) -> Problem:
         ("sign", written(-a, -r1, -r2)),
     )
     middle = (r1 + r2) // 2
+    what = "قاعدة الدالة $f$ بالصيغة التحليلية"
     return Problem(
         "2.2",
-        f"{GIVEN} اكتب قاعدة الدالة $f$ بالصيغة التحليلية.",
+        f"{GIVEN} اكتب {what}.",
         answer,
         wrong,
         (
@@ -364,6 +367,7 @@ def factored_form_from_graph(rng: random.Random) -> Problem:
         {"type": "g10_graph_rule", "graph": graph, "f": f, "answer": answer, "text": answer},
         graph=graph,
         wrong_kinds=kinds,
+        mcq_stem=f"{GIVEN} {choose(what)}",
     )
 
 
@@ -681,9 +685,10 @@ def circle_equation_from_graph(rng: random.Random) -> Problem:
         ("square", circle(h, k, r)),
         ("formula", circle(h, k, 2 * r)),
     )
+    what = "معادلتها بالصيغة القياسية"
     return Problem(
         "2.10",
-        f"{SHOWN_CIRCLE} اكتب معادلتها بالصيغة القياسية.",
+        f"{SHOWN_CIRCLE} اكتب {what}.",
         answer,
         wrong,
         (
@@ -694,6 +699,7 @@ def circle_equation_from_graph(rng: random.Random) -> Problem:
         {"type": "g10_graph_circle_equation", "graph": graph, "answer": answer, "text": answer},
         graph=graph,
         wrong_kinds=kinds,
+        mcq_stem=f"{SHOWN_CIRCLE} {choose(what)}",
     )
 
 
@@ -771,9 +777,11 @@ def inequality_interval_from_number_line(rng: random.Random) -> Problem:
     graph = number_line(pieces)
     where = "الجزء المظلَّل يقع بين الطرفين" if inside else "الجزءان المظلَّلان يمتدان من الطرفين بلا حد"
     ends = "الدائرة المفرغة طرف مفتوح" if strict else "الدائرة المصمتة طرف مغلق"
+    given = f"يبيّن خط الأعداد في الشكل مجموعة حل المتباينة {shown}."
+    what = "مجموعة الحل بترميز الفترات"
     return Problem(
         "2.9",
-        f"يبيّن خط الأعداد في الشكل مجموعة حل المتباينة {shown}. اكتب مجموعة الحل بترميز الفترات.",
+        f"{given} اكتب {what}.",
         answer,
         wrong,
         (f"{where}، وطرفا التمثيل ${r1}$ و${r2}$.", f"{ends}.", f"إذن مجموعة الحل {answer}."),
@@ -781,6 +789,7 @@ def inequality_interval_from_number_line(rng: random.Random) -> Problem:
         {"type": "g10_line_read", "inequality": shown, "graph": graph, "answer": answer},
         graph=graph,
         wrong_kinds=OTHERS_KINDS,
+        mcq_stem=f"{given} {choose(what)}",
     )
 
 
