@@ -351,14 +351,25 @@ class PrintProfileIn(Schema):
     worksheet_instructions: str = Field("", max_length=500)
 
 
+class PresentPartIn(Schema):
+    """جزء باقٍ في الاختبار عند استبدال غيره: درسه واسم صيغته، وهما فكرته."""
+
+    lesson: str = Field(max_length=10)
+    variant: str = Field(max_length=120)
+
+
 class ReplacePartIn(Schema):
-    """طلب بديل لجزء: الخانة كما حُفظت مع الجزء، وبصمات ما في الورقة حتى لا يتكرر."""
+    """طلب بديل لجزء: الخانة كما حُفظت مع الجزء، وبصمات ما في الورقة حتى لا يتكرر.
+
+    present أجزاء الاختبار الباقية: البديل لا يأخذ فكرة جزء منها ما وُجد غيرها. ورقة العمل لا ترسلها.
+    """
 
     lesson: str = Field(max_length=10)
     label: str = Field("", max_length=1)
     marks: int = Field(0, ge=0, le=20)
     slot: SlotOut
     exclude: list[Annotated[str, Field(max_length=12)]] = Field([], max_length=200)
+    present: list[PresentPartIn] = Field([], max_length=200)
     seed: Seed | None = None
     course: str = Field("", max_length=COURSE_MAX)
     spotting: bool = False  # الجزء المستبدَل «اكتشف الخطأ»
@@ -492,6 +503,10 @@ def exam(request: HttpRequest, query: Query[ExamQuery]):
         return services.build_exam(query.blueprint, query.seed, query.form)
     except services.UnknownBlueprintError as error:
         raise HttpError(404, "جدول المواصفات غير موجود") from error
+    except services.BlueprintShortError as error:
+        raise HttpError(
+            409, f"جدول المواصفات فيه خانات أكثر من صيغ درسها: {error}. يُعرض بعد إضافة صيغة للدرس."
+        ) from error
     except services.BlueprintNotReadyError as error:
         raise HttpError(409, "جدول المواصفات لم تكتمل مولّدات دروسه بعد") from error
     except ExhaustedError as error:
@@ -566,7 +581,13 @@ def replace_part(request: HttpRequest, payload: ReplacePartIn):
     )
     try:
         return services.replacement_part(
-            payload.lesson, slot, set(payload.exclude), payload.seed, payload.course, payload.spotting
+            payload.lesson,
+            slot,
+            set(payload.exclude),
+            payload.seed,
+            payload.course,
+            payload.spotting,
+            [(part.lesson, part.variant) for part in payload.present],
         )
     except services.NoErrorSpottingError as error:
         raise HttpError(404, NO_SPOTTING) from error

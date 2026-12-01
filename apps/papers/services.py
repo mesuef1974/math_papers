@@ -8,6 +8,7 @@ import logging
 import random
 import secrets
 from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +41,7 @@ from .domain.generators import (
     skill_example,
     variants,
 )
+from .domain.ideas import IdeaPlan, IdeaSlot, Stage
 from .domain.marking import marking
 from .domain.remedial import MAX_PARTS as MAX_REMEDIAL_PARTS
 from .domain.remedial import RemedialRecipe, StudentError, remedial_recipe
@@ -77,6 +79,10 @@ class UnknownBlueprintError(LookupError):
 
 class BlueprintNotReadyError(LookupError):
     """في الجدول خانة لدرس بلا مولّد من نوعها: جدول مقرر لم تُبنَ مولّداته بعد."""
+
+
+class BlueprintShortError(BlueprintNotReadyError):
+    """في الجدول درس خاناته أكثر من صيغه بقيودها؛ نصه يسمّي الدروس وأسئلتها."""
 
 
 class UnknownLessonError(LookupError):
@@ -240,16 +246,59 @@ def balance_answers(questions: list[dict], rng: random.Random) -> None:
             part["answer"] = f"الخيار ({OPTION_LABELS[target]})"
 
 
-def generate_for_slot(item: BlueprintItem, rng: random.Random, used: set[str]) -> Problem:
-    """مسألة بمستوى الخانة ورسمها. خانة لا صيغة لها (عُدّلت من لوحة الإدارة) تُملأ بلا قيد بدل إسقاط الاختبار."""
-    course = _course_slug(item.lesson.course)
-    try:
-        return generate(
-            item.lesson.code, rng, item.kind, used, item.level or None, item.needs_graph, course=course
-        )
-    except LevelUnavailableError:
-        logger.warning("خانة الجدول %s بلا صيغة مطابقة؛ تُملأ بلا قيد المستوى والرسم", item.pk)
-        return generate(item.lesson.code, rng, item.kind, used, course=course)
+def slot_stages(level: str | None, needs_graph: bool = False) -> tuple[Stage, ...]:
+    """مراحل خانة: قيودها (المستوى والرسم)، ثم بلا قيد حين لا صيغة لها (خانة عُدّلت من لوحة الإدارة، أو مستوى
+    لا يحمله الدرس في الاختبار القصير) بدل إسقاط الورقة."""
+    return (Stage(level or None, needs_graph), Stage())
+
+
+def fill_slot(plan: IdeaPlan, index: int, rng: random.Random, avoid: set[str]) -> Problem:
+    """مسألة الخانة من خطة أفكار ورقتها: الموضع الواحد الذي تُختار فيه صيغة خانة في اختبار (الاختبار والاختبار
+    القصير والنموذج ب واستبدال الجزء)، فلا تأخذ خانة فكرة أخذتها خانة أخرى من الورقة ما وُجد بديل."""
+    slot = plan.slots[index]
+    while True:
+        allowed = plan.allowed(index)
+        stage = allowed.stage
+        try:
+            problem = generate(
+                slot.lesson,
+                rng,
+                slot.kind,
+                avoid,
+                stage.level,
+                stage.graph,
+                stage.pinned,
+                plan.course,
+                allowed.names,
+            )
+        except ExhaustedError:
+            if not plan.exhausted(index, allowed):
+                raise
+            continue
+        # ما خالف القاعدة اضطرارًا لا يُخفى: خانة بلا صيغة بقيودها، أو درس نفدت صيغه
+        if stage != slot.stages[0]:
+            logger.warning(
+                "خانة %s/%s وُلِّدت خارج قيودها %s بالصيغة %s",
+                slot.lesson,
+                slot.kind,
+                slot.stages[0],
+                problem.variant,
+            )
+        if plan.take(index, problem.variant):
+            logger.warning("لا صيغة جديدة لخانة %s/%s: تكررت %s", slot.lesson, slot.kind, problem.variant)
+        return problem
+
+
+def exam_plan(blueprint: Blueprint) -> tuple[list[BlueprintItem], IdeaPlan]:
+    """خانات الجدول بترتيب الورقة (السؤال ثم الفرع) وخطة أفكارها."""
+    grouped: dict[int, list[BlueprintItem]] = defaultdict(list)
+    for item in blueprint.items.all():
+        grouped[item.question_number].append(item)
+    items = [item for _, group in sorted(grouped.items()) for item in group]
+    slots = [
+        IdeaSlot(item.lesson.code, item.kind, slot_stages(item.level, item.needs_graph)) for item in items
+    ]
+    return items, IdeaPlan(_course_slug(blueprint.course), slots)
 
 
 def paper_meta(kind: str, course: str = DEFAULT_COURSE, **extra: object) -> dict:
@@ -263,12 +312,27 @@ def paper_meta(kind: str, course: str = DEFAULT_COURSE, **extra: object) -> dict
     }
 
 
-def blueprint_ready(blueprint: Blueprint) -> bool:
+def has_generators(blueprint: Blueprint) -> bool:
     """كل خانة لها مولّد من نوعها في مقررها (المستوى والرسم يُرخيان عند التوليد، والنوع لا)."""
     return all(
         variants(item.lesson.code, item.kind, course=_course_slug(item.lesson.course))
         for item in blueprint.items.all()
     )
+
+
+def blueprint_shortage(blueprint: Blueprint) -> list[str]:
+    """دروس الجدول التي خاناتها أكثر من صيغها بقيودها، كلٌّ بأسئلته: «الدرس 2.9 (الأسئلة 7 و16)»."""
+    items, plan = exam_plan(blueprint)
+    return [
+        f"الدرس {lesson} (الأسئلة {' و'.join(str(items[index].question_number) for index in indexes)})"
+        for lesson, indexes in plan.short()
+    ]
+
+
+def blueprint_ready(blueprint: Blueprint) -> bool:
+    """يُعرض للتوليد: لكل خانة مولّد، ولكل درس صيغ بقيود خاناته تكفيها بلا تكرار فكرة (قرار المالك 2026-12-01:
+    الجدول الناقص يُحجب حتى تُضاف صيغة، فلا تُخالَف مستوياته ولا تتكرر فكرة)."""
+    return has_generators(blueprint) and not blueprint_shortage(blueprint)
 
 
 def ready_blueprints() -> list[Blueprint]:
@@ -281,23 +345,28 @@ def build_exam(slug: str, seed: int | None = None, form: str = "A") -> dict:
     blueprint = selectors.blueprint_with_items(slug)
     if blueprint is None:
         raise UnknownBlueprintError(slug)
-    if not blueprint_ready(blueprint):
+    if not has_generators(blueprint):
         raise BlueprintNotReadyError(slug)
+    if short := blueprint_shortage(blueprint):
+        raise BlueprintShortError("، ".join(short))
     seed = new_seed() if seed is None else seed
     course = _course_slug(blueprint.course)
     if form == "B":
-        return build_form_b(build_exam(slug, seed), course, rotated_lessons(blueprint, seed, course))
+        paper_a = build_exam(slug, seed)
+        return build_form_b(paper_a, course, rotated_lessons(blueprint, seed, course, paper_a))
     rng = random.Random(seed)  # noqa: S311 — بذرة قابلة للإعادة، لا استعمال أمني
-    grouped: dict[int, list[BlueprintItem]] = defaultdict(list)
-    for item in blueprint.items.all():
-        grouped[item.question_number].append(item)
+    ordered, plan = exam_plan(blueprint)
+    grouped: dict[int, list[tuple[int, BlueprintItem]]] = defaultdict(list)
+    for index, item in enumerate(ordered):
+        grouped[item.question_number].append((index, item))
 
     used: set[str] = set()
     questions = []
     level_marks: dict[str, int] = defaultdict(int)
-    for number, items in sorted(grouped.items()):
+    for number, indexed in grouped.items():
+        items = [item for _, item in indexed]
         parts = []
-        for position, item in enumerate(items):
+        for position, (index, item) in enumerate(indexed):
             label = PART_LABELS[position] if len(items) > 1 else ""
             slot = PartSlot(
                 label,
@@ -309,7 +378,7 @@ def build_exam(slug: str, seed: int | None = None, form: str = "A") -> dict:
                 item.needs_graph,
                 course,
             )
-            problem = generate_for_slot(item, rng, used)
+            problem = fill_slot(plan, index, rng, used)
             used.add(problem.key)
             level_marks[problem.level] += item.marks
             parts.append(render_part(problem, slot, rng))
@@ -330,10 +399,25 @@ def build_exam(slug: str, seed: int | None = None, form: str = "A") -> dict:
     }
 
 
-def rotated_lessons(blueprint: Blueprint, seed: int, course: str) -> dict[tuple[int, int], tuple[str, str]]:
+def form_b_slot(part: dict, lesson: str) -> IdeaSlot:
+    """خانة النموذج ب في خطة الأفكار من جزء أ ودرسها في ب: الباقية على درسها تأخذ صيغة أ بمستوى مسألته، ثم
+    (صيغة لا تعطي بديلًا جديدًا، أو خانة دُوّر درسها) أي صيغة بقيود الخانة."""
+    graph = part["slot"]["needs_graph"]
+    pinned = part["variant"] if lesson == part["lesson"] else None
+    return IdeaSlot(
+        lesson,
+        part["slot"]["kind"],
+        (Stage(part["level"], graph, pinned), Stage(part["slot"]["level"] or None, graph)),
+    )
+
+
+def rotated_lessons(
+    blueprint: Blueprint, seed: int, course: str, paper_a: dict | None = None
+) -> dict[tuple[int, int], tuple[str, str]]:
     """درس كل فرع في النموذج ب (رقم السؤال، ترتيب الفرع) → (الرمز، العنوان): تبديل داخل مجموعة الوزارة (`group`).
 
-    حتمي من البذرة. جدول بلا مجموعات (الثاني عشر) يبقى على دروس أ.
+    حتمي من البذرة. جدول بلا مجموعات (الثاني عشر) يبقى على دروس أ. paper_a (النموذج أ) يرجّح بين أفضل التبديلات
+    أقلّها تكرارًا للأفكار: تبديل يجمع في درس خانات أكثر من صيغه يُترك لغيره.
     """
     items = list(blueprint.items.all())
     titles = {item.lesson.code: item.lesson.title for item in items}
@@ -356,7 +440,19 @@ def rotated_lessons(blueprint: Blueprint, seed: int, course: str) -> dict[tuple[
     def fits(code: str, kind: str, level: str, graph: bool) -> bool:
         return bool(variants(code, kind, level or None, graph, course))
 
-    chosen = rotate(slots, fits, random.Random(f"{seed}:rotate"))  # noqa: S311 — حتمية لا أمنية
+    parts = {
+        (question["number"], index): part
+        for question in (paper_a or {}).get("questions", [])
+        for index, part in enumerate(question["parts"])
+    }
+
+    def repetition(group: Sequence[RotationSlot], codes: Sequence[str]) -> tuple[int, ...]:
+        plan = IdeaPlan(
+            course, [form_b_slot(parts[slot.key], code) for slot, code in zip(group, codes, strict=True)]
+        )
+        return plan.cost()
+
+    chosen = rotate(slots, fits, random.Random(f"{seed}:rotate"), repetition if parts else None)  # noqa: S311 — حتمية لا أمنية
     return {key: (code, titles[code]) for key, code in chosen.items()}
 
 
@@ -438,15 +534,19 @@ def build_quiz(lesson_codes: list[str], seed: int | None = None, form: str = "A"
     if form == "B":
         return build_form_b(build_quiz(codes, seed, course=course_row.slug), course_row.slug)
     rng = random.Random(seed)  # noqa: S311 — بذرة قابلة للإعادة، لا استعمال أمني
+    plan = IdeaPlan(
+        course_row.slug,
+        [
+            IdeaSlot(codes[index % len(codes)], kind, slot_stages(level))
+            for index, (kind, level, _) in enumerate(QUIZ_SLOTS)
+        ],
+    )
     used: set[str] = set()
     questions = []
     level_marks: dict[str, int] = defaultdict(int)
     for index, (kind, level, marks) in enumerate(QUIZ_SLOTS):
         lesson = lessons[codes[index % len(codes)]]
-        try:
-            problem = generate(lesson.code, rng, kind, used, level, course=course_row.slug)
-        except LevelUnavailableError:
-            problem = generate(lesson.code, rng, kind, used, course=course_row.slug)
+        problem = fill_slot(plan, index, rng, used)
         used.add(problem.key)
         level_marks[problem.level] += marks
         slot = PartSlot("", lesson.code, lesson.title, kind, marks, level, course=course_row.slug)
@@ -479,10 +579,8 @@ def build_form_b(
     """
     rng = random.Random(f"{paper_a['seed']}:B")  # noqa: S311 — حتمية لا أمنية
     avoid = {part["fingerprint"] for q in paper_a["questions"] for part in q["parts"]}
-    questions = []
-    level_marks: dict[str, int] = defaultdict(int)
+    places: list[tuple[dict, PartSlot]] = []
     for question in paper_a["questions"]:
-        parts = []
         for index, part in enumerate(question["parts"]):
             code, title = (lessons or {}).get(
                 (question["number"], index), (part["lesson"], part["lesson_title"])
@@ -497,26 +595,26 @@ def build_form_b(
                 part["slot"]["needs_graph"],
                 course,
             )
+            places.append((part, slot))
+    plan = IdeaPlan(
+        course,
+        [form_b_slot(part, slot.lesson) for part, slot in places if not part.get("spotting")],
+        distinct=paper_a["kind"] != "worksheet",
+    )
+    planned = iter(range(len(plan.slots)))
+    filled = iter(places)
+    questions = []
+    level_marks: dict[str, int] = defaultdict(int)
+    for question in paper_a["questions"]:
+        parts = []
+        for _ in question["parts"]:
+            part, slot = next(filled)
             if part.get("spotting"):
                 item = generate_error_spotting(slot.lesson, rng, avoid, part["variant"], course)
                 avoid.add(item.fingerprint)
                 parts.append(render_error_spotting(item, slot))
                 continue
-            try:
-                problem = generate(
-                    slot.lesson,
-                    rng,
-                    slot.kind,
-                    avoid,
-                    part["level"],
-                    slot.needs_graph,
-                    part["variant"] if code == part["lesson"] else None,
-                    course,
-                )
-            except (LevelUnavailableError, ExhaustedError):
-                problem = generate(
-                    slot.lesson, rng, slot.kind, avoid, slot.level or None, slot.needs_graph, course=course
-                )
+            problem = fill_slot(plan, next(planned), rng, avoid)
             avoid.add(problem.key)
             avoid.add(problem.fingerprint)
             level_marks[problem.level] += slot.marks
@@ -553,8 +651,13 @@ def replacement_part(
     seed: int | None = None,
     course: str = "",
     spotting: bool = False,
+    present: Iterable[tuple[str, str]] = (),
 ) -> dict:
-    """جزء جديد للخانة نفسها (النوع والمستوى والرسم) يخالف بصمات ما في الورقة. البذرة تعيد الجزء نفسه."""
+    """جزء جديد للخانة نفسها (النوع والمستوى والرسم) يخالف بصمات ما في الورقة. البذرة تعيد الجزء نفسه.
+
+    present صيغ أجزاء الاختبار الباقية (درس، اسم الصيغة): البديل لا يأخذ فكرة جزء منها ما وُجد غيرها. ورقة العمل
+    تكرر الصيغة عمدًا فلا تمررها.
+    """
     course_row = _resolve_course(course)
     lesson = selectors.lessons(course_row).filter(code=lesson_code).first()
     if lesson is None or lesson_code not in available_lessons(course_row.slug):
@@ -567,13 +670,12 @@ def replacement_part(
         item = generate_error_spotting(lesson_code, rng, exclude, course=course_row.slug)
         place = PartSlot(slot.label, lesson.code, lesson.title, slot.kind, slot.marks, course=course_row.slug)
         return {**render_error_spotting(item, place), "seed": seed}
-    try:
-        problem = generate(
-            lesson_code, rng, slot.kind, exclude, slot.level or None, slot.needs_graph, course=course_row.slug
-        )
-    except LevelUnavailableError:
-        logger.warning("خانة الاستبدال %s/%s بلا صيغة مطابقة؛ تُملأ بلا قيد", lesson_code, slot.level)
-        problem = generate(lesson_code, rng, slot.kind, exclude, course=course_row.slug)
+    plan = IdeaPlan(
+        course_row.slug,
+        [IdeaSlot(lesson_code, slot.kind, slot_stages(slot.level, slot.needs_graph))],
+        taken=present,
+    )
+    problem = fill_slot(plan, 0, rng, exclude)
     full = PartSlot(
         slot.label,
         lesson.code,

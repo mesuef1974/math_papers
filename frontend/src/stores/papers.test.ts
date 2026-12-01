@@ -119,6 +119,42 @@ describe("papers store: الوصفة والاستبدال", () => {
     expect(store.replacing).toBe("");
   });
 
+  it("استبدال جزء في اختبار يرسل صيغ الأجزاء الباقية ليتفادى البديل أفكارها، وورقة العمل لا ترسلها", async () => {
+    const exam: Paper = {
+      ...paper(),
+      kind: "exam",
+      questions: [
+        { number: 1, kind: "mcq", marks: 1, parts: [part("aaa", { lesson: "2.1", variant: "average_rate" })] },
+        {
+          number: 2,
+          kind: "essay",
+          marks: 4,
+          parts: [
+            part("bbb", { label: "A", lesson: "2.1", variant: "tangent_slope" }),
+            part("ccc", { label: "B", lesson: "3.2", variant: "local_extremum" }),
+          ],
+        },
+      ],
+    };
+    get.mockResolvedValue(exam);
+    post.mockResolvedValue({ ...part("ddd", { label: "A" }), seed: 7 });
+    const store = usePapersStore();
+    await store.generateExam("g12", null);
+    await store.replacePart(2, "A");
+    expect(post.mock.calls[0][1]).toMatchObject({
+      exclude: ["aaa", "bbb", "ccc"],
+      present: [
+        { lesson: "2.1", variant: "average_rate" },
+        { lesson: "3.2", variant: "local_extremum" },
+      ],
+    });
+
+    get.mockResolvedValue(paper());
+    await store.generateWorksheet("1.2", 2, null, "");
+    await store.replacePart(2, "");
+    expect(post.mock.calls[1][1]).not.toHaveProperty("present");
+  });
+
   it("المقرر المختار يحدد الدروس والجداول ويُرسل مع كل توليد ويُدوَّن في الوصفة", async () => {
     const blueprints = [
       { slug: "g12", title: "ج12", total_marks: 40, is_forecast: true, course: "g12-sci-s1" },

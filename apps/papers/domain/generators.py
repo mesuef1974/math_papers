@@ -286,6 +286,19 @@ class ExhaustedError(ValueError):
     """نفدت المحاولات دون مسألة جديدة تخالف ما في الورقة."""
 
 
+def candidates(
+    lesson: str,
+    kind: str = "essay",
+    level: str | None = None,
+    graph: bool = False,
+    variant_name: str | None = None,
+    course: str = DEFAULT_COURSE,
+) -> list[Generator]:
+    """صيغ الخانة التي يختار منها `generate`: مولّدات الدرس بقيودها، محصورةً في صيغة واحدة إن سُمّيت."""
+    pool = variants(lesson, kind, level, graph, course)
+    return pool if variant_name is None else [fn for fn in pool if fn.__name__ == variant_name]
+
+
 def generate(
     lesson: str,
     rng: random.Random,
@@ -295,21 +308,25 @@ def generate(
     graph: bool = False,
     variant_name: str | None = None,
     course: str = DEFAULT_COURSE,
+    allowed: Collection[str] | None = None,
 ) -> Problem:
     """يختار صيغة من مولّدات الدرس بالمستوى المطلوب (وبرسم إن طُلب)، ويتفادى ما ظهر في الورقة نفسها.
 
     variant_name يحصر الاختيار في صيغة واحدة بالاسم، فيُبنى نموذج B بالبنية نفسها وأرقام مختلفة.
+    allowed أسماء الصيغ التي تسمح بها خطة أفكار الاختبار (`ideas.IdeaPlan`): الاختيار كما كان، وما وقع على صيغة
+    خارجها يُعاد من المسموح وحده، فالبذرة التي لم تكرر فكرة تعطي ورقتها نفسها.
     """
     avoid = avoid if avoid is not None else set()
-    pool = variants(lesson, kind, level, graph, course)
-    if variant_name is not None:
-        pool = [fn for fn in pool if fn.__name__ == variant_name]
-    if not pool:
+    pool = candidates(lesson, kind, level, graph, variant_name, course)
+    permitted = pool if allowed is None else [fn for fn in pool if fn.__name__ in allowed]
+    if not permitted:
         raise LevelUnavailableError(
             f"{lesson}/{kind}/{level}/{'graph' if graph else ''}/{variant_name or ''}"
         )
     for _ in range(MAX_ATTEMPTS):
         fn = rng.choice(pool)
+        if fn not in permitted:
+            fn = rng.choice(permitted)
         problem = replace(fn(rng), variant=fn.__name__)
         fits = problem.mcq_ok if kind == "mcq" else problem.essay_ok
         # avoid يقبل مفاتيح المسائل (داخل التوليد) وبصماتها (من ورقة محفوظة عند الاستبدال)
