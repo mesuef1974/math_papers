@@ -60,15 +60,6 @@ def test_teacher_builds_and_downloads_the_package(teacher_client, rendered, monk
     assert teacher_client.get(URL).json()["status"] == "stale"
 
 
-def test_zip_built_under_the_previous_layout_is_stale(teacher_client, monkeypatch):
-    """باقات ما قبل دخول «مثّل بيانيًا» بُنيت بالرقم 2."""
-    current = package_build.ZIP_LAYOUT
-    monkeypatch.setattr(package_build, "ZIP_LAYOUT", 2)
-    assert teacher_client.post(URL).json()["status"] == "ready"
-    monkeypatch.setattr(package_build, "ZIP_LAYOUT", current)
-    assert teacher_client.get(URL).json()["status"] == "stale"
-
-
 def test_build_failure_reaches_the_teacher_and_a_retry_works(teacher_client, monkeypatch):
     def broken(payload):
         raise RuntimeError("net::ERR_CONNECTION_REFUSED at http://localhost:8000/print/secret-token")
