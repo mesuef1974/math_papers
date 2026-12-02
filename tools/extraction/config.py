@@ -116,12 +116,14 @@ def validate(cfg: dict[str, Any]) -> list[str]:
             re.compile(cfg.get("examples", {}).get(key, "x"))
         except re.error as e:
             errs.append(f"examples.{key} نمط غير صالح: {e}")
-    from . import publish, reps, student_clips, student_examples  # كسول: كلها تستورد Book من هذا الملف
+    # كسول: كلها تستورد Book من هذا الملف
+    from . import publish, reps, student_clips, student_examples, student_text
 
     errs += reps.errors(cfg)
     errs += publish.errors(cfg)
     errs += student_clips.errors(cfg)
     errs += student_examples.errors(cfg)
+    errs += student_text.errors(cfg)
     return errs
 
 
@@ -198,6 +200,7 @@ class Book:
             "student_pages": "student_pages.json",
             "student_examples": "student_examples.json",
             "student_try": "student_try.json",
+            "student_text": "student_text.json",
             "example_text": "example_text.json",
         }
         outputs = self.cfg.get("outputs", {})

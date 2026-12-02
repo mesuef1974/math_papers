@@ -224,6 +224,42 @@ python manage.py publish_assets <المقرر> --source <مجلد الكتاب>/
   `student_examples`: `course` (مطلوب)، وما سبق اختياري. الاختبارات (`tests/test_student_examples.py`) بصناديق مختلقة وPDF
   مولَّد ونموذج رؤية مزيَّف.
 
+## كتاب الطالب بطبقة نص (`student_text.py`)
+
+لكتاب طالب له طبقة نص (الثاني عشر ف2): مرحلة خارج `all` تُشغَّل بالاسم ببيئة guide_extract، بعد `layout`، تقرأ شارات الأمثلة
+وأسطر «حاول أن تحل» من الطبقة بلا OCR ولا رؤية ولا تصيير، وتكتب `student_text.json` أرقامًا فقط في مجلد الكتاب.
+
+```bash
+python -m tools.extraction <مجلد الكتاب> student_text
+```
+
+- القارئ `read_pdf` (pymupdf كسول) يعيد لكل صفحة أسطرها قواميس: النص والصندوق بالنقاط وأكبر حجم وألوان المقاطع. المحلّل `parse`
+  نقي بلا pymupdf. الشارة سطر رمزاه بعد `text.norm` «مثال» وعدد 1..`examples.max` بأي ترتيب («1 مثال» كما تعطي الطبقة)، وفيه
+  مقطع لونه من `badge_colors` (الأبيض)؛ لا يُغيَّر `LABEL_LINE`. سطر التدريب فيه علامة `exercise_try.marker` وأرقامه من نصه
+  وحده (`exercise_try.exercise_numbers`، سقف `fusion.max_exercise`). ترتيب القراءة بقاعدة أعمدة `student_examples` نفسها
+  (`page_columns`: من اليمين ثم من الأعلى).
+- الدروس: كل شارة رقمها 1 تبدأ درسًا، تُقابَل دروس `layout.json` بالترتيب. عدد الدروس وعدد شارات كل درس يجب أن يطابقا
+  الشارات البيضاء في صفحات الدليل `pages_pdf` لدرسه (يُقرأ `book.pdf()` بالقارئ نفسه)، وإلا رمز الخروج 6 برسالة تذكر الدرس
+  والعددين، ولا يُكتب شيء. الربط بـ `exercise_try.link_slots` بمخطط `exercise_try.json`، و`pages` الصفحة المطبوعة لسطر
+  «حاول أن تحل». الصفحة المطبوعة = صفحة الملف − `offset`، و`set` (صفحة ملف → رقم) يغلبه؛ بلا `offset` ولا `set` رمز الخروج 2.
+- المخرج (ذرّي، بلا طابع زمني، وتشغيلان متتاليان متطابقان بايتًا ببايت):
+
+```
+{"schema_version": 1, "book": <id>, "source": {"sha256", "pages"}, "offset": 8,
+ "lessons": {"4.1": {"examples": [{"number", "student_page", "printed_page"}],
+                     "try": {"value": [{"example", "exercises", "pages"}], "source": "derived", "status": "review"},
+                     "guide_badges": 5, "lines": 5, "unread": 0, "monotone": true}},
+ "summary": {"lessons", "examples", "tries", "unread", "lessons_not_monotone"}}
+```
+
+  الحالة `review` دائمًا: الاعتماد للمالك في التطبيق لا هنا. المطبوع على الشاشة الملخص العددي وحده، ولا نص من الكتاب في أي
+  مخرج أو رسالة.
+- الإعداد قسم `student_text` اختياري في book.yaml (المفتاح المجهول خطأ): `offset` (عدد)، `set` (خريطة)، `badge_colors`
+  (قائمة أعداد، الافتراضي `[16777215]`). والمرحلة تقرأ `student_pdf` و`student_examples.columns`/`column_pages`/`gutter`
+  و`exercise_try.marker`. ختمها من ملفي PDF و`layout.json` والإعداد المدموج، وتتخطى نفسها بلا تغيير.
+- رموز الخروج: 0 نجاح، 2 إعداد أو قراءة معيبة (منها غياب `offset` و`set`)، 6 مخالفة الدليل (عدد الدروس أو شارات درس).
+  الاختبارات `tests/test_student_text.py` بقواميس مختلقة؛ اختبار القارئ وحده يتطلب pymupdf.
+
 ## سجل الدرس والمفردات والانحدار (`lesson.py`، `vocabulary.py`، `regression.py`)
 
 مرحلة `lesson` (آخر `all`): تجمع لكل درس `lessons/lesson_X_Y.json` (`dirs.lessons`، افتراضًا `lessons` في مجلد الكتاب) من layout وobjectives
