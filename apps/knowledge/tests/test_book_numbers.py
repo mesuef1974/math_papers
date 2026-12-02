@@ -388,8 +388,14 @@ def test_practice_kind_is_omitted_when_default_so_old_files_and_hashes_stay():
 
 
 def test_no_book_folder_file_is_committed():
-    """مخرجات مجلد الكتاب (جداول الصفحات والروابط والإعداد) تبقى خارج المستودع."""
-    root = COURSES_DIR.parents[3]
+    """مخرجات مجلد الكتاب (جداول الصفحات والروابط والإعداد) تبقى خارج المستودع.
+
+    الجذر من مسار هذا الملف لا من `COURSES_DIR`: خيار `--fabricated-course` ينقل المقررات إلى نسخة مؤقتة،
+    فجذر مشتق منها يقع خارج المستودع ويجتاز الفحص بلا شيء يفحصه.
+    """
+    root = Path(__file__).resolve().parents[3]
+    assert (root / "manage.py").is_file(), root
     for folder in (root / "apps", root / "tools"):
+        assert folder.is_dir(), folder
         found = [p for name in BOOK_OUTPUTS for p in folder.rglob(name)]
         assert not found, found
