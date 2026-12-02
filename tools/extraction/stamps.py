@@ -72,8 +72,15 @@ INPUTS: dict[str, dict[str, Any]] = {
     },
     # مقاطع الأمثلة نفسها هي المدخل (تُضاف في digest)
     "example_text": {"dirs": (), "after": (), "pdf": False},
+    # ملفا PDF (الدليل هنا، والطالب في STUDENT_PDF) وlayout والإعداد المدموج (في digest دائمًا)
+    "student_text": {"dirs": (), "after": ("layout",), "pdf": True},
 }
-STUDENT_PDF = ("student_clips", "student_ocr", "student_examples")  # مراحل تقرأ ملف كتاب الطالب
+STUDENT_PDF = (
+    "student_clips",
+    "student_ocr",
+    "student_examples",
+    "student_text",
+)  # مراحل تقرأ ملف كتاب الطالب
 
 
 def _file_digest(path: Path) -> str:
