@@ -7,6 +7,8 @@
 """
 
 import random
+import re
+from pathlib import Path
 
 import pytest
 
@@ -95,7 +97,7 @@ def drawn_examples(course: str) -> set[tuple[str, int]]:
                 continue
             for seed in SEEDS:
                 problem = fn(random.Random(seed))  # noqa: S311 — بذور ثابتة لا أمنية
-                if problem.graph is not None or problem.option_graphs or problem.answer_graph is not None:
+                if has_drawing(problem):
                     drawn.add((lesson, example))
                     break
     return drawn
@@ -118,12 +120,113 @@ def test_inventory_counts():
         assert len(PENDING_VISUAL[course]) == expected[2], course
 
 
+def has_drawing(problem) -> bool:
+    return problem.graph is not None or bool(problem.option_graphs) or problem.answer_graph is not None
+
+
+def registry_covered(course: str) -> set[tuple[str, int]]:
+    """أمثلة المقرر التي لها صيغة في REGISTRY وحده (لا صيغ «اكتشف الخطأ» في ERROR_SPOTTING)."""
+    return {
+        (lesson, example)
+        for (registered, lesson), fns in REGISTRY.items()
+        if registered == course
+        for fn in fns
+        if (example := SKILL_EXAMPLES.get((course, lesson, fn.__name__))) is not None
+    }
+
+
 def test_every_pending_example_has_a_generator():
     for course, table in PENDING_VISUAL.items():
-        covered = {
-            (lesson, n) for (registered, lesson, _), n in SKILL_EXAMPLES.items() if registered == course
-        }
+        covered = registry_covered(course)
         assert table <= covered, f"{course}: {label(table - covered)}"
+
+
+def test_generator_coverage_ignores_error_spotting_only_examples(monkeypatch):
+    """مثال صيغته الوحيدة في ERROR_SPOTTING لا يُعدّ «له مولّد»."""
+    key = (GRADE10_SLUG, "1.1")
+    only = [fn for fn in REGISTRY[key] if SKILL_EXAMPLES.get((*key, fn.__name__)) == 5]
+    assert only, "الصيغة المرجعية للمثال 1.1/5 غير موجودة"
+    monkeypatch.setitem(REGISTRY, key, [fn for fn in REGISTRY[key] if fn not in only])
+    assert ("1.1", 5) not in registry_covered(GRADE10_SLUG)
+    with pytest.raises(AssertionError, match="1.1/5"):
+        test_every_pending_example_has_a_generator()
+
+
+def test_drawing_presence_is_constant_across_seeds():
+    """حكم الجرد على الصيغة لا على البذرة: الرسم حاضر في كل بذور الاختبار أو غائب في كلها."""
+    mixed = []
+    for (course, lesson), fns in REGISTRY.items():
+        if course not in PENDING_VISUAL:
+            continue
+        for fn in fns:
+            seen = {has_drawing(fn(random.Random(seed))) for seed in SEEDS}  # noqa: S311
+            if len(seen) > 1:
+                mixed.append(f"{course} {lesson} {fn.__name__}")
+    assert not mixed, "رسم يظهر في بعض البذور دون بعض: " + "، ".join(mixed)
+
+
+PLAN_DOC = Path(__file__).resolve().parents[3] / "docs" / "grade10_figures_plan.md"
+SECTION_HEADING = "## جرد المهارات البصرية بلا صيغة رسم"
+DOC_HEADINGS = {GRADE10_SLUG: "### العاشر", GRADE12_SLUG: "### الثاني عشر العلمي"}
+
+
+def doc_tables(text: str) -> dict[str, tuple[set[tuple[str, int]], tuple[int, int, int], str]]:
+    """من قسم الجرد: لكل مقرر صفوف الجدول (الدرس، المثال) وأعداد سطر «العدد» وأعمدة الصيغ النصية."""
+    start = text.index(SECTION_HEADING)
+    end = text.find("\n## ", start + 1)
+    section = text[start : end if end != -1 else len(text)]
+    result = {}
+    for course, heading in DOC_HEADINGS.items():
+        part = section[section.index(heading) + len(heading) :]
+        nxt = part.find("\n### ")
+        part = part[:nxt] if nxt != -1 else part
+        rows, formulas = set(), []
+        for line in part.splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 3 and re.fullmatch(r"\d+\.\d+", cells[0]) and cells[1].isdigit():
+                rows.add((cells[0], int(cells[1])))
+                formulas.append(cells[2])
+        flat = " ".join(part.split())
+        m = re.search(r"الأمثلة البيانية (\d+)، منها (\d+) لها صيغة رسم .*?و(\d+) ليس لها", flat)
+        assert m, f"{course}: سطر العدد غير موجود تحت جدول الوثيقة"
+        result[course] = (rows, tuple(int(g) for g in m.groups()), " ".join(formulas))
+    return result
+
+
+def check_doc(text: str) -> None:
+    problems = []
+    for course, (rows, counts, formulas) in doc_tables(text).items():
+        table = PENDING_VISUAL[course]
+        if rows - table:
+            problems.append(f"{course}: في الوثيقة وليس في PENDING_VISUAL: {label(rows - table)}")
+        if table - rows:
+            problems.append(f"{course}: في PENDING_VISUAL وليس في الوثيقة: {label(table - rows)}")
+        graphic, now = graphic_examples(course), pending(course)
+        computed = (len(graphic), len(graphic - now), len(now))
+        if counts != computed:
+            problems.append(f"{course}: أعداد الوثيقة {counts} والمحسوبة {computed}")
+        if "spot_error_" in formulas:
+            problems.append(f"{course}: صيغة «اكتشف الخطأ» في عمود صيغ النص الموجودة")
+    assert not problems, "\n".join(problems)
+
+
+def test_doc_tables_match_pending_visual():
+    check_doc(PLAN_DOC.read_text(encoding="utf-8"))
+
+
+def test_doc_match_fails_when_a_row_is_deleted():
+    text = PLAN_DOC.read_text(encoding="utf-8")
+    lines = [ln for ln in text.splitlines() if not ln.startswith("| 2.10 | 3 |")]
+    assert len(lines) == len(text.splitlines()) - 1
+    with pytest.raises(AssertionError, match="2.10/3"):
+        check_doc("\n".join(lines))
+
+
+def test_doc_match_fails_when_a_count_changes():
+    text = PLAN_DOC.read_text(encoding="utf-8")
+    assert "و19 ليس لها" in text
+    with pytest.raises(AssertionError, match="أعداد الوثيقة"):
+        check_doc(text.replace("و19 ليس لها", "و18 ليس لها"))
 
 
 def test_pending_visual_matches_the_examples_without_a_drawing_formula():

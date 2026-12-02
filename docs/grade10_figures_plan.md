@@ -95,7 +95,7 @@
 قرار المالك: تُجرد أمثلة المقررين التي مهارتها بصرية ولا صيغة رسم لها قبل بناء صيغها ببطاقات لاحقة يعتمدها المالك. المثال البياني
 ما في تمثيلاته «بياني» (العاشر من `representations` في `index.json`، والثاني عشر من `representation` في دروسه)، وتُستثنى الدروس
 والأمثلة الإثرائية من الخطة الفصلية (العاشر: 1.4 و2.4 و3.1 و3.2، والأمثلة 2.5/5 و2.7/4 و2.7/5 و2.9/4 و2.10/4 و3.3/1 و3.3/2 و3.4/6 و3.5/4 و3.5/5؛
-والثاني عشر: 3.4 و3.6 غير اختباريين). صيغة الرسم: مسألة صيغة مسجَّلة بمثالها (`example=N`) فيها `graph` أو `option_graphs`
+والثاني عشر: 3.4 و3.6 غير اختباريين، وسبب خروجهما مختلف: 3.4 `examinable: false` في `course.json` وحده وليس في `enrichment_lessons` بالخطة الفصلية `term_plan.json`، و3.6 في `enrichment_lessons` بالخطة و`examinable: false` في `course.json` معًا). صيغة الرسم: مسألة صيغة مسجَّلة بمثالها (`example=N`) فيها `graph` أو `option_graphs`
 أو `answer_graph`. القياس على 8b4d1ca، ويحرسه `apps/papers/tests/test_visual_inventory.py` بجدول `PENDING_VISUAL` المطابق للجدولين
 أدناه: صيغة رسم جديدة لمثال مدرج تُفشله حتى يُحذف سطره من الجدولين، ومثال بياني جديد بلا صيغة يُفشله باسمه.
 
@@ -111,11 +111,11 @@
 | الدرس | المثال | صيغ النص الموجودة | له مولّد | نوع الرسم المرجّح |
 |:-:|:-:|:-:|:-:|:-:|
 | 1.1 | 1 | `parabola_monotone_interval` | نعم | قطع |
-| 1.1 | 5 | `parabola_average_rate`، `spot_error_in_average_rate` | نعم | قطع |
+| 1.1 | 5 | `parabola_average_rate` | نعم | قطع |
 | 1.2 | 1 | `vertical_shift_of_parent` | نعم | قطع |
 | 1.2 | 2 | `horizontal_shift_of_parent` | نعم | قطع |
 | 1.2 | 4 | `mirror_of_y_intercept` | نعم | قطع |
-| 1.2 | 5 | `vertex_form_from_vertex_and_point`، `ball_height_vertex_form`، `spot_error_in_vertex_form_from_point` | نعم | قطع |
+| 1.2 | 5 | `vertex_form_from_vertex_and_point`، `ball_height_vertex_form` | نعم | قطع |
 | 1.3 | 1 | `intercept_and_opening_from_standard_form` | نعم | قطع |
 | 1.3 | 4 | `ball_height_standard_form` | نعم | قطع |
 | 2.1 | 3 | `approximate_landing_time` | نعم | قطع |
@@ -125,7 +125,7 @@
 | 2.6 | 3 | `landing_time_by_quadratic_formula` | نعم | قطع |
 | 2.7 | 3 | `values_excluded_from_solutions`، `rational_equation_with_extraneous_solution` | نعم | — |
 | 2.8 | 1 | `number_of_solutions_of_linear_quadratic_system` | نعم | قطع ومستقيم |
-| 2.10 | 1 | `circle_equation_from_center_and_point`، `spot_error_in_circle_equation_through_point` | نعم | دائرة |
+| 2.10 | 1 | `circle_equation_from_center_and_point` | نعم | دائرة |
 | 2.10 | 3 | `circle_equation_from_diameter_endpoints`، `point_position_relative_to_circle` | نعم | دائرة |
 | 3.4 | 3 | `segment_from_similar_right_triangles` | نعم | مثلثات وتوازٍ |
 | 3.4 | 5 | `geometric_mean_in_context` | نعم | مثلثات وتوازٍ |
