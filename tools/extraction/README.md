@@ -259,6 +259,7 @@ python -m tools.extraction <مجلد الكتاب> student_text
   و`exercise_try.marker`. ختمها من ملفي PDF و`layout.json` والإعداد المدموج، وتتخطى نفسها بلا تغيير.
 - رموز الخروج: 0 نجاح، 2 إعداد أو قراءة معيبة (منها غياب `offset` و`set`)، 6 مخالفة الدليل (عدد الدروس أو شارات درس).
   الاختبارات `tests/test_student_text.py` بقواميس مختلقة؛ اختبار القارئ وحده يتطلب pymupdf.
+- مستهلكه `python manage.py init_course_lessons <مقرر> --source <مجلد الكتاب>` (`apps/knowledge`): يكتب منه ملفات دروس عددية للمقرر (أمثلة وصفحات مطبوعة وصفوف `try`) وعناوين دروسه من ملف معتمد `--titles`؛ انظر `.claude/rules/content-scope.md`.
 
 ## سجل الدرس والمفردات والانحدار (`lesson.py`، `vocabulary.py`، `regression.py`)
 
