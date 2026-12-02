@@ -150,6 +150,53 @@ def test_s16_fails_for_three_option_graphs():
     assert s16_item_graph(deck).status != PASS
 
 
+def _letter_and_drawing_runs(paragraph) -> list[str]:
+    """تشغيلات الفقرة بترتيبها المنطقي: «img» للصورة ونص التشغيل غير الفارغ لغيرها."""
+    tokens = []
+    for run in paragraph.iter(qn("w:r")):
+        if run.find(".//" + qn("w:drawing")) is not None:
+            tokens.append("img")
+        elif text := "".join(t.text or "" for t in run.iter(qn("w:t"))).strip():
+            tokens.append(text)
+    return tokens
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("course", "lesson", "fn"), OPTION_FORMS, ids=IDS)
+def test_word_option_graphs_read_from_the_right_like_the_slide(
+    loaded_courses, monkeypatch, course, lesson, fn
+):
+    """رسوم الخيارات في Word صفّان كشبكة الشريحة (`_option_grid`): «أ» ثم «ب» في الأول و«ج» ثم «د» في الثاني، والفقرة
+    من اليمين (bidi) فيقع «أ» يمينًا وكل حرف يمين صورته. رسم سؤال المشتقة فقرة وحده بلا حرف قبلهما."""
+    item = build(course, lesson, fn, 1)
+
+    def with_options(prep):
+        items = period_items(prep)
+        return replace(items, exit=items.exit and item)
+
+    row = next(r for r in selectors.lesson_preps(G10) if period_items(r.prep).exit and not r.prep.is_last)
+    monkeypatch.setattr(sheet_domain, "period_items", with_options)
+    sheet = selectors.period_sheet(G10, row.prep.lesson, row.prep.k)
+    body = Document(BytesIO(prep_docx(sheet, "معلم"))).element.body
+    letters = tuple(f"{letter})" for letter in OPTION_LETTERS)
+    paragraphs = list(body.iter(qn("w:p")))
+    rows = [
+        i
+        for i, p in enumerate(paragraphs)
+        if any((d.get("descr") or "")[:2] in letters for d in p.iter(qn("wp:docPr")))
+    ]
+    assert len(rows) == 2 and rows[1] == rows[0] + 1
+    for i, (first, second) in zip(rows, (letters[:2], letters[2:]), strict=True):
+        p = paragraphs[i]
+        assert p.find(f"{qn('w:pPr')}/{qn('w:bidi')}") is not None
+        assert len(p.findall(".//" + qn("w:drawing"))) == 2
+        assert _letter_and_drawing_runs(p) == [first, "img", second, "img"]
+    if item.graph is not None:
+        question = paragraphs[rows[0] - 1]
+        assert len(question.findall(".//" + qn("w:drawing"))) == 1
+        assert not [d for d in question.iter(qn("wp:docPr")) if (d.get("descr") or "")[:2] in letters]
+
+
 @pytest.mark.django_db
 def test_prep_sheet_and_word_carry_the_option_graphs_with_letters(loaded_courses, monkeypatch):
     item = build(*OPTION_FORMS[0], 1)
