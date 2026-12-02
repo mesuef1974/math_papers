@@ -38,6 +38,7 @@ python automation/schedule.py remove
 - زر «اعتمد» في اللوحة المحلية (`scripts/board.py`): اضبط عبارة المرور مرة بيدك: `.venv\Scripts\python.exe scripts\board_approve.py set`. كل اعتماد يطلبها، وتُقفل بعد 5 محاولات (احذف `~/.math_papers/approve.json` ثم اضبطها). صفحة الإنتاج للقراءة فقط.
 - البث إلى المنصة (`publish.py`، صفحة `/automation` للمشرف العام): اضبط `BOARD_PUSH_TOKEN` (سر عشوائي طويل) في متغيرات Railway، وعلى الجهاز متغيّرَي المستخدم `BOARD_PUSH_TOKEN` بالقيمة نفسها و`BOARD_PUSH_URL=https://<النطاق>/api/v1/automation/snapshot`. دونهما لا يُرسل شيء.
 - الصمود: قفل صاحبه ميت يُحرَّر وتُعاد بطاقته مرة؛ وفشل النموذج قبل أي إيداع يُعاد مرة (`MAX_RETRIES`)، وفشل الفحص لا يُعاد.
+  الجلسة التي نفدت أدوارها (`error_max_turns`) بلا شيء قابل للدفع تُعاد مرتها بحد البطاقة الكبيرة (`LARGE_CARD_TURNS` = 80، أو حدها إن كان أعلى).
   إخفاقان متتاليان (`HALT_AFTER`) يوقفان التقاط البطاقات حتى `python automation/runner.py --resume` (العدّاد في `automation/.health`).
   إشعار ويندوز (`notify.py`) عند فتح طلب أو فشل بطاقة أو توقف المشغّل.
 - المهمة تشغّل `runner.py` من المجلد الرئيسي للمشروع، فبعد دمج أي تغيير في `automation/` حدّث المجلد الرئيسي
@@ -46,7 +47,8 @@ python automation/schedule.py remove
   في `.worktrees/runner.log` (آخر 200)، يذكر ما انتهى إليه وأي أداة (`claude` أو `git` أو `gh`) غابت عن المسار، ويعرض
   `schedule.py status` آخره.
 - بلا بطاقة `ready` لا يُستدعى النموذج: التشغيل الدوري لا يستهلك توكنات. الاستهلاك يبدأ حين تضع بطاقة بـ `ledger.py ready`،
-  وسقفه `--max-turns` (40). النموذج مثبَّت في `runner.DEFAULT_MODEL`، ويُغيَّر بـ `--model <id>` (أو `install --model <id>`).
+  وسقفه `--max-turns` (40) للبطاقة التي لا تحمل حدّها. البطاقة الكبيرة (قرار المالك 2026-12-02) تُكتب بـ `ledger.py new --max-turns 80`،
+  أو يُرفع حدها عند إعادتها بـ `ledger.py ready <id> --max-turns 80`؛ وأحدث حدث يحمل `max_turns` هو الحد، والحد المستعمل في `turn_limit` بحدث `coded`. النموذج مثبَّت في `runner.DEFAULT_MODEL`، ويُغيَّر بـ `--model <id>` (أو `install --model <id>`).
   استهلاك كل تشغيل في حدث `coded` بالدفتر (`usage`: توكنز الإدخال والكاش والإخراج والنماذج والأدوار وتقدير التكلفة).
 - الجلسة الآلية تعمل بقائمة صلاحيات صريحة (`ALLOWED_TOOLS`: تعديل الملفات و`python manage.py` و`python -m pytest|ruff`
   و`python scripts/prepush_check.py` و`pytest` و`ruff` و`npm --prefix frontend` و`git add/commit/status/diff/log`، وبايثون بيئة الاستخراج `GUIDE_EXTRACT_PYTHON` على

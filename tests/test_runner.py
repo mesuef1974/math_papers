@@ -301,7 +301,13 @@ def test_the_runner_pins_its_model_unless_told_otherwise(world, tmp_path, monkey
 
 def test_usage_sums_every_model_and_keeps_the_text():
     one = {"inputTokens": 1, "outputTokens": 2, "cacheReadInputTokens": 3, "cacheCreationInputTokens": 4}
-    out = {"result": "تم", "num_turns": 5, "total_cost_usd": 0.5, "modelUsage": {"b": one, "a": one}}
+    out = {
+        "result": "تم",
+        "subtype": "success",
+        "num_turns": 5,
+        "total_cost_usd": 0.5,
+        "modelUsage": {"b": one, "a": one},
+    }
     text, usage = runner.parse_result(json.dumps(out))
     assert text == "تم"
     assert usage == {
@@ -312,7 +318,15 @@ def test_usage_sums_every_model_and_keeps_the_text():
         "models": ["a", "b"],
         "turns": 5,
         "cost_usd": 0.5,
+        "stop": "success",
     }
+
+
+def test_exhausted_turns_keep_their_stop_reason_and_log_it():
+    """خرج `claude -p` حين يبلغ --max-turns: لا result، وsubtype سبب التوقف (كما في سجل b65c1e)."""
+    out = {"subtype": runner.TURNS_EXHAUSTED, "num_turns": 41, "modelUsage": {"a": {}}}
+    text, usage = runner.parse_result(json.dumps(out))
+    assert text == usage["stop"] == "error_max_turns"
 
 
 @pytest.mark.parametrize("stdout", ["", "Error: x", "[1]", '{"result": "x"}', '{"modelUsage": []}'])
@@ -330,6 +344,7 @@ def test_dead_runner_card_is_recovered_once_then_blocked(world, monkeypatch):
     dead_lock(monkeypatch)
     assert runner.recover().endswith("استُعيدت بعد انقطاع")
     assert world[-1][1] == "ready" and world[-1][2]["retry"] and not runner.LOCK.exists()
+    assert "max_turns" not in world[-1][2], "إعادة الانقطاع لا ترفع حد الأدوار"
     world.append((CARD, "coded", {}))
     dead_lock(monkeypatch)
     runner.recover()
@@ -359,6 +374,93 @@ def test_model_failure_is_retried_once_without_counting(world, monkeypatch):
     assert names(world) == ["claimed", "coded", "ready"] and not TOASTS
     assert runner.main([]) == 1
     assert names(world)[-1] == "blocked" and runner.failure_streak() == 1 and len(TOASTS) == 1
+
+
+def recording(seen: list[int], rc: int = 1, stop: str = runner.TURNS_EXHAUSTED):
+    """بديل run_model يسجّل حد كل تشغيل، وينتهي بلا إيداع بالرمز وسبب التوقف المعطيين."""
+
+    def run(path, card, model, max_turns):
+        seen.append(max_turns)
+        return rc, {"stop": stop}
+
+    return run
+
+
+def nothing_committed(monkeypatch):
+    monkeypatch.setattr(runner, "sh", Shell(ahead="0"))
+    monkeypatch.setattr(runner, "make_worktree", lambda card: (runner.WORKTREES, f"card/{card}"))
+
+
+def model_turns(shell: Shell) -> str:
+    cmd = next(cmd for cmd, _ in shell.calls if "--allowedTools" in cmd)
+    return cmd[cmd.index("--max-turns") + 1]
+
+
+def test_turn_limits_are_named_once():
+    assert (runner.DEFAULT_TURNS, runner.LARGE_CARD_TURNS) == (40, 80)
+
+
+def test_a_card_without_a_limit_takes_the_runner_default(world, monkeypatch):
+    shell = Shell()
+    monkeypatch.setattr(runner, "sh", shell)
+    assert runner.main([]) == 0
+    assert model_turns(shell) == "40"
+    assert next(d for _, e, d in world if e == "coded")["turn_limit"] == 40
+
+
+def test_a_large_card_runs_with_its_own_limit(world, monkeypatch, capsys):
+    world.append((CARD, "created", {"max_turns": runner.LARGE_CARD_TURNS}))
+    assert runner.main(["--dry-run"]) == 0
+    assert "(80 دورًا)" in capsys.readouterr().out
+    shell = Shell()
+    monkeypatch.setattr(runner, "sh", shell)
+    assert runner.main([]) == 0
+    assert model_turns(shell) == "80"
+    assert next(d for _, e, d in world if e == "coded")["turn_limit"] == 80
+
+
+@pytest.mark.parametrize("rc", [1, 0])
+def test_exhausted_turns_are_retried_once_as_a_large_card(world, monkeypatch, rc):
+    seen: list[int] = []
+    nothing_committed(monkeypatch)
+    monkeypatch.setattr(runner, "run_model", recording(seen, rc=rc))
+    assert runner.main([]) == 1
+    _, event, data = world[-1]
+    assert event == "ready" and data["retry"] and data["max_turns"] == 80
+    heartbeat = (runner.WORKTREES / "runner.log").read_text(encoding="utf-8")
+    assert "نفدت الأدوار (40) — تُعاد مرة بحد 80" in heartbeat
+    assert runner.main([]) == 1
+    assert seen == [40, 80] and names(world)[-1] == "blocked"
+
+
+@pytest.mark.parametrize("limit", [80, 120])
+def test_a_large_or_larger_limit_is_not_doubled_on_retry(world, monkeypatch, limit):
+    world.append((CARD, "created", {"max_turns": limit}))
+    seen: list[int] = []
+    nothing_committed(monkeypatch)
+    monkeypatch.setattr(runner, "run_model", recording(seen))
+    runner.main([])
+    runner.main([])
+    assert seen == [limit, limit]
+
+
+def test_other_model_failures_keep_the_card_limit(world, monkeypatch):
+    seen: list[int] = []
+    nothing_committed(monkeypatch)
+    monkeypatch.setattr(runner, "run_model", recording(seen, stop="error_during_execution"))
+    runner.main([])
+    runner.main([])
+    assert seen == [40, 40]
+    assert "max_turns" not in next(d for _, e, d in world if e == "ready")
+
+
+def test_a_manual_ready_raises_the_limit_of_an_old_card(world):
+    """بطاقة بلا حد في created ولا سبب توقف في coded (كـ 20261202-b65c1e) يرفعها `ledger.py ready --max-turns`."""
+    world.append((CARD, "created", {}))
+    world.append((CARD, "coded", {"usage": {"turns": 41}, "turn_limit": 40}))
+    assert runner.card_turns(CARD, runner.DEFAULT_TURNS) == 40
+    world.append((CARD, "ready", {"max_turns": 80}))
+    assert runner.card_turns(CARD, runner.DEFAULT_TURNS) == 80
 
 
 def test_two_failures_halt_the_runner_until_resumed(world, monkeypatch):

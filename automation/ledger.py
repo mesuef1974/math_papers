@@ -2,6 +2,7 @@
 """دفتر البطاقات: أحداث JSONL append-only. ملف لكل بطاقة في automation/ledger/<card_id>.jsonl.
 
 الحالة الحالية = آخر حدث. لا تحرير ولا حذف؛ التصحيح حدث جديد.
+حد أدوار البطاقة (`max_turns`) يُكتب في created أو ready، وأحدثه هو ما يأخذه المشغّل (`runner.card_turns`).
 """
 
 from __future__ import annotations
@@ -77,9 +78,21 @@ def cards_in(*wanted: str) -> list[str]:
     return [c for c in all_cards() if (s := state(c)) and s["event"] in wanted]
 
 
-def new_card(title: str, body: str, success: str = "") -> str:
+def turns_field(max_turns: int | None) -> dict:
+    """حقل حد الأدوار حين يُعطى، ولا حقل بلا قيمة فيبقى حد البطاقة السابق أو حد المشغّل."""
+    return {"max_turns": max_turns} if max_turns else {}
+
+
+def positive_turns(value: str) -> int:
+    turns = int(value)
+    if turns < 1:
+        raise argparse.ArgumentTypeError("حد الأدوار عدد صحيح موجب")
+    return turns
+
+
+def new_card(title: str, body: str, success: str = "", max_turns: int | None = None) -> str:
     card_id = datetime.now(UTC).strftime("%Y%m%d") + "-" + secrets.token_hex(3)
-    append(card_id, "created", title=title, body=body, success=success)
+    append(card_id, "created", title=title, body=body, success=success, **turns_field(max_turns))
     return card_id
 
 
@@ -91,8 +104,11 @@ def main(argv: list[str] | None = None) -> int:
     p_new.add_argument("title")
     p_new.add_argument("--body", required=True, help="ما يجب فعله")
     p_new.add_argument("--success", default="", help="ما يُعدّ نجاحًا (اختبار/سلوك قابل للتحقق)")
+    turns_help = "حد أدوار الجلسة الآلية لهذه البطاقة (الكبيرة 80)؛ بلا الخيار حد المشغّل"
+    p_new.add_argument("--max-turns", type=positive_turns, help=turns_help)
     p_ready = sub.add_parser("ready")
     p_ready.add_argument("card")
+    p_ready.add_argument("--max-turns", type=positive_turns, help=turns_help + " أو حد البطاقة السابق")
     p_ev = sub.add_parser("event")
     p_ev.add_argument("card")
     p_ev.add_argument("event", choices=STATES)
@@ -104,11 +120,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "new":
-        cid = new_card(args.title, args.body, args.success)
+        cid = new_card(args.title, args.body, args.success, args.max_turns)
         print(cid)
     elif args.cmd == "ready":
-        append(args.card, "ready")
-        print(f"{args.card} → ready")
+        append(args.card, "ready", **turns_field(args.max_turns))
+        print(f"{args.card} → ready" + (f" ({args.max_turns} دورًا)" if args.max_turns else ""))
     elif args.cmd == "event":
         append(args.card, args.event, note=args.note)
         print(f"{args.card} → {args.event}")

@@ -131,3 +131,32 @@ def test_list_rejects_state_outside_states(capsys):
         ledger.main(["list", "--state", "done"])
 
     assert exc.value.code == 2
+
+
+def test_a_large_card_carries_its_turn_limit(book):
+    """حد الأدوار حقل في created حين يُعطى، ولا حقل بلا قيمة فيأخذ المشغّل حدّه."""
+    large = ledger.new_card("عنوان", "وصف", max_turns=80)
+    plain = ledger.new_card("أ", "ب")
+
+    assert rows(book, large)[0]["max_turns"] == 80
+    assert "max_turns" not in rows(book, plain)[0]
+
+
+def test_cli_new_and_ready_write_the_turn_limit(book, capsys):
+    assert ledger.main(["new", "عنوان", "--body", "وصف", "--max-turns", "80"]) == 0
+    cid = capsys.readouterr().out.strip()
+
+    assert ledger.main(["ready", cid, "--max-turns", "60"]) == 0
+    assert ledger.main(["ready", cid]) == 0
+
+    assert [r.get("max_turns") for r in rows(book, cid)] == [80, 60, None]
+    assert capsys.readouterr().out.splitlines() == [f"{cid} → ready (60 دورًا)", f"{cid} → ready"]
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "كثير"])
+def test_cli_rejects_a_turn_limit_that_is_not_a_positive_integer(book, value):
+    with pytest.raises(SystemExit) as exc:
+        ledger.main(["ready", CARD, "--max-turns", value])
+
+    assert exc.value.code == 2
+    assert not book.exists()
