@@ -17,6 +17,7 @@ from apps.papers.domain.generators import ERROR_KINDS, Problem
 from apps.papers.domain.item_bank import (
     Item,
     ItemBankError,
+    example_variants,
     exit_ticket,
     open_problems,
     prerequisite,
@@ -69,41 +70,99 @@ def lettered_options(item: Item) -> tuple[str, ...]:
     return tuple(f"{OPTION_LETTERS[i]}) {o.text}" for i, o in enumerate(item.options))
 
 
-def fits_slide(item: Item) -> bool:
-    """بند يصلح للشريحة: سؤاله وكل خيار منه بحرفه في سطرين على الأكثر، كما يقيسه S6. نص البند ذي الرسم بجانب
-    صورته أضيق (`GRAPH_LINE_CHARS`)؛ والخيارات الرسومية شبكة تحت سؤال بعرض الشريحة."""
-    if item.option_graphs:
-        return _fits((item.stem,))
-    return _fits((item.stem, *lettered_options(item)), line_chars(item.graph))
+def fits_slide(item: Item, *, stem_above: bool = True) -> bool:
+    """بند يصلح للشريحة: سؤاله وكل خيار منه بحرفه في سطرين على الأكثر، كما يقيسه S6. السؤال في البند ذي الرسم
+    المعطى بعرض الشريحة فوق الرسم، وخياراته بجانب صورته فأضيق (`GRAPH_LINE_CHARS`)؛ والخيارات الرسومية شبكة تحت
+    سؤال بعرض الشريحة. `stem_above=False` القياس القديم (السؤال أيضًا بجانب الرسم): لبند بطاقة الخروج حتى تنتقل
+    إلى التخطيط الجديد في بطاقتها (قرار المالك 2026-12-02)."""
+    texts = (item.stem,) if item.option_graphs else (item.stem, *lettered_options(item))
+    widths = bullet_widths(
+        len(texts), graph=item.graph is not None, option_graphs=bool(item.option_graphs), given=stem_above
+    )
+    return _fits(texts, widths)
+
+
+def bullet_widths(count: int, *, graph: bool, option_graphs: bool, given: bool) -> tuple[int, ...]:
+    """حروف سطر كل نقطة من `count` نقطة في شريحة: المصدر الواحد لـ `fits_slide` وS6 وتخطيط التصدير. بلا رسم أو فوق
+    شبكة الخيارات الرسومية بعرض الشريحة؛ وفي شريحة بند برسم معطى (`given`) السؤال (الأولى) بعرضها فوق الرسم والخيارات
+    بجانبه؛ وفي سؤال «مثّل بيانيًا» المفتوح كل النقاط بجانب شبكته."""
+    if not graph or option_graphs:
+        return (ITEM_LINE_CHARS,) * count
+    if given:
+        return ((ITEM_LINE_CHARS,) + (GRAPH_LINE_CHARS,) * count)[:count]
+    return (GRAPH_LINE_CHARS,) * count
 
 
 def line_chars(graph: dict | None) -> int:
-    """حروف سطر السؤال على الشريحة: أضيق حين يجاوره رسم."""
+    """حروف سطر السؤال المفتوح على الشريحة: أضيق حين تجاوره شبكته."""
     return ITEM_LINE_CHARS if graph is None else GRAPH_LINE_CHARS
 
 
-def _fits(texts: tuple[str, ...], width: int = ITEM_LINE_CHARS) -> bool:
+def _fits(texts: tuple[str, ...], widths: int | tuple[int, ...] = ITEM_LINE_CHARS) -> bool:
+    """كل نص في سطرين على الأكثر بعرض سطره: عرض واحد للكل أو عرض لكل نص."""
+    if isinstance(widths, int):
+        widths = (widths,) * len(texts)
     if not all(convertible(t) for t in texts):  # مصفوفة أو أمر بلا تحويل مقروء: يبقى سؤالًا نصيًّا
         return False
-    return all(math.ceil(len(strip_isolation(plain_math(t))) / width) <= MAX_ITEM_LINES for t in texts)
+    return all(
+        math.ceil(len(strip_isolation(plain_math(t))) / width) <= MAX_ITEM_LINES
+        for t, width in zip(texts, widths, strict=True)
+    )
 
 
-def _seeded_item(prep: PeriodPrep, example: int, seed: int, variant: int = 0) -> tuple[Item, int] | None:
+def _seeded_item(
+    prep: PeriodPrep,
+    example: int,
+    seed: int,
+    variant: int = 0,
+    lesson: str | None = None,
+    *,
+    stem_above: bool = True,
+) -> tuple[Item, int] | None:
     """أول بند يصلح للشريحة من بذور متتالية (السؤال الطويل يقصر ببذرة أخرى) مع بذرته الفعلية؛ None إن لم يصلح أيّ منها."""
     for attempt in range(SEED_TRIES):
         used = seed + attempt * 2
         try:
-            item = exit_ticket(prep.course, prep.lesson, example, seed=used, variant=variant)
+            item = exit_ticket(prep.course, lesson or prep.lesson, example, seed=used, variant=variant)
         except ItemBankError:
             return None
-        if fits_slide(item):
+        if fits_slide(item, stem_above=stem_above):
             return item, used
     return None
 
 
-def _item(prep: PeriodPrep, example: int, seed: int) -> Item | None:
-    """بند التحقق من صيغة المثال الثانية (غير صيغة بطاقة الخروج) إن وُجدت وصلحت، وإلا من الأولى."""
-    found = _seeded_item(prep, example, seed, variant=1) or _seeded_item(prep, example, seed)
+def drawn(item: Item) -> bool:
+    """بند برسم معطى أو بخيارات رسومية."""
+    return item.graph is not None or bool(item.option_graphs)
+
+
+def _example_item(
+    prep: PeriodPrep,
+    example: int,
+    seed: int,
+    *,
+    lesson: str | None = None,
+    skip: str | None = None,
+    fallback: tuple[int, ...] = (0,),
+) -> tuple[Item, int] | None:
+    """بند مثال بصيغة الرسم أولًا (قرار المالك 2026-12-02): أول صيغة موضوعية برسم تصلح للشريحة بترتيب تسجيل الصيغ،
+    بأول بذرة تصلح، ما عدا الصيغة `skip`؛ وإلا أول `fallback` يصلح (السلوك قبل الرسم أولًا). بذرته الفعلية معه."""
+    at = lesson or prep.lesson
+    for variant in range(example_variants(prep.course, at, example)):
+        found = _seeded_item(prep, example, seed, variant, at)
+        if found is not None and drawn(found[0]) and found[0].variant != skip:
+            return found
+    for variant in fallback:
+        found = _seeded_item(prep, example, seed, variant, at)
+        if found is not None:
+            return found
+    return None
+
+
+def _item(prep: PeriodPrep, example: int, seed: int, exit_variant: str | None = None) -> Item | None:
+    """بند التحقق: صيغة الرسم أولًا غير صيغة بطاقة الخروج الفعلية `exit_variant` (إن كان مثاله مثالها)، وإلا صيغة
+    المثال الثانية (غير صيغة الخروج الأولى) إن وُجدت وصلحت، وإلا الأولى."""
+    found = _example_item(prep, example, seed, skip=exit_variant, fallback=(1, 0))
     return None if found is None else found[0]
 
 
@@ -121,14 +180,14 @@ def _fitting(seed: int, build: Callable[[int], Item]) -> Item | None:
 def _previous_item(prep: PeriodPrep, seed: int) -> Item | None:
     """مهارة من الحصة السابقة (آخر أمثلتها أولًا: مهارة بطاقة خروجها)، وإلا من أقرب درس سابق."""
     for n in reversed(prep.previous_examples):
-        found = _seeded_item(prep, n, seed)
+        found = _example_item(prep, n, seed)
         if found is not None:
             return found[0]
     for lesson in reversed(prep.earlier_lessons):
         for n in skill_examples(prep.course, lesson):
-            item = _fitting(seed, lambda s, at=lesson, n=n: exit_ticket(prep.course, at, n, seed=s))
-            if item is not None:
-                return item
+            found = _example_item(prep, n, seed, lesson=lesson)
+            if found is not None:
+                return found[0]
     return None
 
 
@@ -280,13 +339,17 @@ def _cached_items(key: _PrepKey) -> PeriodItems:
 
 def _build_items(prep: PeriodPrep) -> PeriodItems:
     seed = items_seed(prep)
+    # بطاقة الخروج بقياسها القديم: انتقالها إلى «السؤال فوق الرسم» في بطاقتها لا هنا
+    found = (
+        _seeded_item(prep, prep.exit_ticket.example, seed + 1, stem_above=False) if prep.exit_ticket else None
+    )
+    ticket, ticket_seed = found or (None, None)
     formative = {}
     for n in prep.formative:
-        item = _item(prep, n, seed)
+        shares = ticket is not None and n == prep.exit_ticket.example
+        item = _item(prep, n, seed, ticket.variant if shares else None)
         if item is not None:
             formative[n] = item
-    found = _seeded_item(prep, prep.exit_ticket.example, seed + 1) if prep.exit_ticket else None
-    ticket, ticket_seed = found or (None, None)
     warmup = _warmup_items(prep, seed + 2)
     shown = [*formative.values(), *warmup, *([ticket] if ticket else [])]
     taken = {item.fingerprint for item in shown}

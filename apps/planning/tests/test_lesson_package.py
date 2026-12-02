@@ -51,9 +51,9 @@ UNCHANGED = [
     ),
     (
         GRADE10_SLUG,
-        "2.1",
-        1,
-        "c30d12604ab1f775a90f0fdd80b9e5925946477e7acba22bc7f101a1955e0a08",  # pragma: allowlist secret
+        "2.2",
+        2,
+        "9334b5fa84d8596c2f490106b1e233c39e29267181822ee627c9db0d1ca4319a",  # pragma: allowlist secret
     ),
     (
         G12,
@@ -63,16 +63,15 @@ UNCHANGED = [
     ),
     (
         G12,
-        "2.1",
-        4,
-        "db80323147096aa397164ae50ed41c6cf1e74f6f8df09f9deeb8fdcb9be512f3",  # pragma: allowlist secret
+        "1.2",
+        1,
+        "0c1ba9644376cf81a68c2d10d9ae59d00e1e15394b992d4094a42a7d4cc44572",  # pragma: allowlist secret
     ),
     (
         G12,
-        "3.1",
-        1,
-        # أُعيد قياسها عند فتح بوابة الرسم: تقييم المثال 2 البنائي صار بندًا برسم المشتقة
-        "e680aa60080f79c6e2722810f2b5add9b3859267424288df2dd1b86b2ab6a6f4",  # pragma: allowlist secret
+        "2.2",
+        2,
+        "3dc28d197dd6cba6378720fd30e8938a920054eb00de95e1850de95dbd4ea387",  # pragma: allowlist secret
     ),
 ]
 

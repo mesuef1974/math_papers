@@ -314,8 +314,12 @@ def test_item_slide_carries_graph_and_alt_by_shape(name):
     assert slide.graph == GRAPHS[name] and slide.clip is None
     assert slide.alt == ALTS[name]
     assert fits_slide(graph_item(GRAPHS[name]))
-    long = replace(graph_item(GRAPHS[name]), stem="س" * 73)  # سطران بعرض النص بجانب الرسم لا يتسعان له
-    assert not fits_slide(long) and fits_slide(replace(long, graph=None))
+    # السؤال فوق الرسم بعرض الشريحة (60): 73 حرفًا تتسع، وبقياس الخروج القديم (بجانب الرسم، 36) لا تتسع
+    long = replace(graph_item(GRAPHS[name]), stem="س" * 73)
+    assert (
+        fits_slide(long) and not fits_slide(long, stem_above=False) and fits_slide(replace(long, graph=None))
+    )
+    assert not fits_slide(replace(long, stem="س" * 121))
     bare = item_slide("exit", graph_item(None))
     assert bare.graph is None and bare.alt == ""
 
@@ -444,7 +448,9 @@ def test_every_period_opens_with_two_concrete_questions_and_answers(course_built
         slides = [s for s in deck.slides if s.kind == "recall"]
         assert len(slides) == 2, where
         for slide in slides:
-            assert [b[:2] for b in slide.bullets[1:]] == ["أ)", "ب)", "ج)", "د)"], where
+            # خيارات الرسم الصحيح صور في شبكة الشريحة لا نقاط نصية
+            expected = [] if slide.option_graphs else ["أ)", "ب)", "ج)", "د)"]
+            assert [b[:2] for b in slide.bullets[1:]] == expected, where
             assert "الإجابة الصحيحة" in " ".join(slide.notes), where
 
 

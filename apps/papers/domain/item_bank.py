@@ -166,6 +166,15 @@ def exit_ticket(course: str, lesson: str, example: int, *, seed: int = 0, varian
     return _items(course, [(lesson, fn, _distinct(course, lesson, fn, seed, 1)[0])], seed)[0]
 
 
+def example_variants(course: str, lesson: str, example: int) -> int:
+    """عدد الصيغ الموضوعية لمهارة المثال بترتيب تسجيلها: مجال `variant` في `exit_ticket`."""
+    return sum(
+        1
+        for fn in REGISTRY.get((course, lesson), [])
+        if usable(fn) and skill_example(course, lesson, fn.__name__) == example
+    )
+
+
 def skill_examples(course: str, lesson: str) -> list[int]:
     """أمثلة الدرس ذات الصيغ الموضوعية من الأخير إلى الأول (الأخير مهارة بطاقة خروجه)."""
     found = {
