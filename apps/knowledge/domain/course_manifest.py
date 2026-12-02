@@ -20,7 +20,7 @@ REQUIRED_FOR_NEW = ("title", "grade", "semester", "academic_year")
 @dataclass(frozen=True)
 class TitleCounts:
     written: int = 0  # عناوين كُتبت: درس جديد بعنوان معتمد، أو مؤقت استُبدل
-    kept: int = 0  # عناوين قائمة أُبقيت (معدّلة يدويًا) رغم وجود عنوان معتمد
+    kept: int = 0  # عناوين قائمة أُبقيت: معدّلة يدويًا وتخالف العنوان المعتمد (المطابق له لا يُعدّ)
 
 
 def placeholder_title(code: str) -> str:
@@ -63,7 +63,7 @@ def merge_lessons(
                 written += ref["title"] != title
                 ref["title"] = title
             else:
-                kept += 1
+                kept += ref["title"] != title  # المطابق للمعتمد ليس «مُبقًى»: لا شيء يُبلَّغ عنه
     out = {**manifest, "course": meta.model_dump()}
     out["lessons"] = sorted(known.values(), key=lambda ref: lesson_sort_key(ref["code"]))
     return out, TitleCounts(written, kept)

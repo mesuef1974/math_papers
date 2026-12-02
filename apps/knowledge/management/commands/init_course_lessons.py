@@ -40,6 +40,16 @@ def _json(path: Path, what: str) -> Any:
         raise CommandError(f"{what} غير موجود أو غير صالح: {path.name}") from error
 
 
+def _reason(error: Exception) -> str:
+    """سبب الخطأ بلا قيمة المدخل: `str(ValidationError)` في pydantic يحمل `input_value`، وقد يكون عنوان مقرر أو درس."""
+    if isinstance(error, ValidationError):
+        return "؛ ".join(
+            f"{'.'.join(map(str, item['loc']))}: {item['msg']}"
+            for item in error.errors(include_input=False, include_url=False)
+        )
+    return str(error)
+
+
 def _dump(data: Any, indent: int) -> bytes:
     return (json.dumps(data, ensure_ascii=False, indent=indent) + "\n").encode("utf-8")
 
@@ -87,7 +97,7 @@ class Command(BaseCommand):
             try:
                 titles = validate_titles(_json(Path(titles_file), "ملف العناوين"), course, set(entries))
             except ValueError as error:
-                raise CommandError(str(error)) from error
+                raise CommandError(_reason(error)) from None
 
         target = Path(courses_dir or COURSES_DIR) / course
         manifest_path = target / MANIFEST
@@ -97,7 +107,7 @@ class Command(BaseCommand):
             manifest = open_manifest(course, existing, given)
             meta = CourseMeta(**manifest["course"])
         except (ValueError, ValidationError) as error:
-            raise CommandError(str(error)) from error
+            raise CommandError(_reason(error)) from None
         if meta.slug != course:
             raise CommandError(f"معرّف المقرر في {MANIFEST} ({meta.slug}) لا يطابق {course}")
 
@@ -107,7 +117,7 @@ class Command(BaseCommand):
             try:
                 pages, rows = check_entry(code, entries[code])
             except ValueError as error:
-                raise CommandError(str(error)) from error
+                raise CommandError(_reason(error)) from None
             name = lesson_file_name(code)
             record_path = source / "lessons" / name
             if not record_path.is_file():
@@ -119,7 +129,7 @@ class Command(BaseCommand):
             try:
                 LessonData(**lesson)
             except ValidationError as error:
-                raise CommandError(f"الدرس {code}: {error}") from error
+                raise CommandError(f"الدرس {code}: {_reason(error)}") from None
             built[code] = lesson
         merged, counts = merge_lessons(
             manifest, meta, [(code, int(code.split(".")[0])) for code in codes], titles
@@ -139,7 +149,7 @@ class Command(BaseCommand):
             try:
                 read_course_dir(trial)  # العقد كاملًا يصحّ قبل أي كتابة في المجلد الحقيقي
             except (ValidationError, ValueError) as error:
-                raise CommandError(str(error)) from error
+                raise CommandError(_reason(error)) from None
 
         fresh = updated = same = 0
         for code in codes:
