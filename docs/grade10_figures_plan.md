@@ -90,6 +90,74 @@
 
 الدروس الإثرائية 1.4 و2.4 و3.1 و3.2 تبقى خارج النطاق.
 
+## جرد المهارات البصرية بلا صيغة رسم (2026-12-02)
+
+قرار المالك: تُجرد أمثلة المقررين التي مهارتها بصرية ولا صيغة رسم لها قبل بناء صيغها ببطاقات لاحقة يعتمدها المالك. المثال البياني
+ما في تمثيلاته «بياني» (العاشر من `representations` في `index.json`، والثاني عشر من `representation` في دروسه)، وتُستثنى الدروس
+والأمثلة الإثرائية من الخطة الفصلية (العاشر: 1.4 و2.4 و3.1 و3.2، والأمثلة 2.5/5 و2.7/4 و2.7/5 و2.9/4 و2.10/4 و3.3/1 و3.3/2 و3.4/6 و3.5/4 و3.5/5؛
+والثاني عشر: 3.4 و3.6 غير اختباريين). صيغة الرسم: مسألة صيغة مسجَّلة بمثالها (`example=N`) فيها `graph` أو `option_graphs`
+أو `answer_graph`. القياس على 8b4d1ca، ويحرسه `apps/papers/tests/test_visual_inventory.py` بجدول `PENDING_VISUAL` المطابق للجدولين
+أدناه: صيغة رسم جديدة لمثال مدرج تُفشله حتى يُحذف سطره من الجدولين، ومثال بياني جديد بلا صيغة يُفشله باسمه.
+
+تصحيح لعدّ أولي: أُدرجت في الطلب سبعة أمثلة بلا مولّد أصلًا (2.5/5 و2.9/4 و3.3/1 و3.3/2 و3.4/6 و3.5/4 و3.5/5) وعُدّ العاشر 46 مثالًا
+بيانيًا و26 بلا صيغة رسم. هذه السبعة أمثلة إثرائية في الخطة الفصلية فتخرج بقاعدة الاستثناء نفسها، فالعدّ بعد الإعادة 39 مثالًا بيانيًا
+و19 بلا صيغة رسم. لو أراد المالك إدخالها أُعيد العدّ إلى 46 و26.
+
+نوع الرسم المرجّح مستنتج من صيغ الرسم الموجودة في الدرس نفسه ومن جدول «الجرد الموسَّع» أعلاه، و«—» حين لا يُعرف. كل ما في الجدولين
+له مولّد نصي (بلا رسم) في السجل.
+
+### العاشر
+
+| الدرس | المثال | صيغ النص الموجودة | له مولّد | نوع الرسم المرجّح |
+|:-:|:-:|:-:|:-:|:-:|
+| 1.1 | 1 | `parabola_monotone_interval` | نعم | قطع |
+| 1.1 | 5 | `parabola_average_rate`، `spot_error_in_average_rate` | نعم | قطع |
+| 1.2 | 1 | `vertical_shift_of_parent` | نعم | قطع |
+| 1.2 | 2 | `horizontal_shift_of_parent` | نعم | قطع |
+| 1.2 | 4 | `mirror_of_y_intercept` | نعم | قطع |
+| 1.2 | 5 | `vertex_form_from_vertex_and_point`، `ball_height_vertex_form`، `spot_error_in_vertex_form_from_point` | نعم | قطع |
+| 1.3 | 1 | `intercept_and_opening_from_standard_form` | نعم | قطع |
+| 1.3 | 4 | `ball_height_standard_form` | نعم | قطع |
+| 2.1 | 3 | `approximate_landing_time` | نعم | قطع |
+| 2.2 | 4 | `intercepts_and_axis_from_factored_form` | نعم | قطع |
+| 2.5 | 1 | `constant_completing_the_square`، `perfect_square_trinomial_as_binomial_square` | نعم | نموذج مساحة |
+| 2.6 | 2 | `quadratic_formula_rational_solutions`، `quadratic_formula_irrational_solutions` | نعم | قطع |
+| 2.6 | 3 | `landing_time_by_quadratic_formula` | نعم | قطع |
+| 2.7 | 3 | `values_excluded_from_solutions`، `rational_equation_with_extraneous_solution` | نعم | — |
+| 2.8 | 1 | `number_of_solutions_of_linear_quadratic_system` | نعم | قطع ومستقيم |
+| 2.10 | 1 | `circle_equation_from_center_and_point`، `spot_error_in_circle_equation_through_point` | نعم | دائرة |
+| 2.10 | 3 | `circle_equation_from_diameter_endpoints`، `point_position_relative_to_circle` | نعم | دائرة |
+| 3.4 | 3 | `segment_from_similar_right_triangles` | نعم | مثلثات وتوازٍ |
+| 3.4 | 5 | `geometric_mean_in_context` | نعم | مثلثات وتوازٍ |
+
+العدد: الأمثلة البيانية 39، منها 20 لها صيغة رسم (1.1/2 و1.2/3 و1.3/2 و2.1/1 و2.2/5 و2.6/4 و2.8/2 و2.9/1 و2.9/2 و2.9/3 و2.10/2
+و3.3/3 و3.3/4 و3.3/5 و3.4/1 و3.4/2 و3.4/4 و3.5/1 و3.5/2 و3.5/3)، و19 ليس لها.
+
+### الثاني عشر العلمي
+
+| الدرس | المثال | صيغ النص الموجودة | له مولّد | نوع الرسم المرجّح |
+|:-:|:-:|:-:|:-:|:-:|
+| 1.1 | 2 | `limit_from_piecewise`، `limit_exists_parameter` | نعم | أخرى (منحنى دالة متعددة التعريف) |
+| 1.1 | 4 | `infinite_limit_sides` | نعم | أخرى (منحنى بخط تقارب رأسي) |
+| 1.1 | 5 | `infinite_limit_square` | نعم | أخرى (منحنى بخط تقارب رأسي) |
+| 1.1 | 6 | `concentration_at_infinity` | نعم | أخرى (منحنى بخط تقارب أفقي) |
+| 1.2 | 5 | `limit_dne_after_cancel` | نعم | أخرى (منحنى بنقطة مفرغة) |
+| 1.4 | 5 | `continuity_yes_no` | نعم | أخرى (منحنى بانقطاع) |
+| 2.2 | 5 | `differentiability_piecewise` | نعم | أخرى (منحنى متعدد التعريف) |
+| 2.3 | 5 | `tangent_line_equation`، `horizontal_tangent_points` | نعم | أخرى (منحنى ومماس) |
+| 2.4 | 5 | `tangent_to_rational` | نعم | أخرى (منحنى ومماس) |
+| 3.1 | 3 | `critical_where_derivative_undefined` | نعم | أخرى (منحنى بنقطة حرجة) |
+| 3.1 | 4 | `rational_without_critical_values` | نعم | أخرى (منحنى نسبي) |
+| 3.2 | 3 | `extrema_with_cusp` | نعم | أخرى (منحنى بنقطة رأسية) |
+| 3.2 | 4 | `extrema_power_exponential` | نعم | أخرى (منحنى) |
+| 3.2 | 5 | `absolute_extremum` | نعم | أخرى (منحنى على فترة مغلقة) |
+| 3.3 | 2 | `gaussian_inflection` | نعم | أخرى (منحنى جرسي) |
+| 3.3 | 4 | `second_derivative_test` | نعم | أخرى (منحنى بنقطة حرجة) |
+
+العدد: الأمثلة البيانية 22، منها 6 لها صيغة رسم (1.1/3 و1.4/1 و2.1/5 و3.1/2 و3.2/2 و3.3/3)، و16 ليس لها. نوع الرسم هنا من صيغ
+الرسم القائمة في الدرس نفسه (قراءة نهاية وانقطاع وميل ومشتقة من منحنى)، لا من الجرد الموسَّع الخاص بالعاشر؛ ومنحنى الدالة العامة
+لا تدعمه أدوات الخطة (قطع ودائرة وخط أعداد ومثلثات) بعد.
+
 ## ما لم يُجرد وحدوده
 
 - 3.1 و3.2 (إثرائيان)، ومقاطع «جرّب»، واختبارات وزارية سابقة للعاشر (لم أجد ملفاتها).
