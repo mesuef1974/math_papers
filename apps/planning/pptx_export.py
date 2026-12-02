@@ -337,6 +337,24 @@ def _option_grid(c: _Canvas, slide: PeriodSlide) -> None:
         _graph_picture(c, graph, box, f"{letter} {graph_alt(graph)}")
 
 
+def _given_graph_item(c: _Canvas, slide: PeriodSlide) -> None:
+    """بند برسم معطى: السؤال بعرض الشريحة فوق، وتحته الخيارات في بداية السطر (اليمين) والرسم في نهايته (اليسار)."""
+    x, y, cx, cy = CONTENT_BOX
+    stem, *options = slide.bullets
+    c.text(x, y, cx, OPTIONS_STEM_H, [_para(stem, slide.body_pt, INK, bullet=True)])
+    top, height = y + OPTIONS_STEM_H, cy - OPTIONS_STEM_H
+    text_cx = cx * GRAPH_LINE_CHARS // ITEM_LINE_CHARS
+    if options:
+        c.text(
+            x + cx - text_cx,
+            top,
+            text_cx,
+            height,
+            [_para(b, slide.body_pt, INK, bullet=True) for b in options],
+        )
+    _graph_picture(c, slide.graph, (x, top, cx - text_cx - GRAPH_GAP, height), slide.alt)
+
+
 def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), school: str = "") -> _Canvas:
     """الترتيب في الشجرة ترتيب القراءة: العنوان أولًا ثم المحتوى ثم التذييل."""
     c = _Canvas(layout=layout_of(slide))
@@ -382,6 +400,8 @@ def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), sc
         c.picture(slide.clip.png, x + (cx - w) // 2, y + (cy - h) // 2, w, h, slide.alt, name=CLIP_PREFIX)
     elif slide.option_graphs:
         _option_grid(c, slide)
+    elif slide.given_graph:
+        _given_graph_item(c, slide)
     else:
         # مع الرسم يضيق صندوق النص ويبقى في بداية السطر (اليمين)، والصورة في نهايته (اليسار)
         text_cx = cx if slide.graph is None else cx * GRAPH_LINE_CHARS // ITEM_LINE_CHARS

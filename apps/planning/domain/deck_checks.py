@@ -14,7 +14,7 @@ from apps.knowledge.domain.course_index import REPRESENTATIONS
 from apps.papers.domain.bidi import LRM, NB_HYPHEN, RLM, isolate_number_ranges, range_matches, strip_isolation
 from apps.papers.domain.item_bank import OPTION_COUNT
 
-from .check_items import GRAPH_LINE_CHARS, item_words_source, period_items
+from .check_items import bullet_widths, item_words_source, period_items
 from .deck import (
     CLIP_KINDS,
     ITEM_KINDS,
@@ -219,10 +219,17 @@ def s6_density(deck: PeriodDeck) -> CheckResult:
     for i, s in enumerate(deck.slides, 1):
         if len(s.bullets) > MAX_BULLETS:
             problems.append(f"الشريحة {i}: {len(s.bullets)} نقاط")
-        # نص شريحة الرسم أضيق، إلا فوق شبكة الخيارات الرسومية فبعرض الشريحة
-        width = LINE_CHARS if s.graph is None or s.option_graphs else GRAPH_LINE_CHARS
+        # نص شريحة الرسم أضيق، إلا فوق شبكة الخيارات الرسومية وسؤال البند ذي الرسم المعطى فبعرض الشريحة
+        widths = bullet_widths(
+            len(s.bullets),
+            graph=s.graph is not None,
+            option_graphs=bool(s.option_graphs),
+            given=s.given_graph,
+        )
         problems += [
-            f"الشريحة {i}: نقطة أطول من {MAX_LINES} سطرين" for b in s.bullets if _lines(b, width) > MAX_LINES
+            f"الشريحة {i}: نقطة أطول من {MAX_LINES} سطرين"
+            for b, width in zip(s.bullets, widths, strict=True)
+            if _lines(b, width) > MAX_LINES
         ]
         if _lines(s.title) > 1:
             problems.append(f"الشريحة {i}: العنوان أطول من سطر")

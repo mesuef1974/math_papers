@@ -50,56 +50,99 @@ G10, G12 = "g10-s1", "g12-sci-s1"
 COURSES = (G10, G12)
 
 SLIDE = "slide"  # في البنك ويتسع للشريحة، فيدخل الحصة والباقة
+SEEDED = "seeded"  # يتسع ببعض البذور وحدها: تجرّب الحصة بذورها المتتالية فيدخل ما اتسع منها
 TOO_LONG = "dense"  # في البنك، ونصه أكثر من سطرين في موضعه: لا يدخل الحصة
-# كل صيغة موضوعية برسم في المقررين: (المقرر، الصيغة) -> أين تصل
+# كل صيغة موضوعية برسم في المقررين: (المقرر، الصيغة) -> أين تصل. بعد الرسم أولًا (2026-12-02) السؤال بعرض الشريحة
+# فوق الرسم (سطران بـ60) وكل خيار بجانبه (سطران بـ36)، فاتسعت كل صيغ «dense» السابقة إلا ما بقي خيار أو سؤال أطول
 GATE = {
     (G10, "coefficient_from_graph"): SLIDE,
-    (G10, "vertex_form_rule_from_graph"): TOO_LONG,
+    (G10, "vertex_form_rule_from_graph"): SLIDE,  # كان dense: سؤالها وخياراتها يتسعان والسؤال بعرض الشريحة
     (G10, "graph_of_vertex_form"): SLIDE,
     (G10, "graph_of_standard_form"): SLIDE,
-    (G10, "vertex_and_axis_from_graph"): TOO_LONG,
+    (G10, "vertex_and_axis_from_graph"): SLIDE,  # كان dense: سؤالها فوق الرسم لا بجانبه
     (G10, "solutions_read_from_graph"): SLIDE,
-    (G10, "center_and_radius_from_graph"): TOO_LONG,
-    (G10, "circle_equation_from_graph"): TOO_LONG,
+    (G10, "center_and_radius_from_graph"): SLIDE,  # كان dense: كسابقتها
+    (G10, "circle_equation_from_graph"): SLIDE,  # كان dense: كسابقتها
     (G10, "graph_of_circle_equation"): SLIDE,
-    (G10, "factored_form_from_graph"): TOO_LONG,
+    (G10, "factored_form_from_graph"): SLIDE,  # كان dense: كسابقتها
     (G10, "graph_after_completing_square"): SLIDE,
-    (G10, "discriminant_sign_from_graph"): TOO_LONG,
-    (G10, "system_solutions_from_graph"): TOO_LONG,
+    (G10, "discriminant_sign_from_graph"): SLIDE,  # كان dense: كسابقتها
+    (G10, "system_solutions_from_graph"): SLIDE,  # كان dense: كسابقتها
     (G10, "inequality_read_from_graph"): SLIDE,
-    (G10, "inequality_interval_from_number_line"): TOO_LONG,
+    (G10, "inequality_interval_from_number_line"): SLIDE,  # كان dense: كسابقتها
     (G10, "number_line_of_quadratic_inequality"): SLIDE,
-    (G10, "similarity_criterion_from_figure"): TOO_LONG,
-    (G10, "similarity_statement_from_figure"): TOO_LONG,
+    (G10, "similarity_criterion_from_figure"): SEEDED,  # كان dense: خياراتها طويلة وتتسع ببعض البذور (5 من 8)
+    (G10, "similarity_statement_from_figure"): TOO_LONG,  # خياراتها أطول من سطرين بـ36 في كل بذرة
     (G12, "limit_from_graph"): SLIDE,
     (G12, "discontinuity_type_from_graph"): SLIDE,
-    (G12, "tangent_slope_from_graph"): TOO_LONG,
+    (G12, "tangent_slope_from_graph"): SLIDE,  # كان dense: سؤالها فوق الرسم لا بجانبه
     (G12, "monotonic_from_derivative_graph"): SLIDE,
     (G12, "function_from_derivative_graph"): SLIDE,
-    (G12, "monotonic_from_piecewise_graph"): TOO_LONG,
-    (G12, "extremum_from_derivative_graph"): TOO_LONG,
-    (G12, "extrema_from_corner_graph"): TOO_LONG,
-    (G12, "concavity_from_derivative_graph"): TOO_LONG,
-    (G12, "shape_interval_from_derivative_graph"): TOO_LONG,
+    (G12, "monotonic_from_piecewise_graph"): SLIDE,  # كان dense: كسابقتها
+    (G12, "extremum_from_derivative_graph"): SLIDE,  # كان dense: كسابقتها
+    (G12, "extrema_from_corner_graph"): SLIDE,  # كان dense: كسابقتها
+    (G12, "concavity_from_derivative_graph"): SLIDE,  # كان dense: كسابقتها
+    (G12, "shape_interval_from_derivative_graph"): SLIDE,  # كان dense: كسابقتها
 }
 
-# الحصص التي تغيّرت بنودها بفتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة
+# الحصص التي تغيّرت بنودها منذ ما قبل فتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة. بطاقة الخروج
+# لا تتغير. سبب كل سطر في تعليقه: «ب» بند البنائي برسم أولًا (2026-12-02)، «ت» سؤال التهيئة الأول برسم أولًا،
+# «ف» السؤال المفتوح تبدّل لأن بنده الموضوعي صار يتسع. وما تغيّر قبلها (1.3 و2.5 و2.9 من العاشر و1.1 و1.4 و3.1 من
+# الثاني عشر) غيّرته البوابة نفسها.
 CHANGED = {
-    (G10, "1.3", 1): ("formative",),
-    (G10, "1.3", 3): ("formative",),
-    (G10, "2.2", 3): ("open",),
-    (G10, "2.5", 3): ("formative",),
-    (G10, "2.5", 4): ("formative",),
-    (G10, "2.8", 1): ("open",),
-    (G10, "2.9", 1): ("formative",),
-    (G10, "2.9", 3): ("formative",),
-    (G12, "1.1", 2): ("formative",),
-    (G12, "1.1", 4): ("formative",),
-    (G12, "1.4", 1): ("formative",),
-    (G12, "1.4", 2): ("warmup",),
-    (G12, "1.4", 4): ("formative",),
-    (G12, "3.1", 1): ("formative",),
-    (G12, "3.1", 4): ("formative",),
+    (G10, "1.1", 1): ("formative",),  # ب
+    (G10, "1.1", 2): ("warmup",),  # ت
+    (G10, "1.1", 3): ("formative",),  # ب
+    (G10, "1.2", 2): ("formative",),  # ب
+    (G10, "1.2", 3): ("formative",),  # ب
+    (G10, "1.3", 1): ("formative",),  # ب (وقبلها البوابة)
+    (G10, "1.3", 2): ("warmup",),  # ت
+    (G10, "1.3", 3): ("formative",),  # ب (وقبلها البوابة)
+    (G10, "2.1", 1): ("formative",),  # ب
+    (G10, "2.1", 3): ("formative",),  # ب
+    (G10, "2.2", 1): ("warmup",),  # ت
+    (G10, "2.2", 3): ("formative", "open"),  # ب، وف (وقبلها «مثّل بيانيًا» من البوابة)
+    (G10, "2.2", 4): ("formative", "warmup"),  # ب وت
+    (G10, "2.3", 1): ("warmup",),  # ت
+    (G10, "2.5", 3): ("formative",),  # ب (وقبلها البوابة)
+    (G10, "2.5", 4): ("formative", "warmup"),  # ب (وقبلها البوابة) وت
+    (G10, "2.6", 1): ("warmup",),  # ت
+    (G10, "2.6", 2): ("formative",),  # ب
+    (G10, "2.6", 3): ("formative", "warmup"),  # ب وت
+    (G10, "2.7", 1): ("warmup",),  # ت
+    (G10, "2.8", 1): ("formative",),  # ب؛ وبقي سؤاله المفتوح كما كان قبل البوابة (ف)
+    (G10, "2.8", 2): ("warmup",),  # ت
+    (G10, "2.8", 3): ("formative",),  # ب
+    (G10, "2.9", 1): ("formative",),  # ب (وقبلها البوابة)
+    (G10, "2.9", 2): ("formative", "warmup"),  # ب وت
+    (G10, "2.9", 3): ("formative", "warmup"),  # ب (وقبلها البوابة) وت
+    (G10, "2.10", 1): ("formative", "warmup"),  # ب وت
+    (G10, "2.10", 2): ("warmup",),  # ت
+    (G10, "2.10", 3): ("formative",),  # ب
+    (G10, "3.3", 1): ("formative",),  # ب
+    (G10, "3.3", 3): ("formative",),  # ب
+    (G12, "1.1", 2): ("formative",),  # ب (وقبلها البوابة)
+    (G12, "1.1", 4): ("formative",),  # ب (وقبلها البوابة)
+    (G12, "1.4", 1): ("formative",),  # ب (وقبلها البوابة)
+    (G12, "1.4", 2): ("warmup",),  # ت (وقبلها البوابة)
+    (G12, "1.4", 4): ("formative",),  # ب (وقبلها البوابة)
+    (G12, "2.1", 3): ("formative",),  # ب
+    (G12, "2.1", 4): ("formative", "warmup"),  # ب وت
+    (G12, "2.2", 1): ("warmup",),  # ت
+    (G12, "3.1", 1): ("formative",),  # ب (وقبلها البوابة)
+    (G12, "3.1", 2): ("warmup",),  # ت
+    (G12, "3.1", 4): ("formative",),  # ب (وقبلها البوابة)
+    (G12, "3.2", 1): ("formative",),  # ب
+    (G12, "3.2", 2): ("warmup",),  # ت
+    (G12, "3.2", 4): ("formative",),  # ب
+    (G12, "3.3", 2): ("formative",),  # ب
+    (G12, "3.3", 3): ("warmup",),  # ت
+    (G12, "3.3", 4): ("formative",),  # ب
+    (G12, "3.4", 2): ("formative",),  # ب
+    (G12, "3.4", 3): ("formative", "warmup"),  # ب وت
+    (G12, "3.5", 1): ("warmup",),  # ت
+    (G12, "3.5", 2): ("warmup",),  # ت
+    (G12, "3.5", 3): ("warmup",),  # ت
 }
 
 
@@ -126,8 +169,7 @@ def test_every_drawn_form_is_allowed_where_the_gate_says():
         items = [exit_ticket(course, lesson, example, seed=s, variant=pool.index(fn)) for s in range(8)]
         assert all(item.graph is not None or len(item.option_graphs) == 4 for item in items)
         fits = {fits_slide(item) for item in items}
-        assert len(fits) == 1, fn.__name__
-        found[course, fn.__name__] = SLIDE if fits.pop() else TOO_LONG
+        found[course, fn.__name__] = SEEDED if len(fits) == 2 else SLIDE if fits.pop() else TOO_LONG
     assert found == GATE
 
 
@@ -189,9 +231,11 @@ def sheet_graphs_by_text(prep, sheet) -> list[dict]:
     fields = [sheet.warmup, *(r.check_assessment for r in sheet.objectives), sheet.closing]
     found = []
     for text in fields:
+        seen = set()  # بندان بنص واحد ورسمين (الرسم أولًا) يظهر أولهما في الخانة وحده: يقدَّم ما في التهيئة
         for item in pool:
-            if item_stem(item) not in text:
+            if item_stem(item) not in text or item_stem(item) in seen:
                 continue
+            seen.add(item_stem(item))
             found.extend([item.graph] if item.graph is not None else [])
             found.extend({**g, "option": OPTION_LETTERS[i]} for i, g in enumerate(item.option_graphs))
         found.extend(

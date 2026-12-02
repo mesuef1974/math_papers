@@ -35,10 +35,10 @@ GRAPH_KEYS = ("warmup_graphs", "closing_graphs", "teach_assessment_graphs", "che
 PINNED = [
     (
         GRADE10_SLUG,
-        "1.1",
+        "1.2",
         1,
-        "35752f80be9d29fffe0c8bf06226a0abcb8c8fa5dd2f7f18aa1d7cabb374ece7",  # pragma: allowlist secret
-        "a20b89a0bf92b33211b4cfb874762bb85ea075749e56a138adcc07efc042f026",  # pragma: allowlist secret
+        "95a4d27a65dc35b24526d3648421d14a686e876d3153f6a85ac1cd3682a38115",  # pragma: allowlist secret
+        "c78d8abe55235a52b84c0456d388a6204b4d3d45990a4fb1ef471c374341c78e",  # pragma: allowlist secret
     ),
     (
         GRADE10_SLUG,
@@ -56,10 +56,10 @@ PINNED = [
     ),
     (
         G12,
-        "2.1",
-        4,
-        "458df1496ce4dcf15dae99db87ef618b71a4f4973d099045c6e697d902cd592b",  # pragma: allowlist secret
-        "c66798edbb9f2b57b89dd6c55883f82725b1d3a170030484cfe0a96d614b35a5",  # pragma: allowlist secret
+        "1.2",
+        1,
+        "aa2ae9ade7742ceb4e2fa000ed45544f6e91134a5ff0c396a01567a066790d15",  # pragma: allowlist secret
+        "c7a24c2c7c872ef68fbef4d8ed89a42d3fde07b88b9268cccbe201c69669bbea",  # pragma: allowlist secret
     ),
 ]
 
