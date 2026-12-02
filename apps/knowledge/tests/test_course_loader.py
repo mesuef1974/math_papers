@@ -25,11 +25,15 @@ pytestmark = pytest.mark.django_db
 
 
 def test_both_sources_validate_against_one_contract():
-    assert source_slugs() == [GRADE10_SLUG, GRADE12_SLUG]  # كل مجلد فيه course.json، بترتيب ثابت
+    # كل مجلد فيه course.json بترتيب ثابت: مشتق من المجلدات لا من قائمة ثابتة، فمجلد مقرر جديد لا يكسره
+    folders = sorted(p.parent.name for p in contract.COURSES_DIR.glob(f"*/{contract.MANIFEST}"))
+    assert source_slugs() == folders and {GRADE10_SLUG, GRADE12_SLUG} <= set(folders)
     for slug in source_slugs():
         knowledge = read_source(slug)
         assert isinstance(knowledge, CourseKnowledge) and knowledge.schema_version == 1
-        assert knowledge.course.slug == slug and len(knowledge.lessons) >= 19
+        assert knowledge.course.slug == slug and len(knowledge.lessons) >= (
+            19 if slug in (GRADE10_SLUG, GRADE12_SLUG) else 1
+        )
         assert {p.lesson for p in knowledge.profiles} <= {lesson.code for lesson in knowledge.lessons}
 
 
@@ -64,8 +68,8 @@ def test_second_load_changes_nothing_for_every_course():
     first = load_all()
     assert all(report.total > 0 for report in first.values())
     second = load_all()
-    assert {slug: report.total for slug, report in second.items()} == {GRADE12_SLUG: 0, GRADE10_SLUG: 0}
-    assert km.KnowledgeRelease.objects.count() == 2
+    assert {slug: report.total for slug, report in second.items()} == dict.fromkeys(source_slugs(), 0)
+    assert km.KnowledgeRelease.objects.count() == len(source_slugs())
 
 
 def test_lesson_36_is_loaded_and_both_books_share_the_same_tables():
@@ -190,7 +194,7 @@ def test_health_reports_unloaded_then_ok(client):
     assert res.status_code == 200 and res.json() == {
         "db": "ok",
         "status": "ok",
-        "knowledge": {GRADE12_SLUG: "ok", GRADE10_SLUG: "ok"},
+        "knowledge": dict.fromkeys(source_slugs(), "ok"),
     }
 
 
@@ -212,7 +216,9 @@ def test_health_turns_red_when_a_source_file_changes_without_loading(client, tmp
     copy.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     res = client.get("/health/")
     assert res.status_code == 503
-    assert res.json()["knowledge"] == {GRADE12_SLUG: "ok", GRADE10_SLUG: "stale"}
+    assert res.json()["knowledge"] == {
+        slug: "stale" if slug == GRADE10_SLUG else "ok" for slug in source_slugs()
+    }
 
     load_course(GRADE10_SLUG)  # التحميل يعيدها خضراء
     assert client.get("/health/").status_code == 200

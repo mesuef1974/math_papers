@@ -9,7 +9,8 @@ import {
 } from "vue";
 import EmptyState from "@/components/EmptyState.vue";
 import { useAuthStore } from "@/stores/auth";
-import { useCoursesStore } from "@/stores/courses";
+import CourseSelect from "@/components/CourseSelect.vue";
+import { pickReady, useCoursesStore } from "@/stores/courses";
 import { useMisconceptionsStore } from "@/stores/misconceptions";
 import { useRemedialStore } from "@/stores/remedial";
 
@@ -31,7 +32,7 @@ onMounted(async () => {
     store.loadSections(),
   ]);
   const last = store.last; // بعد حفظ نتائج من صفحة الإدخال تُفتح اللوحة على ما أُدخل
-  course.value = last?.course || courses.selected || (courses.courses[0]?.slug ?? "");
+  course.value = pickReady(courses.courses, "has_term_plan", last?.course, courses.selected);
   if (last) {
     await nextTick(); // بعد أن يفرغ تبديل المقرر خانة الدرس
     lesson.value = last.lesson;
@@ -91,15 +92,7 @@ const examplesText = (examples: number[]) => examples.join("، ");
     </EmptyState>
     <template v-else-if="store.sectionsLoaded">
       <form class="form" @submit.prevent>
-        <label class="field">
-          <span>المقرر</span>
-          <select v-model="course" class="input" name="course" required>
-            <option value="" disabled>اختر المقرر</option>
-            <option v-for="c in courses.courses" :key="c.slug" :value="c.slug">
-              {{ c.title }}
-            </option>
-          </select>
-        </label>
+        <CourseSelect v-model="course" requires="has_term_plan" />
         <label class="field">
           <span>الدرس</span>
           <select

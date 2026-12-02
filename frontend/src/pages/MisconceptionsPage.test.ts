@@ -16,6 +16,7 @@ const courses = [
     is_current: true,
     lesson_count: 2,
     has_generators: true,
+    has_term_plan: true,
   },
 ];
 const lessons = [
