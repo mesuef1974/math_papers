@@ -146,11 +146,14 @@ def test_calendar_file_is_named_after_its_year(tmp_path):
 @pytest.mark.django_db
 def test_load_all_fills_every_table_once():
     load_all()
-    # عدد مقررات السنة مشتق من المجلدات المكتشفة لا من رقم ثابت
-    expected = sum(read_source(slug).course.academic_year == "2026-2027" for slug in source_slugs())
+    # عدد مقررات السنة ومستندات المصدر مشتق من المجلدات المكتشفة لا من رقم ثابت
+    knowledge = [read_source(slug) for slug in source_slugs()]
+    expected = sum(k.course.academic_year == "2026-2027" for k in knowledge)
     assert expected >= 2
     assert Course.objects.filter(academic_year="2026-2027").count() == expected
-    assert SourceDocument.objects.count() == 4
+    documents = sum(len(k.sources) for k in knowledge)
+    assert documents >= 4
+    assert SourceDocument.objects.count() == documents
     plan = TermPlan.objects.get(course__slug=GRADE10_SLUG)
     assert plan.source.slug == "g10-s1-term-plan"
     assert PlanWeek.objects.filter(plan=plan).count() == 13

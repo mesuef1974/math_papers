@@ -1,10 +1,15 @@
 """حارس: مقرر مختلق يُضاف إلى نسخة من المجلدات لا يكسر المحمِّل ولا فحص الصحة ولا مسار المقررات.
 
 يمنع عودة الاختبارات التي تفترض أن المقررات الحقيقية اثنان بالضبط: المتوقع فيها مشتق من المجلدات المكتشفة.
+واختبارات المعرفة والمنهج كلها تُشغَّل هنا مرة ثانية وفي المجلدات المقرر المختلق (`pytest --fabricated-course`)،
+فالتوقع الثابت في أي ملف منها يُسقط الحارس.
 """
 
-import json
+import os
 import shutil
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from django.db import connection
@@ -17,7 +22,11 @@ from apps.knowledge.domain import contract
 from apps.knowledge.domain.contract import source_slugs
 from apps.knowledge.selectors import knowledge_state
 from apps.knowledge.services import load_all
+from apps.knowledge.tests.fabricated_course import FAKE, copy_with_fake, write_fake_course
 from apps.papers.access import ensure_teacher
+
+ROOT = Path(__file__).resolve().parents[3]
+GUARDED = ("apps/knowledge/tests", "apps/curriculum/tests")
 
 pytestmark = pytest.mark.django_db
 
@@ -29,54 +38,45 @@ def teacher_client(client):
     return client
 
 
-FAKE = "g99-test-s2"
 REAL = tuple(s for s in source_slugs() if s != FAKE)  # قبل أي نسخ: المقررات الحقيقية كما في المستودع
-
-
-def write_fake_course(root):
-    """مقرر بصيغة الثاني عشر العددية: درس واحد، بلا أي حقل نصي من الدليل."""
-    folder = root / FAKE
-    (folder / "lessons").mkdir(parents=True, exist_ok=True)
-    manifest = {
-        "schema_version": 1,
-        "exercise_provenance": {"try": "teacher"},
-        "course": {
-            "slug": FAKE,
-            "title": "مقرر مختلق للاختبار",
-            "grade": 12,
-            "track": "اختبار",
-            "semester": 2,
-            "academic_year": "2099-2100",
-            "edition": "",
-            "language": "ar",
-        },
-        "lessons": [{"code": "4.1", "title": "درس مختلق", "unit": 4, "examinable": True}],
-    }
-    lesson = {
-        "lesson": "4.1",
-        "source": "extracted",
-        "status": "draft",
-        "standards": ["12A.1.1"],
-        "examples": [{"number": 1, "page": 5}, {"number": 2, "page": 6}],
-        "exercise_groups": [
-            {"example": 1, "dok": 1, "exercises": [1, 2]},
-            {"example": 2, "dok": 2, "exercises": [3]},
-        ],
-    }
-    (folder / "course.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-    (folder / "lessons" / "lesson_4_1.json").write_text(
-        json.dumps(lesson, ensure_ascii=False), encoding="utf-8"
-    )
-    return folder
 
 
 @pytest.fixture
 def with_fake_course(tmp_path, monkeypatch):
-    root = tmp_path / "courses"
-    shutil.copytree(contract.COURSES_DIR, root)
-    write_fake_course(root)
+    root = copy_with_fake(tmp_path / "courses")
     monkeypatch.setattr(contract, "COURSES_DIR", root)
     return root
+
+
+def test_course_tests_pass_beside_a_fabricated_course(tmp_path):
+    """اختبارات المعرفة والمنهج الحقيقية نفسها في عملية مستقلة، وفي المجلدات مقرر مختلق إضافي.
+
+    قائمة ثابتة من مقررين، أو عدد مقررات أو مستندات مصدر ثابت، في أي ملف منها تُسقط هذا الاختبار.
+    """
+    env = {key: value for key, value in os.environ.items() if not key.startswith("COV_CORE_")}
+    env["DATABASE_URL"] = f"sqlite:///{(tmp_path / 'guard.db').as_posix()}"
+    this = Path(__file__).resolve().relative_to(ROOT).as_posix()
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--fabricated-course",
+            *("-p", "no:xdist", "-p", "no:cacheprovider"),
+            *("-q", "--no-header", "--create-db", "-x"),
+            *GUARDED,
+            f"--ignore={this}",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=900,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout[-4000:] + proc.stderr[-2000:]
 
 
 def test_fabricated_course_loads_beside_the_real_ones(with_fake_course):
