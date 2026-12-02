@@ -18,16 +18,13 @@ from apps.knowledge.domain.contract import (
     COURSES_DIR,
     INDEX,
     MANIFEST,
-    SCHEMA_VERSION,
     CourseMeta,
     read_course_dir,
 )
 from apps.knowledge.domain.course_index import build_index
+from apps.knowledge.domain.course_manifest import META_OPTIONS, merge_lessons, open_manifest
 from apps.knowledge.domain.exercise_pages import accepted_ranges
-from apps.knowledge.domain.schemas import lesson_sort_key
 
-META_OPTIONS = ("title", "grade", "semester", "academic_year", "track", "edition", "language")
-REQUIRED_FOR_NEW = ("title", "grade", "semester", "academic_year")
 PRINTED_PAGES = "printed_pages.json"
 EXERCISE_PAGES = "exercise_pages.json"
 
@@ -113,14 +110,11 @@ class Command(BaseCommand):
         target = Path(courses_dir or COURSES_DIR) / course
         manifest_path = target / MANIFEST
         given = {key: options[key] for key in META_OPTIONS if options.get(key) is not None}
-        if manifest_path.is_file():
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["course"].update(given)
-        else:
-            missing = [f"--{key.replace('_', '-')}" for key in REQUIRED_FOR_NEW if key not in given]
-            if missing:
-                raise CommandError(f"مقرر جديد يلزمه: {', '.join(missing)}")
-            manifest = {"schema_version": SCHEMA_VERSION, "course": {"slug": course, **given}, "lessons": []}
+        existing = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else None
+        try:
+            manifest = open_manifest(course, existing, given)
+        except ValueError as error:
+            raise CommandError(str(error)) from error
         try:
             meta = CourseMeta(**manifest["course"])
             index = build_index(
@@ -131,17 +125,9 @@ class Command(BaseCommand):
         if meta.slug != course:
             raise CommandError(f"معرّف المقرر في {MANIFEST} ({meta.slug}) لا يطابق {course}")
 
-        known = {ref["code"]: ref for ref in manifest["lessons"]}
-        for lesson in index.lessons:
-            placeholder = {
-                "code": lesson.lesson,
-                "title": f"الدرس {lesson.lesson}",
-                "unit": lesson.unit,
-                "examinable": True,
-            }
-            known.setdefault(lesson.lesson, placeholder)
-        manifest["course"] = meta.model_dump()
-        manifest["lessons"] = sorted(known.values(), key=lambda ref: lesson_sort_key(ref["code"]))
+        manifest, _ = merge_lessons(
+            manifest, meta, [(lesson.lesson, lesson.unit) for lesson in index.lessons]
+        )
         _write(target / INDEX, index.model_dump(), 1)
         _write(manifest_path, manifest, 2)
         try:
