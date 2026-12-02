@@ -427,7 +427,8 @@ def test_exhausted_turns_are_retried_once_as_a_large_card(world, monkeypatch, rc
     assert runner.main([]) == 1
     _, event, data = world[-1]
     assert event == "ready" and data["retry"] and data["max_turns"] == 80
-    assert "نفدت الأدوار (40) — تُعاد مرة بحد 80" in (runner.WORKTREES / "runner.log").read_text(encoding="utf-8")
+    heartbeat = (runner.WORKTREES / "runner.log").read_text(encoding="utf-8")
+    assert "نفدت الأدوار (40) — تُعاد مرة بحد 80" in heartbeat
     assert runner.main([]) == 1
     assert seen == [40, 80] and names(world)[-1] == "blocked"
 
