@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from django.db.models import Count, Max, QuerySet
+from django.db.models import Count, Exists, Max, OuterRef, QuerySet
 
 from .models import AcademicCalendar, Blueprint, Course, Lesson, TermPlan
 
@@ -18,9 +18,11 @@ def courses() -> QuerySet[Course]:
 
     الترتيب صريح: Django يُسقط `Meta.ordering` من استعلام التجميع (GROUP BY)، فيعود الترتيب لقاعدة البيانات.
     """
-    return Course.objects.annotate(lesson_count=Count("lessons")).order_by(
-        "grade", "track", "semester", "edition"
-    )
+    # `has_term_plan` بتحت-استعلام واحد (Exists) لا استعلام لكل مقرر
+    return Course.objects.annotate(
+        lesson_count=Count("lessons"),
+        has_term_plan=Exists(TermPlan.objects.filter(course=OuterRef("pk"))),
+    ).order_by("grade", "track", "semester", "edition")
 
 
 def current_course() -> Course | None:

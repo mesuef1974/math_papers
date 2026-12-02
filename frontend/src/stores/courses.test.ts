@@ -23,6 +23,7 @@ function course(slug: string, overrides: Partial<Course> = {}): Course {
     is_current: false,
     lesson_count: 3,
     has_generators: true,
+    has_term_plan: true,
     ...overrides,
   };
 }

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from apps.curriculum.courses import GRADE10_SLUG, GRADE12_SLUG
 from apps.curriculum.models import Blueprint, BlueprintItem, Course
 from apps.knowledge import models as km
-from apps.knowledge.domain.contract import OPTIONAL, BlueprintData, CourseKnowledge, read_source
+from apps.knowledge.domain.contract import OPTIONAL, BlueprintData, CourseKnowledge, read_source, source_slugs
 from apps.knowledge.services import BlueprintOwnerError, load_all, load_contract, load_course
 from apps.papers import services as papers
 
@@ -265,9 +265,10 @@ def test_grade12_seeded_blueprint_and_release_are_untouched():
     assert Blueprint.objects.count() == 3  # الثاني عشر المبذور ونهاية العاشر وملحقه
 
 
-def test_health_stays_ok_for_both_courses(client):
+def test_health_stays_ok_for_every_course(client):
     load_all()
-    assert client.get("/health/").json()["knowledge"] == {GRADE12_SLUG: "ok", GRADE10_SLUG: "ok"}
+    knowledge = client.get("/health/").json()["knowledge"]
+    assert knowledge == dict.fromkeys(source_slugs(), "ok") and {GRADE10_SLUG, GRADE12_SLUG} <= set(knowledge)
 
 
 # --- العرض للتوليد: جدول بلا مولّدات لا يُعرض ولا يُسقط المسار ---

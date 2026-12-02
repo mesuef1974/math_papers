@@ -14,6 +14,24 @@ export interface Course {
   is_current: boolean;
   lesson_count: number;
   has_generators: boolean;
+  has_term_plan: boolean;
+}
+
+// شرط جاهزية المقرر لصفحة: التوليد والتحضير والعروض تشترط المولّدات، والنتائج وسوء الفهم تشترطان الخطة الفصلية.
+export type Readiness = "has_generators" | "has_term_plan";
+export const NOT_READY_NOTE: Record<Readiness, string> = {
+  has_generators: " (لا مولّدات بعد)",
+  has_term_plan: " (لا خطة فصلية بعد)",
+};
+
+export const isReady = (course: Course, requires: Readiness = "has_generators"): boolean => course[requires];
+
+// أول مقرر جاهز من المفضَّلات بترتيبها، وإلا أول جاهز، وإلا فارغ: لا يُختار افتراضيًا ما سيرفضه الخادم.
+export function pickReady(courses: Course[], requires: Readiness, ...wanted: (string | undefined)[]): string {
+  const ready = courses.filter((course) => isReady(course, requires));
+  return (
+    wanted.map((slug) => ready.find((course) => course.slug === slug)?.slug).find(Boolean) ?? ready[0]?.slug ?? ""
+  );
 }
 
 export const COURSE_KEY = "math_papers_course";

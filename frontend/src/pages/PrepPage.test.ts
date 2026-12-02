@@ -16,6 +16,7 @@ const course = (slug: string, grade: number): Course => ({
   is_current: grade === 10,
   lesson_count: 19,
   has_generators: true,
+  has_term_plan: true,
 });
 const useCourses = () =>
   useCoursesStore().$patch({ courses: [course("g10-s1", 10), course("g12-sci-s1", 12)], selected: "g10-s1" });

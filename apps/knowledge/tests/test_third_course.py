@@ -32,6 +32,8 @@ from apps.planning.selectors import PrepNotFoundError
 pytestmark = pytest.mark.django_db
 
 THIRD = "g11-sci-s1"
+# المقررات الحقيقية تُقرأ من المجلدات وقت الاستيراد (قبل نسخ المجلد في التجهيز) لا من قائمة ثابتة
+ALL = sorted({*source_slugs(), THIRD})
 # رموز تتقاطع عمدًا مع العاشر (1.1 و2.1) وتزيد عليه (2.10 و11.2: وحدة بخانتين)
 THIRD_LESSONS = ("1.1", "2.1", "2.2", "2.10", "11.2")
 
@@ -66,16 +68,16 @@ def third_course(tmp_path, monkeypatch):
 
 
 def test_a_new_folder_registers_the_course_everywhere(third_course):
-    assert source_slugs() == [GRADE10_SLUG, THIRD, GRADE12_SLUG]
+    assert source_slugs() == ALL
     knowledge = read_source(THIRD)
     assert isinstance(knowledge, CourseKnowledge)
     assert [ref.code for ref in knowledge.lessons] == list(THIRD_LESSONS)  # ترتيب عددي: 2.10 بعد 2.2
     assert {tuple(p.standards) for p in knowledge.profiles} == {("11.4.1",)}  # معايير صفه وحده
 
     reports = load_all()
-    assert set(reports) == {GRADE10_SLUG, THIRD, GRADE12_SLUG}
-    assert all(report.total == 0 for report in load_all().values())  # idempotent للثلاثة
-    assert knowledge_state() == {GRADE10_SLUG: "ok", THIRD: "ok", GRADE12_SLUG: "ok"}
+    assert set(reports) == set(ALL)
+    assert all(report.total == 0 for report in load_all().values())  # idempotent للكل
+    assert knowledge_state() == dict.fromkeys(ALL, "ok")
 
     course = Course.objects.get(slug=THIRD)
     assert (course.grade, course.track, course.semester, course.language) == (11, "العلمي", 1, "en")
@@ -150,8 +152,11 @@ def test_class_records_of_two_courses_never_collide(third_course, django_user_mo
 def test_courses_endpoint_lists_every_loaded_course(third_course, teacher_client, client):  # noqa: F811
     load_all()
     rows = teacher_client.get("/api/v1/courses").json()
-    assert [row["slug"] for row in rows] == [GRADE10_SLUG, THIRD, GRADE12_SLUG]  # بالصف فالمسار فالفصل
-    third = rows[1]
+    assert {row["slug"] for row in rows} == set(ALL)
+    # بالصف فالمسار فالفصل: ترتيب `Course` نفسه (Meta.ordering)، لا الصف وحده
+    assert [row["slug"] for row in rows] == list(Course.objects.values_list("slug", flat=True))
+    assert [row["grade"] for row in rows] == sorted(row["grade"] for row in rows)
+    third = next(row for row in rows if row["slug"] == THIRD)
     assert third == {
         "slug": THIRD,
         "title": "الرياضيات: الحادي عشر العلمي، الفصل الأول",
@@ -164,8 +169,11 @@ def test_courses_endpoint_lists_every_loaded_course(third_course, teacher_client
         "is_current": False,
         "lesson_count": len(THIRD_LESSONS),
         "has_generators": False,
+        "has_term_plan": False,
     }
-    assert [row["has_generators"] for row in rows] == [True, False, True]  # للعاشر مولّدات الوحدة 1
+    by_slug = {row["slug"]: row for row in rows}
+    assert by_slug[GRADE10_SLUG]["has_generators"] and by_slug[GRADE12_SLUG]["has_generators"]
+    assert by_slug[GRADE10_SLUG]["has_term_plan"] and by_slug[GRADE12_SLUG]["has_term_plan"]
     assert teacher_client.get(f"/api/v1/lessons?course={THIRD}").json()[3]["code"] == "2.10"
     client.logout()
     assert client.get("/api/v1/courses").status_code == 401
