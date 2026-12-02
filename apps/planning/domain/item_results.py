@@ -1,16 +1,16 @@
 """نتيجة الطالب لكل بند: تنظيف الإدخال وتصحيحه من بنك البنود. نقي بلا Django ولا قاعدة.
 
 هوية الطالب رقم قيد واسم مختصر (الأول والعائلة) بقرار المالك 2026-11-25: الاسم الرباعي يُرفض بحد الكلمات. والصحة ونوع الخطأ
-يُشتقان من البند نفسه (`item_bank.exit_ticket` بالمقرر والدرس والمثال والبذرة) ومن رقم الخيار، ولا يُقبلان من العميل.
+يُشتقان من البند نفسه (`item_bank.exit_ticket_named` بالمقرر والدرس والمثال والبذرة واسم الصيغة) ومن رقم الخيار، ولا يُقبلان من العميل.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from apps.papers.domain.item_bank import OPTION_COUNT, Item, ItemBankError, exit_ticket
+from apps.papers.domain.item_bank import OPTION_COUNT, Item, ItemBankError, exit_ticket_named
 
 from .calendar_engine import PlanningError
 
@@ -96,15 +96,24 @@ def clean_entries(raw: Iterable[Entry]) -> list[Entry]:
     return list(unique.values())
 
 
-def mark(course: str, lesson: str, entries: Iterable[Entry]) -> list[Marked]:
-    """يصحّح كل إدخال من بنده في البنك؛ `ResultsError` لمثال بلا بند موضوعي في الدرس."""
+def mark(
+    course: str,
+    lesson: str,
+    entries: Iterable[Entry],
+    variants: Mapping[tuple[int, int], str] | None = None,
+) -> list[Marked]:
+    """يصحّح كل إدخال من بنده في البنك؛ `ResultsError` لمثال بلا بند موضوعي في الدرس. `variants` اسم صيغة بند
+    (المثال، البذرة) كما اشتقه الخادم من حصص الدرس؛ الغائب الصيغة الأولى (إدخال بلا بند معروض)."""
     items: dict[tuple[int, int], Item] = {}
+    variants = variants or {}
     marked = []
     for entry in entries:
         key = (entry.example, entry.seed)
         if key not in items:
             try:
-                items[key] = exit_ticket(course, lesson, entry.example, seed=entry.seed)
+                items[key] = exit_ticket_named(
+                    course, lesson, entry.example, seed=entry.seed, variant=variants.get(key)
+                )
             except ItemBankError as error:
                 raise ResultsError(f"لا بند في بنك الدرس {lesson} للمثال {entry.example}") from error
         option = items[key].options[entry.choice]

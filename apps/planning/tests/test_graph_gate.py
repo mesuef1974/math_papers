@@ -12,7 +12,7 @@ import pytest
 
 from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import REGISTRY, skill_example, variant_profile
-from apps.papers.domain.item_bank import exit_ticket, open_problems, usable
+from apps.papers.domain.item_bank import exit_ticket, exit_ticket_named, open_problems, usable
 from apps.planning import selectors
 from apps.planning.domain import check_items, package_print
 from apps.planning.domain import deck as deck_module
@@ -54,6 +54,7 @@ SEEDED = "seeded"  # يتسع ببعض البذور وحدها: تجرّب ال�
 TOO_LONG = "dense"  # في البنك، ونصه أكثر من سطرين في موضعه: لا يدخل الحصة
 # كل صيغة موضوعية برسم في المقررين: (المقرر، الصيغة) -> أين تصل. بعد الرسم أولًا (2026-12-02) السؤال بعرض الشريحة
 # فوق الرسم (سطران بـ60) وكل خيار بجانبه (سطران بـ36)، فاتسعت كل صيغ «dense» السابقة إلا ما بقي خيار أو سؤال أطول
+# بهذا القياس (السؤال فوق الرسم) قيمة SLIDE تعني دخول البنائي والتهيئة والخروج معًا
 GATE = {
     (G10, "coefficient_from_graph"): SLIDE,
     (G10, "vertex_form_rule_from_graph"): SLIDE,  # كان dense: سؤالها وخياراتها يتسعان والسؤال بعرض الشريحة
@@ -85,12 +86,12 @@ GATE = {
     (G12, "shape_interval_from_derivative_graph"): SLIDE,  # كان dense: كسابقتها
 }
 
-# الحصص التي تغيّرت بنودها منذ ما قبل فتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة. بطاقة الخروج
-# لا تتغير. سبب كل سطر في تعليقه: «ب» بند البنائي برسم أولًا (2026-12-02)، «ت» سؤال التهيئة الأول برسم أولًا،
-# «ف» السؤال المفتوح تبدّل لأن بنده الموضوعي صار يتسع. وما تغيّر قبلها (1.3 و2.5 و2.9 من العاشر و1.1 و1.4 و3.1 من
+# الحصص التي تغيّرت بنودها منذ ما قبل فتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة. سبب كل سطر في
+# تعليقه: «ب» بند البنائي برسم أولًا (2026-12-02)، «ت» سؤال التهيئة الأول برسم أولًا، «خ» بند الخروج بصيغة الرسم
+# أولًا حيث لمثاله صيغة رسم (بطاقة الخروج، 2026-12-02)، «ف» السؤال المفتوح تبدّل لأن بنده الموضوعي صار يتسع. وما تغيّر قبلها (1.3 و2.5 و2.9 من العاشر و1.1 و1.4 و3.1 من
 # الثاني عشر) غيّرته البوابة نفسها.
 CHANGED = {
-    (G10, "1.1", 1): ("formative",),  # ب
+    (G10, "1.1", 1): ("exit", "open"),  # خ (بند الخروج برسم فلا سؤال مفتوح له)
     (G10, "1.1", 2): ("warmup",),  # ت
     (G10, "1.1", 3): ("formative",),  # ب
     (G10, "1.2", 2): ("formative",),  # ب
@@ -101,10 +102,10 @@ CHANGED = {
     (G10, "2.1", 1): ("formative",),  # ب
     (G10, "2.1", 3): ("formative",),  # ب
     (G10, "2.2", 1): ("warmup",),  # ت
-    (G10, "2.2", 3): ("formative", "open"),  # ب، وف (وقبلها «مثّل بيانيًا» من البوابة)
+    (G10, "2.2", 3): ("formative", "exit", "open"),  # ب وخ، وف (وقبلها «مثّل بيانيًا» من البوابة)
     (G10, "2.2", 4): ("formative", "warmup"),  # ب وت
     (G10, "2.3", 1): ("warmup",),  # ت
-    (G10, "2.5", 3): ("formative",),  # ب (وقبلها البوابة)
+    (G10, "2.5", 3): ("exit",),  # خ (البنائي عاد كما قبل البوابة: الرسم للخروج)
     (G10, "2.5", 4): ("formative", "warmup"),  # ب (وقبلها البوابة) وت
     (G10, "2.6", 1): ("warmup",),  # ت
     (G10, "2.6", 2): ("formative",),  # ب
@@ -113,10 +114,10 @@ CHANGED = {
     (G10, "2.8", 1): ("formative",),  # ب؛ وبقي سؤاله المفتوح كما كان قبل البوابة (ف)
     (G10, "2.8", 2): ("warmup",),  # ت
     (G10, "2.8", 3): ("formative",),  # ب
-    (G10, "2.9", 1): ("formative",),  # ب (وقبلها البوابة)
-    (G10, "2.9", 2): ("formative", "warmup"),  # ب وت
+    (G10, "2.9", 1): ("formative", "exit", "open"),  # ب وخ وف (وقبلها البوابة)
+    (G10, "2.9", 2): ("warmup", "exit"),  # ت وخ
     (G10, "2.9", 3): ("formative", "warmup"),  # ب (وقبلها البوابة) وت
-    (G10, "2.10", 1): ("formative", "warmup"),  # ب وت
+    (G10, "2.10", 1): ("formative", "warmup", "exit"),  # ب وت وخ
     (G10, "2.10", 2): ("warmup",),  # ت
     (G10, "2.10", 3): ("formative",),  # ب
     (G10, "3.3", 1): ("formative",),  # ب
@@ -126,19 +127,19 @@ CHANGED = {
     (G12, "1.4", 1): ("formative",),  # ب (وقبلها البوابة)
     (G12, "1.4", 2): ("warmup",),  # ت (وقبلها البوابة)
     (G12, "1.4", 4): ("formative",),  # ب (وقبلها البوابة)
-    (G12, "2.1", 3): ("formative",),  # ب
+    (G12, "2.1", 3): ("formative", "exit"),  # ب وخ (صيغتها الوحيدة برسم ولم تتسع بالقياس القديم)
     (G12, "2.1", 4): ("formative", "warmup"),  # ب وت
     (G12, "2.2", 1): ("warmup",),  # ت
-    (G12, "3.1", 1): ("formative",),  # ب (وقبلها البوابة)
+    (G12, "3.1", 1): ("formative", "exit"),  # ب وخ (وقبلها البوابة)
     (G12, "3.1", 2): ("warmup",),  # ت
     (G12, "3.1", 4): ("formative",),  # ب (وقبلها البوابة)
-    (G12, "3.2", 1): ("formative",),  # ب
+    (G12, "3.2", 1): ("formative", "exit"),  # ب وخ
     (G12, "3.2", 2): ("warmup",),  # ت
     (G12, "3.2", 4): ("formative",),  # ب
-    (G12, "3.3", 2): ("formative",),  # ب
+    (G12, "3.3", 2): ("exit",),  # خ
     (G12, "3.3", 3): ("warmup",),  # ت
     (G12, "3.3", 4): ("formative",),  # ب
-    (G12, "3.4", 2): ("formative",),  # ب
+    (G12, "3.4", 2): ("exit",),  # خ
     (G12, "3.4", 3): ("formative", "warmup"),  # ب وت
     (G12, "3.5", 1): ("warmup",),  # ت
     (G12, "3.5", 2): ("warmup",),  # ت
@@ -168,6 +169,7 @@ def test_every_drawn_form_is_allowed_where_the_gate_says():
         ]
         items = [exit_ticket(course, lesson, example, seed=s, variant=pool.index(fn)) for s in range(8)]
         assert all(item.graph is not None or len(item.option_graphs) == 4 for item in items)
+        # القياس بالسؤال فوق الرسم لكل بنود الحصة: SLIDE تعني دخول البنائي والتهيئة والخروج معًا (بطاقة الخروج ب)
         fits = {fits_slide(item) for item in items}
         found[course, fn.__name__] = SEEDED if len(fits) == 2 else SLIDE if fits.pop() else TOO_LONG
     assert found == GATE
@@ -230,9 +232,10 @@ def sheet_graphs_by_text(prep, sheet) -> list[dict]:
     opened = [*items.open.values(), *([items.exit_open] if items.exit_open else [])]
     fields = [sheet.warmup, *(r.check_assessment for r in sheet.objectives), sheet.closing]
     found = []
-    for text in fields:
+    for at, text in enumerate(fields):
         seen = set()  # بندان بنص واحد ورسمين (الرسم أولًا) يظهر أولهما في الخانة وحده: يقدَّم ما في التهيئة
-        for item in pool:
+        # وبطاقة الخروج لا نصَّ لها في الخانة غير نص بندها: فيقدَّم بند الخروج في خانة الإغلاق (الأخيرة)
+        for item in pool[::-1] if at == len(fields) - 1 else pool:
             if item_stem(item) not in text or item_stem(item) in seen:
                 continue
             seen.add(item_stem(item))
@@ -334,8 +337,15 @@ def test_all_decks_preps_and_packages_pass_their_criteria():
             assert not [r for r in check_pptx(data, build_period_pptx(deck)) if r.status == FAIL], where
 
 
-def test_default_exit_ticket_is_unchanged_for_every_lesson_example():
+def test_row_without_a_variant_rebuilds_the_variant_zero_item_byte_for_byte():
+    """الصف القديم (بلا صيغة) يعيد بند الصيغة 0 نفسه بايتًا ببايت: البصمات المثبتة قبل البوابة وتطابق `exit_ticket`."""
     assert {key for key in TICKETS if ticket_digest(*key) != TICKETS[key]} == set()
+    for course, lesson, example in TICKETS:
+        for seed in range(0, 20, 7):
+            old = exit_ticket(course, lesson, example, seed=seed)
+            assert exit_ticket_named(course, lesson, example, seed=seed) == old
+            assert exit_ticket_named(course, lesson, example, seed=seed, variant=None) == old
+            assert exit_ticket_named(course, lesson, example, seed=seed, variant="") == old
 
 
 def test_only_the_listed_periods_changed():

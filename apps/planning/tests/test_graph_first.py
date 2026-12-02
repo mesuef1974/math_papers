@@ -15,17 +15,87 @@ from apps.planning.tests.test_period_deck import fake_clips
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses")]
 
 
-def _fitting_drawn_variants(prep, example, seed, skip=None):
-    """صيغ المثال برسم تصلح للشريحة ببعض بذور الحصة المتتالية: قياس مستقل عن اختيار `check_items`."""
-    found = []
-    for variant in range(example_variants(prep.course, prep.lesson, example)):
-        for attempt in range(check_items.SEED_TRIES):
-            item = exit_ticket(prep.course, prep.lesson, example, seed=seed + attempt * 2, variant=variant)
-            if fits_slide(item):
-                if check_items.drawn(item) and item.variant != skip:
-                    found.append(item)
+def _fitting_drawn_variants(prep, example, seed, skip=None, lesson=None):
+    """صيغ المثال برسم يتسع بندها ببذرة ما من بذور الحصة المتتالية: قياس مستقل عن اختيار `check_items` (كل صيغة
+    وكل بذرة ثم الحكم، بلا ترتيب `_seeded_item` ولا خروج مبكر)."""
+    at = lesson or prep.lesson
+    seeds = [seed + attempt * 2 for attempt in range(check_items.SEED_TRIES)]
+    items = [
+        exit_ticket(prep.course, at, example, seed=s, variant=v)
+        for v in range(example_variants(prep.course, at, example))
+        for s in seeds
+    ]
+    return [i for i in items if fits_slide(i) and check_items.drawn(i) and i.variant != skip]
+
+
+def _any_fits(prep, lesson, example, seed):
+    return any(
+        fits_slide(exit_ticket(prep.course, lesson, example, seed=seed + a * 2))
+        for a in range(check_items.SEED_TRIES)
+    )
+
+
+def test_warmup_from_the_nearest_earlier_lesson_prefers_a_drawn_form():
+    """حصة بلا أمثلة سابقة في درسها: التهيئة من أقرب درس سابق، وبصيغة رسم حين تتسع لأول مثال يعطي بندًا."""
+    checked = 0
+    for row in rows():
+        prep = row.prep
+        if prep.previous_examples or not prep.earlier_lessons:
+            continue
+        seed = check_items.items_seed(prep)
+        target = None
+        for lesson in reversed(prep.earlier_lessons):
+            for n in check_items.skill_examples(prep.course, lesson):
+                if _fitting_drawn_variants(prep, n, seed, lesson=lesson) or _any_fits(prep, lesson, n, seed):
+                    target = (lesson, n)
+                    break
+            if target:
                 break
-    return found
+        warmup = check_items.period_items(prep).warmup
+        if target and warmup and _fitting_drawn_variants(prep, target[1], seed, lesson=target[0]):
+            assert check_items.drawn(warmup[0]), (prep.course, prep.lesson, prep.k, target)
+            checked += 1
+    assert checked > 0
+
+
+def test_formative_variant_is_never_the_exit_variant_when_the_example_has_another():
+    """قاعدة المالك: صيغة البنائي غير صيغة بطاقة الخروج حين يكون مثاله مثالها، والاحتياط كذلك (بطاقة الخروج ب)."""
+    checked = 0
+    for row in rows():
+        prep = row.prep
+        items = check_items.period_items(prep)
+        if items.exit is None:
+            continue
+        n = prep.exit_ticket.example
+        if n not in items.formative:
+            continue
+        seed = check_items.items_seed(prep)
+        others = [
+            exit_ticket(prep.course, prep.lesson, n, seed=seed + a * 2, variant=v)
+            for v in range(example_variants(prep.course, prep.lesson, n))
+            for a in range(check_items.SEED_TRIES)
+        ]
+        # صيغة أخرى تتسع للشريحة ببعض البذور: الواجب ألا يأخذ البنائي صيغة الخروج
+        if not any(fits_slide(i) and i.variant != items.exit.variant for i in others):
+            continue
+        checked += 1
+        assert items.formative[n].variant != items.exit.variant, (prep.course, prep.lesson, prep.k, n)
+    assert checked > 0
+
+
+def test_exit_ticket_prefers_a_drawn_form_and_carries_its_variant():
+    drawn_exit = 0
+    for row in rows():
+        prep = row.prep
+        items = check_items.period_items(prep)
+        if items.exit is None:
+            continue
+        seed = check_items.items_seed(prep) + 1
+        if _fitting_drawn_variants(prep, prep.exit_ticket.example, seed):
+            assert check_items.drawn(items.exit), (prep.course, prep.lesson, prep.k)
+            drawn_exit += 1
+        assert items.exit_variant == items.exit.variant
+    assert drawn_exit > 0
 
 
 def test_formative_and_warmup_prefer_a_drawn_form_that_fits():
