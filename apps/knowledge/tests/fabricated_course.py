@@ -12,7 +12,7 @@ from pathlib import Path
 from apps.knowledge.domain import contract
 
 FAKE = "g99-test-s2"
-FAKE_YEAR = "2099-2100"
+FAKE_YEAR = "2026-2027"  # سنة المقررات الحقيقية: فيُسقط الحارس عدد مقررات السنة الثابت أيضًا
 
 
 def write_fake_course(root: Path) -> Path:

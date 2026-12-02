@@ -153,7 +153,9 @@ def test_courses_endpoint_lists_every_loaded_course(third_course, teacher_client
     load_all()
     rows = teacher_client.get("/api/v1/courses").json()
     assert {row["slug"] for row in rows} == set(ALL)
-    assert [row["grade"] for row in rows] == sorted(row["grade"] for row in rows)  # بالصف فالمسار فالفصل
+    # بالصف فالمسار فالفصل: ترتيب `Course` نفسه (Meta.ordering)، لا الصف وحده
+    assert [row["slug"] for row in rows] == list(Course.objects.values_list("slug", flat=True))
+    assert [row["grade"] for row in rows] == sorted(row["grade"] for row in rows)
     third = next(row for row in rows if row["slug"] == THIRD)
     assert third == {
         "slug": THIRD,

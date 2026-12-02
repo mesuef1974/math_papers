@@ -35,7 +35,8 @@ onMounted(async () => {
   course.value = pickReady(courses.courses, "has_term_plan", last?.course, courses.selected);
   if (last) {
     await nextTick(); // بعد أن يفرغ تبديل المقرر خانة الدرس
-    lesson.value = last.lesson;
+    // مقرر آخر الإدخال قد لا يكون جاهزًا (بلا خطة فصلية) فيُختار غيره: درسه لا يُضبط في مقرر لا يملكه
+    if (course.value === last.course) lesson.value = last.lesson;
     section.value = last.section;
   } else if (store.sections.length === 1) section.value = store.sections[0];
 });
