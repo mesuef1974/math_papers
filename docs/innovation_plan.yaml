@@ -148,7 +148,8 @@ initiatives:
         cards: ["20261127-553e87"]
     kpis:
       - {key: lessons_with_error_spotting, title: دروس ممتحَنة لها صيغة اكتشف الخطأ, unit: درس, baseline: 0, target: 14}
-    decisions: []
+    decisions:
+      - {text: "تدخل أوراق العمل وحدها لا الاختبارات، ومستوى DOK 3 (المالك 2026-11-27)", status: decided}
     risks: []
 
   - id: M4
