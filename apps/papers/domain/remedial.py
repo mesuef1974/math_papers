@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from .generators import MAX_ATTEMPTS, REGISTRY, Generator, Problem, skill_example
-from .item_bank import ItemBankError, exit_ticket
+from .item_bank import ItemBankError, exit_ticket_named
 
 MAX_PARTS = 6  # ورقة تُحل في جلسة علاج واحدة
 Target = tuple[str, int]  # (رمز الدرس، رقم المثال)
@@ -27,6 +27,7 @@ class StudentError:
     example: int
     error_kind: str
     seed: int = 0
+    variant: str | None = None  # اسم صيغة البند المحفوظ؛ الفارغ الصيغة الأولى (نتيجة قبل حفظ الصيغة)
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,11 @@ def original_fingerprints(course: str, errors: Iterable[StudentError]) -> dict[T
     for error in errors:
         prints = found.setdefault((error.lesson, error.example), set())
         try:
-            prints.add(exit_ticket(course, error.lesson, error.example, seed=error.seed).fingerprint)
+            prints.add(
+                exit_ticket_named(
+                    course, error.lesson, error.example, seed=error.seed, variant=error.variant
+                ).fingerprint
+            )
         except ItemBankError:
             continue  # بند لم يعد في البنك (حُذفت صيغته): لا أصل يُخالَف
     return found

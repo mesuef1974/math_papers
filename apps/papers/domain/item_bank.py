@@ -155,6 +155,11 @@ def exit_ticket(course: str, lesson: str, example: int, *, seed: int = 0, varian
 
     الافتراضي (الأولى) لا يتغيّر: النتائج المحفوظة تعيد بناء بندها من المثال والبذرة. غيرها لبند لا يُحفظ (التقييم البنائي)
     فلا يطابق شكل بطاقة الخروج حين يملك المثال صيغتين."""
+    pool = _example_pool(course, lesson, example)
+    return _exit_item(course, lesson, example, pool[variant % len(pool)], seed)
+
+
+def _example_pool(course: str, lesson: str, example: int) -> list[Generator]:
     pool = [
         fn
         for fn in REGISTRY.get((course, lesson), [])
@@ -162,8 +167,27 @@ def exit_ticket(course: str, lesson: str, example: int, *, seed: int = 0, varian
     ]
     if not pool:
         raise ItemBankError(f"لا صيغة موضوعية للمثال {example} في الدرس {lesson}")
-    fn = pool[variant % len(pool)]
+    return pool
+
+
+def _exit_item(course: str, lesson: str, example: int, fn: Generator, seed: int) -> Item:
     return _items(course, [(lesson, fn, _distinct(course, lesson, fn, seed, 1)[0])], seed)[0]
+
+
+def exit_ticket_named(
+    course: str, lesson: str, example: int, *, seed: int, variant: str | None = None
+) -> Item:
+    """بند بطاقة الخروج باسم دالة صيغته (`Item.variant`) كما تحفظه النتيجة؛ الفارغ الصيغة الأولى كما قبل حفظ الصيغة.
+
+    بالاسم لا بالرقم: ترتيب الصيغ قد يتغير بإضافة صيغة، فالنتيجة المحفوظة تبقى على بندها. صيغة حُذفت أو لم تعد تقيس
+    المثال: `ItemBankError`."""
+    pool = _example_pool(course, lesson, example)
+    if not variant:
+        return _exit_item(course, lesson, example, pool[0], seed)
+    fn = next((f for f in pool if f.__name__ == variant), None)
+    if fn is None:
+        raise ItemBankError(f"لا صيغة {variant} للمثال {example} في الدرس {lesson}")
+    return _exit_item(course, lesson, example, fn, seed)
 
 
 def example_variants(course: str, lesson: str, example: int) -> int:

@@ -6,6 +6,7 @@
 import hashlib
 import json
 import random
+from collections import Counter
 from dataclasses import asdict, replace
 from io import BytesIO
 
@@ -64,6 +65,36 @@ PINNED = [
 ]
 
 
+# حصص تغيّرت فعلًا بالرسم أولًا (البطاقتان أ وب، 2026-12-02): (المقرر، الدرس، الحصة، تجزئة الحقول، تجزئة نص Word،
+# (رسوم التهيئة، رسوم الإغلاق، صور Word)) مقيسة بعد البطاقة ب
+CHANGED_PINNED = [
+    (
+        GRADE10_SLUG,
+        "1.1",
+        1,
+        "4e9f9dedd1b9172b96c8db794893752e3237efe07ea9e5a1bad196fd00c3b913",  # pragma: allowlist secret
+        "78eec9b6e7af5bf07371000dd3a5834dcbc79e913064758c338ea18052019ca0",  # pragma: allowlist secret
+        ({"closing_graphs": 1}, 1),
+    ),
+    (
+        G12,
+        "2.1",
+        4,
+        "d595220bd40027e25f76842e45af3384dfae457db8bc1a5f7065a52e8a01b08e",  # pragma: allowlist secret
+        "1bfea955c60e752eac1d387b7b9c3f37f946b77840d9fb7c3237c339ffeb47e9",  # pragma: allowlist secret
+        ({"warmup_graphs": 1}, 1),
+    ),
+    (
+        G12,
+        "3.1",
+        1,
+        "996cbdb104ffa216ac172e9d1bc9c72448c2290d979b3ce8ac039acbca6cbd78",  # pragma: allowlist secret
+        "441bcfcef7cbf589b2a040a53fbe01035630b27bf6f64adc4f2f5823b7f710f9",  # pragma: allowlist secret
+        ({"closing_graphs": 1, "check_assessment_graphs": 6}, 7),  # شكل بخيارات رسومية: 6 رسوم في خانة التحقق
+    ),
+]
+
+
 def plane() -> dict:
     return Graph(Window(-4, 4, -4, 4)).add_curve(lambda v: v * v - 2, -3, 3).as_dict()
 
@@ -76,13 +107,18 @@ def rectangle() -> dict:
     return Rectangle(6, 4, "ABCD").label_side("A", "B", "6").as_dict()
 
 
-def without_graphs(value):
-    """الورقة بلا حقول الرسوم، بعد التحقق من أنها فارغة."""
+def without_graphs(value, tally=None):
+    """الورقة بلا حقول الرسوم. بلا `tally` يُتحقق أنها فارغة؛ ومعه يُجمع فيه عدد رسوم كل حقل في الورقة كلها."""
     if isinstance(value, dict):
-        assert all(not value[key] for key in GRAPH_KEYS if key in value)
-        return {k: without_graphs(v) for k, v in value.items() if k not in GRAPH_KEYS}
+        for key in GRAPH_KEYS:
+            if key in value:
+                if tally is None:
+                    assert not value[key]
+                else:
+                    tally[key] += len(value[key])
+        return {k: without_graphs(v, tally) for k, v in value.items() if k not in GRAPH_KEYS}
     if isinstance(value, list | tuple):
-        return [without_graphs(v) for v in value]
+        return [without_graphs(v, tally) for v in value]
     return value
 
 
@@ -90,16 +126,21 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-@pytest.mark.parametrize(("course", "lesson", "k", "fields", "word"), PINNED)
-def test_sheet_without_graphs_is_unchanged(course, lesson, k, fields, word):
+@pytest.mark.parametrize(
+    ("course", "lesson", "k", "fields", "word", "drawn"), [*((*row, None) for row in PINNED), *CHANGED_PINNED]
+)
+def test_sheet_without_graphs_is_unchanged(course, lesson, k, fields, word, drawn):
+    """الثابتة بلا رسم أصلًا (`drawn` غائب)، والمتغيرة بالرسم أولًا: رسوم الورقة وصور Word مثبّتة معها."""
     sheet = selectors.period_sheet(course, lesson, k)
-    assert sheet.warmup_graphs == sheet.closing_graphs == ()
-    data = without_graphs(asdict(sheet))
+    graphs, pictures = drawn or ({}, 0)
+    tally = Counter()
+    data = without_graphs(asdict(sheet), tally)
+    assert {key: n for key, n in tally.items() if n} == graphs
     assert sha(json.dumps(data, ensure_ascii=False, sort_keys=True)) == fields
     body = Document(BytesIO(prep_docx(sheet, "معلم"))).element.body
     lines = ("".join(t.text or "" for t in p.iter("{*}t")) for p in body.iter("{*}p"))
     assert sha("\n".join(lines)) == word
-    assert not list(body.iter(qn("wp:inline")))
+    assert len(list(body.iter(qn("wp:inline")))) == pictures
 
 
 def with_graphs(prep):
@@ -170,9 +211,12 @@ def test_prep_api_returns_the_sheet_graphs(monkeypatch, teacher_client):
 def test_entry_items_carry_the_question_graph_only(monkeypatch, teacher_client):
     url = f"/api/v1/results/{GRADE10_SLUG}/{drawable_period().lesson}/items"
     plain = teacher_client.get(url).json()["items"]
-    assert plain and all(item["graph"] is None for item in plain)
-
-    first = plain[0]["seed"]
+    assert plain
+    # بطاقة الخروج برسم الآن حيث تصلح صيغة الرسم؛ يُحقن الرسم في أول بند بلا رسم (وإلا الأول) ويبقى غيره كما هو
+    index = next(
+        (i for i, item in enumerate(plain) if item["graph"] is None and not item["option_graphs"]), 0
+    )
+    first = plain[index]["seed"]
 
     def draw_first(prep):
         items = period_items(prep)
@@ -183,7 +227,8 @@ def test_entry_items_carry_the_question_graph_only(monkeypatch, teacher_client):
     monkeypatch.setattr(selectors, "period_items", draw_first)
     response = teacher_client.get(url)
     drawn = response.json()["items"]
-    assert drawn[0]["graph"]["curves"] and all(item["graph"] is None for item in drawn[1:])
+    assert drawn[index]["graph"]["curves"]
+    assert [i for n, i in enumerate(drawn) if n != index] == [i for n, i in enumerate(plain) if n != index]
     body = response.content.decode()
     assert "answer_graph" not in body and "correct" not in body and "misconception" not in body
     assert Client().get(url).status_code == 401  # 403 لغير المعلم في `test_result_entry`

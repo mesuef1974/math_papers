@@ -483,16 +483,17 @@ def test_s16_fails_for_a_picture_below_the_limits(sample):
 # ---- العروض القائمة لم يتغير منها بايت ----
 
 # (المقرر، ترتيب الحصة، مفتاح العرض، تجزئة أجزاء الملف). التجزئات مقيسة على main (9eda264، بعد إعادة صياغة البدائل
-# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 22. الرسم أولًا (2026-12-02) غيّر محتوى حصتين فقط من الست (العاشر
-# 1.1 بنده البنائي و2.6 سؤال تهيئته: تجزئتاهما الجديدتان)، والأربع الباقية تجزئاتها كما كانت ومفاتيحها وحدها تغيّرت بالصيغة. التجزئة على محتوى الأجزاء لا على الأرشيف المضغوط فلا تتبع
+# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 23. الرسم أولًا غيّر محتوى حصتين فقط من الست: العاشر 2.6 سؤال
+# تهيئته (البطاقة أ، 2026-12-02) وتجزئته الجديدة، والعاشر 1.1 بند خروجه صار برسم (البطاقة ب) وتجزئته الجديدة؛ والأربع
+# الباقية تجزئاتها كما كانت ومفاتيحها وحدها تغيّرت بالصيغة. التجزئة على محتوى الأجزاء لا على الأرشيف المضغوط فلا تتبع
 # إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
 PINNED = [
-    ("g10-s1", 0, "1.1-k1of3-p45-436a007c1caa678b","cd0fd0b0d81eeddfd2280ee76ca0c2a98f2e0b8ccc489a2c9dd0659430bba974"),  # pragma: allowlist secret
-    ("g10-s1", 24, "2.6-k1of3-p45-92a32182f67a924f","d808480a77e2c814357e4ebb3f408367f26347e8ab16dda41d95241a255cae47"),  # pragma: allowlist secret
-    ("g10-s1", 47, "3.5-k3of3-p45-fb7fc5c6646cbafb","a7003244ad753a77c405a211117206fad74044b969ccdb4c83c6fb66c85f3c84"),  # pragma: allowlist secret
-    ("g12-sci-s1", 0, "1.1-k1of4-p45-3634bc812a32f340","a0fc68429e9fc5cfe1bd0f87edc8566d94724fc30686bb7e1739148b899d5200"),  # pragma: allowlist secret
-    ("g12-sci-s1", 32, "2.6-k2of3-p45-b913cc85c879eef4","f1421ff2c470d8ebb5ab1210f8fe9e5492b83b18cbbb2262b321c3415fb1b8b6"),  # pragma: allowlist secret
-    ("g12-sci-s1", 63, "3.5-k4of4-p45-312cde964ba3171f","1374dc7178ff6986b64b6536f7ea6be74637dcefa4a163c711a0c67b93deb889"),  # pragma: allowlist secret
+    ("g10-s1", 0, "1.1-k1of3-p45-3683f378ff092989","2638da78efdd0dd792728405f5828a7cf5dfa53a283a3c757734b1c2c33d85d3"),  # pragma: allowlist secret
+    ("g10-s1", 24, "2.6-k1of3-p45-a6c4941792d9ccd6","d808480a77e2c814357e4ebb3f408367f26347e8ab16dda41d95241a255cae47"),  # pragma: allowlist secret
+    ("g10-s1", 47, "3.5-k3of3-p45-380cee52ef82fc0a","a7003244ad753a77c405a211117206fad74044b969ccdb4c83c6fb66c85f3c84"),  # pragma: allowlist secret
+    ("g12-sci-s1", 0, "1.1-k1of4-p45-49c82753515071dc","a0fc68429e9fc5cfe1bd0f87edc8566d94724fc30686bb7e1739148b899d5200"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-a9a4524ae20243ae","f1421ff2c470d8ebb5ab1210f8fe9e5492b83b18cbbb2262b321c3415fb1b8b6"),  # pragma: allowlist secret
+    ("g12-sci-s1", 63, "3.5-k4of4-p45-5722d2a935f8bdea","1374dc7178ff6986b64b6536f7ea6be74637dcefa4a163c711a0c67b93deb889"),  # pragma: allowlist secret
 ]  # fmt: skip
 STALE_DECKS = (
     "تغيّرت بايتات عرض قائم ومفتاحه كما هو: العروض المخزَّنة بهذا المفتاح تُعاد قديمة. "

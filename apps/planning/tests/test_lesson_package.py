@@ -73,6 +73,31 @@ UNCHANGED = [
         2,
         "3dc28d197dd6cba6378720fd30e8938a920054eb00de95e1850de95dbd4ea387",  # pragma: allowlist secret
     ),
+    # حصص تغيّرت فعلًا بالرسم أولًا (البطاقتان أ وب، 2026-12-02): تجزئاتها مقيسة بعد البطاقة ب
+    (
+        GRADE10_SLUG,
+        "1.1",
+        1,
+        "caf1b5a9b2299925371ea459418884fed7ccec25c3f953044ffcb26fad0ad22c",  # pragma: allowlist secret
+    ),
+    (
+        GRADE10_SLUG,
+        "2.1",
+        1,
+        "10bf4971609f36fb40c2ff21c3acb71ce6976f2f08380cf83f27b172c7816254",  # pragma: allowlist secret
+    ),
+    (
+        G12,
+        "2.1",
+        4,
+        "0de9cbc321e1c44ac9551425d4a2c77a46b2cc9ad731ca6d3268460f92e180d9",  # pragma: allowlist secret
+    ),
+    (
+        G12,
+        "3.1",
+        1,
+        "3cc3340d917436e60453781384bf1c126ffbdb6860413c5858b3fc33211df8a8",  # pragma: allowlist secret
+    ),
 ]
 
 
@@ -112,8 +137,10 @@ def test_package_is_deterministic_and_never_repeats_a_problem(unit_one):
             e.problem.fingerprint for s in package.sheets for e in s.entries if isinstance(e, GeneratedEntry)
         ]
         assert len(prints) == len(set(prints))
-        if period_items(period.prep).exit:
-            assert package.sheet(EXIT).per_page == 4
+        ticket = period_items(period.prep).exit
+        if ticket:  # البطاقة برسم أقل نسخًا في الصفحة (قرار المالك 2026-12-02: الخروج بصيغة الرسم أولًا)
+            expected = 1 if ticket.option_graphs else (2 if ticket.graph is not None else 4)
+            assert package.sheet(EXIT).per_page == expected
         elif period.prep.exit_ticket:  # لا بند موضوعي: البطاقة بسؤال الشريحة المقالي أو تمرين الكتاب
             assert package.sheet(EXIT).entries
 

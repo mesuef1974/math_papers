@@ -6,7 +6,7 @@
 
 import hashlib
 
-from apps.papers.domain.item_bank import exit_ticket
+from apps.papers.domain.item_bank import exit_ticket_named
 from apps.planning.domain.check_items import period_items
 
 SEEDS = range(10)
@@ -31,8 +31,8 @@ def _question(question):
 
 
 def ticket_digest(course: str, lesson: str, example: int) -> int:
-    """ناتج `exit_ticket` الافتراضي للمثال على عشر بذور."""
-    return _digest([_item(exit_ticket(course, lesson, example, seed=s)) for s in SEEDS])
+    """ناتج بند صف بلا صيغة (الصيغة الأولى) للمثال على عشر بذور."""
+    return _digest([_item(exit_ticket_named(course, lesson, example, seed=s)) for s in SEEDS])
 
 
 def period_digests(prep) -> tuple[int, ...]:

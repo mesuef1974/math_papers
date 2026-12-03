@@ -306,10 +306,10 @@ def student_errors(
     if lesson is not None:
         rows = rows.filter(lesson__code=lesson)
     return [
-        {"lesson": code, "example": example, "error_kind": kind, "seed": seed}
-        for code, example, kind, seed in rows.order_by("lesson__code", "example", "seed").values_list(
-            "lesson__code", "example", "error_kind", "seed"
-        )
+        {"lesson": code, "example": example, "error_kind": kind, "seed": seed, "variant": variant}
+        for code, example, kind, seed, variant in rows.order_by(
+            "lesson__code", "example", "seed"
+        ).values_list("lesson__code", "example", "error_kind", "seed", "variant")
     ]
 
 
@@ -327,15 +327,16 @@ def class_errors(owner: AbstractBaseUser, course: str, lesson: str, section: str
             "example",
             "error_kind",
             "seed",
+            "variant",
         )
     )
     students: dict[str, dict] = {}
-    for number, first, last, example, kind, seed in rows:
+    for number, first, last, example, kind, seed, variant in rows:
         student = students.setdefault(
             number, {"enrollment_no": number, "first_name": first, "last_name": last, "errors": []}
         )
         student["errors"].append(
-            {"lesson": record.code, "example": example, "error_kind": kind, "seed": seed}
+            {"lesson": record.code, "example": example, "error_kind": kind, "seed": seed, "variant": variant}
         )
     return list(students.values())
 
@@ -734,6 +735,19 @@ def entry_items(owner: AbstractBaseUser, course: str, lesson: str) -> dict:
             }
         )
     return {"course": course, "lesson": lesson, "items": rows}
+
+
+def exit_variants(owner: AbstractBaseUser, course: str, lesson: str) -> dict[tuple[int, int], str]:
+    """صيغة بند كل بطاقة خروج في درس: (المثال، البذرة) -> اسم الصيغة، من `period_items` نفسه الذي عُرض (بتعديل المعلم إن
+    وُجد). يشتقه الخادم عند حفظ النتائج لا العميل؛ البند الذي لا حصة له غائب فيعامل بالصيغة الأولى."""
+    found: dict[tuple[int, int], str] = {}
+    for p in owner_preps(course, owner):
+        if p.prep.lesson != lesson or p.prep.exit_ticket is None:
+            continue
+        items = period_items(p.prep)
+        if items.exit_seed is not None and items.exit_variant is not None:
+            found.setdefault((p.prep.exit_ticket.example, items.exit_seed), items.exit_variant)
+    return found
 
 
 def _week_dates(course: str, week: int) -> tuple[date, date]:

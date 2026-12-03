@@ -939,7 +939,7 @@ def build_remedial_recipe(
     from apps.planning.selectors import student_errors  # التخطيط يستورد هذه الوحدة: الاستيراد عند النداء
 
     rows = student_errors(owner, course, section, enrollment_no, lesson)
-    errors = [StudentError(row["lesson"], row["example"], row["error_kind"], row["seed"]) for row in rows]
+    errors = [StudentError(**row) for row in rows]
     return remedial_recipe(course, errors, new_seed() if seed is None else seed, max_parts=max_parts)
 
 

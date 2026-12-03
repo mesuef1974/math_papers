@@ -58,6 +58,11 @@ class PeriodItems:
         None  # البذرة التي ولّدت `exit` فعلًا: بها يُعاد البند نفسه عند إدخال النتائج وتصحيحها
     )
 
+    @property
+    def exit_variant(self) -> str | None:
+        """اسم صيغة بند الخروج: مع `exit_seed` يعيد بناء البند نفسه (`item_bank.exit_ticket_named`)."""
+        return None if self.exit is None else self.exit.variant
+
 
 def items_seed(prep: PeriodPrep) -> int:
     """بذرة الحصة: من مقررها ودرسها ورقمها، لا من الوقت ولا من ترتيب الاستدعاء."""
@@ -73,8 +78,7 @@ def lettered_options(item: Item) -> tuple[str, ...]:
 def fits_slide(item: Item, *, stem_above: bool = True) -> bool:
     """بند يصلح للشريحة: سؤاله وكل خيار منه بحرفه في سطرين على الأكثر، كما يقيسه S6. السؤال في البند ذي الرسم
     المعطى بعرض الشريحة فوق الرسم، وخياراته بجانب صورته فأضيق (`GRAPH_LINE_CHARS`)؛ والخيارات الرسومية شبكة تحت
-    سؤال بعرض الشريحة. `stem_above=False` القياس القديم (السؤال أيضًا بجانب الرسم): لبند بطاقة الخروج حتى تنتقل
-    إلى التخطيط الجديد في بطاقتها (قرار المالك 2026-12-02)."""
+    سؤال بعرض الشريحة. `stem_above=False` القياس القديم (السؤال أيضًا بجانب الرسم)، وكل بنود الحصة اليوم بالجديد."""
     texts = (item.stem,) if item.option_graphs else (item.stem, *lettered_options(item))
     widths = bullet_widths(
         len(texts), graph=item.graph is not None, option_graphs=bool(item.option_graphs), given=stem_above
@@ -152,17 +156,24 @@ def _example_item(
         found = _seeded_item(prep, example, seed, variant, at)
         if found is not None and drawn(found[0]) and found[0].variant != skip:
             return found
+    first = None
     for variant in fallback:
         found = _seeded_item(prep, example, seed, variant, at)
-        if found is not None:
+        if found is None:
+            continue
+        if found[0].variant != skip:
             return found
-    return None
+        first = first or found  # مثال بصيغة واحدة: لا غير صيغة الخروج فتبقى هي
+    return first
 
 
 def _item(prep: PeriodPrep, example: int, seed: int, exit_variant: str | None = None) -> Item | None:
     """بند التحقق: صيغة الرسم أولًا غير صيغة بطاقة الخروج الفعلية `exit_variant` (إن كان مثاله مثالها)، وإلا صيغة
     المثال الثانية (غير صيغة الخروج الأولى) إن وُجدت وصلحت، وإلا الأولى."""
-    found = _example_item(prep, example, seed, skip=exit_variant, fallback=(1, 0))
+    rest = range(
+        2, example_variants(prep.course, prep.lesson, example)
+    )  # بعد (1, 0): كل صيغة غير صيغة الخروج
+    found = _example_item(prep, example, seed, skip=exit_variant, fallback=(1, 0, *rest))
     return None if found is None else found[0]
 
 
@@ -339,10 +350,8 @@ def _cached_items(key: _PrepKey) -> PeriodItems:
 
 def _build_items(prep: PeriodPrep) -> PeriodItems:
     seed = items_seed(prep)
-    # بطاقة الخروج بقياسها القديم: انتقالها إلى «السؤال فوق الرسم» في بطاقتها لا هنا
-    found = (
-        _seeded_item(prep, prep.exit_ticket.example, seed + 1, stem_above=False) if prep.exit_ticket else None
-    )
+    # بطاقة الخروج بصيغة الرسم أولًا كالبنائي (قرار المالك 2026-12-02) وبقياسه (السؤال فوق الرسم)؛ صيغتها تُحفظ مع النتيجة
+    found = _example_item(prep, prep.exit_ticket.example, seed + 1) if prep.exit_ticket else None
     ticket, ticket_seed = found or (None, None)
     formative = {}
     for n in prep.formative:

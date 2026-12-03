@@ -309,6 +309,9 @@ class ItemResult(TimeStampedModel):
     error_kind = models.CharField(
         max_length=16, blank=True, default="", verbose_name="نوع الخطأ"
     )  # مفتاح من ERROR_KINDS، وفارغ للصحيح
+    variant = models.CharField(
+        max_length=64, null=True, blank=True, default=None, verbose_name="صيغة البند"
+    )  # اسم دالة الصيغة (`Item.variant`) يشتقه الخادم؛ الفارغ الصيغة الأولى القديمة
 
     class Meta:
         verbose_name = "نتيجة بند"

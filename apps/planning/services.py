@@ -178,7 +178,22 @@ def record_item_results(
     يُحدَّث. الصحة ونوع الخطأ من بنك البنود وحده (`item_results.mark`). السجل في AuditLog أعداد فقط بلا أسماء ولا أرقام قيد."""
     section = _section(section)
     record = _lesson(course, lesson)
-    marked = mark(course, record.code, clean_entries(entries))
+    entries = clean_entries(entries)
+    try:
+        variants = selectors.exit_variants(owner, course, record.code)
+    except PlanningError:  # مقرر بلا خطة: بنود بالصيغة الأولى كما قبل حفظ الصيغة
+        variants = {}
+    stored = {
+        (no, example, seed): (choice, variant)
+        for no, example, seed, choice, variant in ItemResult.objects.filter(
+            student__owner=owner,
+            student__section=section,
+            student__enrollment_no__in={e.enrollment_no for e in entries},
+            lesson=record,
+        ).values_list("student__enrollment_no", "example", "seed", "choice", "variant")
+    }
+    # الصف المحفوظ يبقى على صيغته (ولو فارغة قبل حفظ الصيغة) وإن تغيّر بند الحصة بعده
+    marked = mark(course, record.code, entries, variants, {key: v for key, (_, v) in stored.items()})
     wanted = {m.entry.enrollment_no: (m.entry.first_name, m.entry.last_name) for m in marked}
     roster = SectionStudent.objects.filter(owner=owner, section=section, enrollment_no__in=wanted)
     known = {s.enrollment_no: (s.first_name, s.last_name) for s in roster}
@@ -193,15 +208,11 @@ def record_item_results(
         update_fields=["first_name", "last_name", "updated_at"],
     )
     students = {s.enrollment_no: s for s in roster.all()}
-    stored = {
-        (r.student_id, r.example, r.seed): r.choice
-        for r in ItemResult.objects.filter(student__in=students.values(), lesson=record)
-    }
     rows, created = [], 0
     for m in marked:
         student = students[m.entry.enrollment_no]
-        previous = stored.get((student.pk, m.entry.example, m.entry.seed))
-        if previous == m.entry.choice:
+        previous = stored.get((m.entry.enrollment_no, m.entry.example, m.entry.seed))
+        if previous == (m.entry.choice, m.variant):
             continue
         created += previous is None
         rows.append(
@@ -213,13 +224,14 @@ def record_item_results(
                 choice=m.entry.choice,
                 correct=m.correct,
                 error_kind=m.error_kind,
+                variant=m.variant,
             )
         )
     ItemResult.objects.bulk_create(
         rows,
         update_conflicts=True,
         unique_fields=["student", "lesson", "example", "seed"],
-        update_fields=["choice", "correct", "error_kind", "updated_at"],
+        update_fields=["choice", "correct", "error_kind", "variant", "updated_at"],
     )
     saved = ResultsSaved(
         students=len(wanted), results=len(marked), created=created, updated=len(rows) - created
