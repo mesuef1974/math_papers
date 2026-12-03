@@ -98,12 +98,49 @@ def test_entry_items_match_exit_ticket(teacher_client, lesson_periods):
         ]
         # لا شيء في الرد يدل على الصحيح ولا على نوع الخطأ
         assert set(item) == PUBLIC_FIELDS
-    # رسم البند عام وفيه مفتاح `kind` لنوع الشكل (خط أعداد، مثلث): يُفحص ما عداه
-    stripped = [
-        {k: v for k, v in item.items() if k not in ("graph", "option_graphs")} for item in data["items"]
-    ]
-    body = json.dumps(stripped, ensure_ascii=False)
-    assert "correct" not in body and "kind" not in body and "misconception" not in body
+    assert_no_answer_leak(data)
+
+
+GRAPH_FIELDS = ("graph", "option_graphs")
+
+
+def public_view(value, shapes: list, in_graph: bool = False):
+    """الرد كله بالتكرار إلا مفتاح `kind` داخل رسم البند (نوع الشكل: خط أعداد، مثلث)، وقيمه تُجمع في `shapes`."""
+    if isinstance(value, dict):
+        view = {}
+        for key, inner in value.items():
+            if in_graph and key == "kind":
+                shapes.append(inner)
+                continue
+            view[key] = public_view(inner, shapes, in_graph or key in GRAPH_FIELDS)
+        return view
+    if isinstance(value, list):
+        return [public_view(inner, shapes, in_graph) for inner in value]
+    return value
+
+
+def assert_no_answer_leak(data: dict) -> None:
+    """لا مفتاح ولا قيمة في رد البنود يدل على الصحيح أو نوع الخطأ، ولا داخل الرسوم؛ و`kind` الرسم نوع شكل لا نوع خطأ."""
+    shapes: list = []
+    body = json.dumps(public_view(data, shapes), ensure_ascii=False)
+    for word in ("correct", "answer", "kind", "misconception"):
+        assert word not in body, word
+    assert not {str(shape) for shape in shapes} & set(ERROR_KINDS)
+
+
+def test_drawn_exit_items_leak_no_answer_inside_their_graphs(teacher_client):
+    prep, _ = drawn_exit_period()
+    data = teacher_client.get(items_url(prep.lesson)).json()
+    assert any(item["graph"] or item["option_graphs"] for item in data["items"])
+    assert_no_answer_leak(data)
+
+
+def test_the_leak_guard_sees_inside_a_graph():
+    """الحارس يرى ما يُدسّ داخل الرسم: لو حذف الرسم قبل الفحص كما كان لمرّ هذا."""
+    leaked = {"items": [{"stem": "س", "graph": {"kind": "number_line", "points": [{"correct": True}]}}]}
+    with pytest.raises(AssertionError):
+        assert_no_answer_leak(leaked)
+    assert_no_answer_leak({"items": [{"stem": "س", "graph": {"kind": "number_line"}}]})
 
 
 def test_entry_items_require_a_session_and_the_teacher_permission(outsider_client, lesson_periods):
@@ -188,9 +225,9 @@ def drawn_exit_period():
     raise AssertionError("لا حصة ببطاقة خروج برسم بصيغة غير الأولى")
 
 
-def post_one(client, lesson, example, seed, choice):
+def post_one(client, lesson, example, seed, choice, enrollment_no="2001"):
     entry = {
-        "enrollment_no": "2001",
+        "enrollment_no": enrollment_no,
         "first_name": "خالد",
         "last_name": "الهاجري",
         "example": example,
@@ -215,6 +252,32 @@ def test_result_for_a_drawn_exit_card_is_marked_on_the_drawn_item_and_keeps_its_
     row.refresh_from_db()
     assert row.correct and row.variant == drawn.variant
     assert "variant" not in PUBLIC_FIELDS
+
+
+def test_a_row_saved_before_the_drawn_exit_stays_on_its_first_item_when_edited(teacher_client):
+    """صف حُفظ قبل أن تصير بطاقة الخروج برسم (صيغته فارغة) يُصحَّح عند تعديله بعد النشر على البند الذي رآه طالبه،
+    وصيغته تبقى فارغة؛ وطالب جديد بالمثال والبذرة نفسيهما يأخذ البند المرسوم المعروض اليوم."""
+    prep, items = drawn_exit_period()
+    example, seed, drawn = prep.exit_ticket.example, items.exit_seed, items.exit
+    legacy = exit_ticket_named(GRADE10_SLUG, prep.lesson, example, seed=seed)
+    assert post_one(teacher_client, prep.lesson, example, seed, legacy.answer_index).status_code == 200
+    ItemResult.objects.filter(student__enrollment_no="2001").update(variant=None)  # كما حُفظ قبل الهجرة 0013
+    wrong = next(i for i, o in enumerate(legacy.options) if not o.correct)
+
+    edited = post_one(teacher_client, prep.lesson, example, seed, wrong)
+    assert edited.json() == {"students": 1, "results": 1, "created": 0, "updated": 1}
+    old = ItemResult.objects.get(student__enrollment_no="2001")
+    assert old.variant is None
+    assert (old.choice, old.correct, old.error_kind) == (wrong, False, legacy.options[wrong].kind)
+    # إعادة الإدخال نفسه لا تغيّر الصف القديم
+    again = post_one(teacher_client, prep.lesson, example, seed, wrong)
+    assert again.json() == {"students": 1, "results": 1, "created": 0, "updated": 0}
+
+    drawn_wrong = next(i for i, o in enumerate(drawn.options) if not o.correct)
+    assert post_one(teacher_client, prep.lesson, example, seed, drawn_wrong, "2003").status_code == 200
+    new = ItemResult.objects.get(student__enrollment_no="2003")
+    assert new.variant == drawn.variant
+    assert (new.correct, new.error_kind) == (False, drawn.options[drawn_wrong].kind)
 
 
 def test_remedial_fingerprint_matches_the_drawn_item_and_the_old_row_the_first_variant():

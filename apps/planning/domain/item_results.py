@@ -46,6 +46,7 @@ class Marked:
     entry: Entry
     correct: bool
     error_kind: str
+    variant: str | None = None  # اسم صيغة البند الذي صُحِّح عليه، ويُحفظ في الصف كما هو
 
 
 def _name(value: str, label: str, enrollment_no: str) -> str:
@@ -101,21 +102,26 @@ def mark(
     lesson: str,
     entries: Iterable[Entry],
     variants: Mapping[tuple[int, int], str] | None = None,
+    kept: Mapping[tuple[str, int, int], str | None] | None = None,
 ) -> list[Marked]:
     """يصحّح كل إدخال من بنده في البنك؛ `ResultsError` لمثال بلا بند موضوعي في الدرس. `variants` اسم صيغة بند
-    (المثال، البذرة) كما اشتقه الخادم من حصص الدرس؛ الغائب الصيغة الأولى (إدخال بلا بند معروض)."""
-    items: dict[tuple[int, int], Item] = {}
-    variants = variants or {}
+    (المثال، البذرة) كما اشتقه الخادم من حصص الدرس اليوم؛ الغائب الصيغة الأولى (إدخال بلا بند معروض). `kept` صيغة كل
+    صف محفوظ (رقم القيد، المثال، البذرة)، ولو فارغة: الصف يُصحَّح أبدًا على البند الذي رآه طالبه حين أُدخل أول مرة،
+    لا على ما صار يُعرض بعده."""
+    items: dict[tuple[int, int, str | None], Item] = {}
+    variants, kept = variants or {}, kept or {}
     marked = []
     for entry in entries:
-        key = (entry.example, entry.seed)
+        row = (entry.enrollment_no, entry.example, entry.seed)
+        variant = kept[row] if row in kept else variants.get((entry.example, entry.seed))
+        key = (entry.example, entry.seed, variant)
         if key not in items:
             try:
                 items[key] = exit_ticket_named(
-                    course, lesson, entry.example, seed=entry.seed, variant=variants.get(key)
+                    course, lesson, entry.example, seed=entry.seed, variant=variant
                 )
             except ItemBankError as error:
                 raise ResultsError(f"لا بند في بنك الدرس {lesson} للمثال {entry.example}") from error
         option = items[key].options[entry.choice]
-        marked.append(Marked(entry, option.correct, option.kind or ""))
+        marked.append(Marked(entry, option.correct, option.kind or "", variant))
     return marked
