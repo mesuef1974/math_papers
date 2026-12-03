@@ -20,7 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .domain.deck import DeckError, ExampleClip
-from .png_stack import blank_rows, slice_png, stack_png
+from .png_stack import blank_rows, frame_columns, slice_png, stack_png
 from .pptx_checks import MIN_CLIP_SHARE
 from .pptx_export import CONTENT_BOX, fit
 
@@ -95,14 +95,23 @@ def _gaps(blank: Sequence[bool], least: int) -> list[int]:
 def find_cuts(png: bytes) -> tuple[int, ...] | None:
     """صفوف قص المقطع الطويل: () لا يحتاج قصًّا، وNone طويل بلا فراغ آمن (يبقى كما هو ويُبلَّغ).
 
-    كل جزء بين حد القِصَر (S7) و`MAX_ASPECT`، وأقرب الفراغات إلى القسمة المتساوية."""
+    كل جزء بين حد القِصَر (S7) و`MAX_ASPECT`، وأقرب الفراغات إلى القسمة المتساوية. وحين لا يجد فراغًا يعيد المحاولة
+    متجاهلًا أعمدة الإطار الدائمة (`frame_columns`)؛ ما تقصه المحاولة الأولى لا يمرّ بها."""
     width, height = png_size(png)
-    tallest = math.floor(MAX_ASPECT * width)
-    if height <= tallest:
+    if height <= math.floor(MAX_ASPECT * width):
         return ()
+    cuts = _cuts_at(blank_rows(png), width, height)
+    if cuts is None and (frame := frame_columns(png)):
+        cuts = _cuts_at(blank_rows(png, skip=frame), width, height)
+    return cuts
+
+
+def _cuts_at(blank: Sequence[bool], width: int, height: int) -> tuple[int, ...] | None:
+    """مواضع قص المقطع الطويل من صفوفه البيضاء، أو None إن لم يكفِ فراغها."""
+    tallest = math.floor(MAX_ASPECT * width)
     _, _, box_cx, box_cy = CONTENT_BOX
     shortest = math.ceil(MIN_CLIP_SHARE * box_cy / box_cx * width)
-    gaps = _gaps(blank_rows(png), max(2, round(MIN_GAP_SHARE * width)))
+    gaps = _gaps(blank, max(2, round(MIN_GAP_SHARE * width)))
     cuts: list[int] = []
     top = 0
     while height - top > tallest:
