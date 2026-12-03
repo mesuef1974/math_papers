@@ -58,11 +58,19 @@ def test_cuts_change_the_deck_digest():
     assert content_digest("a", (155,)) != "a"
 
 
-def framed(frame: int) -> bytes:
-    """كتلتا حبر بينهما فراغ، وإطار داكن عرضه `frame` عمودًا في كل الصفوف عند الحافة اليمنى."""
+def text_line(i: int) -> bytes:
+    """صف حبر كسطر نص: البكسل حبر إن كان (العمود + i) زوجيًا، فلا عمود محتوى حبره في أكثر من نصف الصفوف."""
+    return b"\x00" + b"".join(b"\x00" * 3 if (x + i) % 2 == 0 else b"\xff" * 3 for x in range(WIDTH))
+
+
+def framed(frame: int, layout: tuple[int, int, int] = (145, 20, 145), header: int = 0) -> bytes:
+    """ترويسة `header` صفًّا بيضاء بلا إطار، ثم كتلتا حبر نصي بينهما فراغ أبيض (`layout`: الأولى والفراغ والثانية)،
+    وإطار داكن عرضه `frame` عمودًا عند الحافة اليمنى في كل صف بعد الترويسة."""
+    top, gap, bottom = layout
+    kinds = [False] * header + [True] * top + [False] * gap + [True] * bottom
     edge = b"\x00" * (3 * frame)
-    lines = [INK] * 145 + [BLANK] * 20 + [INK] * 145
-    return _encode(WIDTH, [line[: -len(edge)] + edge for line in lines])
+    lines = [text_line(i) if ink else BLANK for i, ink in enumerate(kinds)]
+    return _encode(WIDTH, [line if i < header else line[: -len(edge)] + edge for i, line in enumerate(lines)])
 
 
 def test_tall_framed_clip_is_cut_after_skipping_the_frame_columns():
@@ -73,6 +81,21 @@ def test_tall_framed_clip_is_cut_after_skipping_the_frame_columns():
     cuts = find_cuts(clip)
     assert cuts == (155,)
     assert all(h <= MAX_ASPECT * w for w, h in piece_sizes(WIDTH, 310, cuts))
+
+
+def test_continuation_with_an_unframed_header_is_cut_after_skipping_the_frame():
+    clip = framed(4, (130, 20, 135), header=25)  # الإطار في 285 من 310 صفوف = 0.919
+    assert frame_columns(clip, share=0.95) == ()
+    assert frame_columns(clip) == (196, 197, 198, 199)
+    cuts = find_cuts(clip)
+    assert cuts == (165,)
+    assert all(h <= MAX_ASPECT * w for w, h in piece_sizes(WIDTH, 310, cuts))
+
+
+def test_frame_in_too_few_rows_is_not_a_frame():
+    clip = framed(4, (130, 20, 110), header=50)  # الإطار في 260 من 310 صفوف = 0.839
+    assert frame_columns(clip) == ()
+    assert find_cuts(clip) is None
 
 
 def test_wide_dark_band_is_not_a_frame():
