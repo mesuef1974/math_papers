@@ -195,8 +195,10 @@ def blank_rows(png: bytes, light: int = 235, ink: float = 0.005, skip: Collectio
     return [len(row.translate(None, pale)) <= limit for row in rows]
 
 
-def frame_columns(png: bytes, light: int = 235, share: float = 0.95, cap: float = 0.03) -> tuple[int, ...]:
+def frame_columns(png: bytes, light: int = 235, share: float = 0.9, cap: float = 0.03) -> tuple[int, ...]:
     """أعمدة الإطار الدائمة: حبرها (قناة دون `light`) في `share` من الصفوف فأكثر.
+
+    الحد 0.9 لأن تتمة «تابع المثال» تبدأ بترويسة بلا إطار.
 
     إن زادت على `cap` من العرض فالصورة كثيفة الحبر لا إطار فيها: ()، فلا يُقص وسط الحبر."""
     width, rows = rgb_rows(png)
