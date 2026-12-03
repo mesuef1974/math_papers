@@ -8,7 +8,8 @@
 وإلا من الرؤية وexamples.json، للمراجعة)، وexercise_manual (صفحة محلية يربط فيها المالك تمارين كل مثال، وتقرأ exercise_links ملفها)، وexercise_pages (صفحات تمارين كل درس في كتاب الطالب؛ بعد student_ocr)، وstudent_clips (مقاطع الأمثلة من كتاب الطالب بدقته
 الأصلية؛ مطابقة دون العتبة بلا مراجعة رمز الخروج 7) وstudent_decks (شاهدها: عروض حصص المقرر في قاعدة وتخزين مؤقتين)، وstudent_ocr
 (تصيير كتاب الطالب وصناديق PaddleOCR وجدول صفحاته المطبوعة) ثم student_examples (مقاطع الأمثلة من كتاب الطالب مباشرة وروابط
-«حاول أن تحل» منه، بتحقق نموذج الرؤية؛ ما بقي للمراجعة رمز الخروج 7، وتعذّر تشغيل الرؤية 4). المخرجات في مجلد الكتاب خارج المستودع، ويطبع كل مرحلة ملخصها العددي.
+«حاول أن تحل» منه، بتحقق نموذج الرؤية؛ ما بقي للمراجعة رمز الخروج 7، وتعذّر تشغيل الرؤية 4)، وstudent_text (شارات الأمثلة وأسطر
+«حاول أن تحل» من طبقة نص كتاب الطالب بلا OCR؛ المخالفة للدليل رمز الخروج 6، وغياب offset وset 2). المخرجات في مجلد الكتاب خارج المستودع، ويطبع كل مرحلة ملخصها العددي.
 كل مرحلة تتخطى نفسها ما لم تتغير تجزئة مدخلها (`stamps.py`)، و`--force` يعيدها؛ وتصحيحات الكتاب اليدوية (`corrections.py`)
 تُطبَّق على مخرج مرحلتها بأسبابها.
 """
@@ -44,6 +45,7 @@ from . import (
     student_clips,
     student_examples,
     student_ocr,
+    student_text,
     tables,
     vision,
 )
@@ -290,6 +292,10 @@ def stage_student_decks(book: Book) -> None:
     print(result["decks"].splitlines()[-1])
 
 
+def stage_student_text(book: Book) -> None:
+    print(json.dumps(student_text.run(book), ensure_ascii=False))
+
+
 def stage_fusion(book: Book) -> None:
     result = fusion.build(book, _layout(book))
     _write(book.output("fusion"), result)
@@ -390,6 +396,7 @@ STAGES: dict[str, Callable[[Book], Any]] = {
     "student_ocr": stage_student_ocr,
     "student_examples": stage_student_examples,
     "example_text": stage_example_text,
+    "student_text": stage_student_text,
 }
 TARGETED = ("load", "publish")  # مراحل لها وجهة خارج مجلد الكتاب: ختمها يشمل بصمة الوجهة
 
@@ -471,6 +478,9 @@ def main(argv: list[str] | None = None) -> int:
     except student_clips.StudentClipsError as e:
         print(f"مقاطع كتاب الطالب: {e}", file=sys.stderr)
         return 7
+    except student_text.StudentTextError as e:
+        print(f"نص كتاب الطالب: {e}", file=sys.stderr)
+        return e.code
     except student_examples.VisionError as e:
         print(f"تعذّر تشغيل الرؤية: {e}", file=sys.stderr)
         return 4

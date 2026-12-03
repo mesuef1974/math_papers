@@ -1,0 +1,84 @@
+{
+ "lesson": "7.1",
+ "source": "extracted",
+ "status": "draft",
+ "standards": [
+  "12A.1.1",
+  "12A.1.2",
+  "12A.1.4"
+ ],
+ "exercise_groups": [
+  {
+   "example": 1,
+   "dok": 2,
+   "exercises": [
+    1,
+    7
+   ]
+  },
+  {
+   "example": 2,
+   "dok": 2,
+   "exercises": [
+    12,
+    13
+   ]
+  },
+  {
+   "example": 3,
+   "dok": 2,
+   "exercises": [
+    18,
+    23
+   ]
+  },
+  {
+   "example": 4,
+   "dok": 2,
+   "exercises": [
+    26
+   ]
+  },
+  {
+   "example": 5,
+   "dok": 2,
+   "exercises": [
+    32
+   ]
+  },
+  {
+   "example": 6,
+   "dok": 2,
+   "exercises": [
+    38,
+    44
+   ]
+  }
+ ],
+ "examples": [
+  {
+   "number": 1,
+   "page": 164
+  },
+  {
+   "number": 2,
+   "page": 165
+  },
+  {
+   "number": 3,
+   "page": 166
+  },
+  {
+   "number": 4,
+   "page": 167
+  },
+  {
+   "number": 5,
+   "page": 169
+  },
+  {
+   "number": 6,
+   "page": 170
+  }
+ ]
+}

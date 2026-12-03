@@ -7,6 +7,7 @@ prepush_check.py، والدمج بوابة CI وطابور الدمج. حارس 
 (`model_env`: عنوان دفع معطَّل ورمز gh غير صالح)، والفرع الذي يمسّ حارسًا أو ملف CI لا يُدفع آليًا.
 
     python automation/runner.py --once [--dry-run] [--max-turns 40] [--model <id>]
+`--max-turns` حد البطاقة التي لا تحمل حدّها؛ والبطاقة الكبيرة تحمله في الدفتر (`ledger.py new|ready --max-turns 80`).
 يُجدوَل كل N دقائق (automation/schedule.py)؛ قفل automation/.lock يمنع تشغيلين متوازيين.
 بلا بطاقة ready لا يُستدعى النموذج ولا يُستهلك شيء.
 """
@@ -41,6 +42,10 @@ HEALTH = ROOT / "automation" / ".health"
 MAX_RETRIES = 1  # إعادة آلية واحدة للبطاقة: انقطاع المشغّل أو فشل النموذج قبل أي إيداع
 RETRYING = 2  # رمز داخلي: الإعادة المجدولة ليست نتيجة نهائية
 HALT_AFTER = 2  # إخفاقات متتالية توقف التقاط البطاقات حتى `--resume`
+DEFAULT_TURNS = 40  # حد أدوار الجلسة الآلية للبطاقة التي لا تحمل حدّها
+# حد البطاقة الكبيرة (قرار المالك 2026-12-02): يُكتب فيها عند إنشائها، وتأخذه آليًا إعادة البطاقة التي نفدت أدوارها.
+LARGE_CARD_TURNS = 80
+TURNS_EXHAUSTED = "error_max_turns"  # subtype في خرج `claude -p` حين تبلغ الجلسة `--max-turns`
 REQUIRED_TOOLS = ("claude", "git", "gh")
 HEARTBEAT_KEEP = 200
 PUSH_DISABLED = "push-disabled://runner-model"
@@ -158,12 +163,29 @@ def release_lock() -> None:
     LOCK.unlink(missing_ok=True)
 
 
-def retry(card: str, reason: str) -> bool:
+def retry(card: str, reason: str, **extra) -> bool:
     """يعيد البطاقة إلى ready إن بقي لها رصيد؛ شجرة عملها تبقى فيُستأنف ما فيها."""
     if sum(1 for event in ledger.events(card) if event.get("retry")) >= MAX_RETRIES:
         return False
-    ledger.append(card, "ready", retry=True, note=reason)
+    ledger.append(card, "ready", retry=True, note=reason, **extra)
     return True
+
+
+def card_turns(card: str, default: int) -> int:
+    """حد أدوار البطاقة: أحدث حدث يحمل max_turns (created من `ledger.py new`، أو ready من `ledger.py ready`
+    أو من إعادة نفاد الأدوار)، وإلا الافتراضي."""
+    for event in reversed(ledger.events(card)):
+        if event.get("max_turns"):
+            return int(event["max_turns"])
+    return default
+
+
+def retry_limit(turns: int, usage: dict) -> dict:
+    """الجلسة التي نفدت أدوارها بطاقتها كبيرة: تُعاد بحد البطاقة الكبيرة، والحد الأعلى منه لا يُضاعَف.
+    فشل النموذج الآخر يُعاد بحد البطاقة نفسه."""
+    if usage.get("stop") == TURNS_EXHAUSTED:
+        return {"max_turns": max(turns, LARGE_CARD_TURNS)}
+    return {}
 
 
 def failure_streak() -> int:
@@ -263,6 +285,7 @@ def parse_result(stdout: str) -> tuple[str, dict]:
         usage = {key: sum(m.get(src, 0) for m in models.values()) for key, src in USAGE_KEYS.items()}
         usage |= {"models": sorted(models), "turns": data.get("num_turns")}
         usage["cost_usd"] = data.get("total_cost_usd")
+        usage["stop"] = data.get("subtype")
     except (ValueError, KeyError, TypeError, AttributeError):
         return stdout, {}
     return str(data.get("result") or data.get("subtype") or ""), usage
@@ -390,12 +413,16 @@ def run_card(card: str, model: str | None, max_turns: int) -> tuple[int, str]:
     try:
         ledger.append(card, "claimed", pid=os.getpid())
         path, branch = make_worktree(card)
-        rc, usage = run_model(path, card, model, max_turns)
+        turns = card_turns(card, max_turns)
+        rc, usage = run_model(path, card, model, turns)
         head = sh(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True).stdout.strip()
-        ledger.append(card, "coded", exit_code=rc, head=head, usage=usage)
+        ledger.append(card, "coded", exit_code=rc, head=head, usage=usage, turn_limit=turns)
         reason = unpushable(path)
-        if reason and rc != 0 and retry(card, f"فشل النموذج (رمز {rc})"):
-            return RETRYING, f"{card}: فشل النموذج (رمز {rc}) — تُعاد مرة"
+        raised = retry_limit(turns, usage)
+        why = f"نفدت الأدوار ({turns})" if raised else f"فشل النموذج (رمز {rc})"
+        if reason and (rc != 0 or raised) and retry(card, why, **raised):
+            limit = f" بحد {raised['max_turns']}" if raised else ""
+            return RETRYING, f"{card}: {why} — تُعاد مرة{limit}"
         if reason:
             ledger.append(card, "blocked", reason=reason, head=head)
             return 1, f"{card}: لا دفع: {reason} — راجع .worktrees/{card}.log"
@@ -419,7 +446,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--resume", action="store_true", help="استئناف بعد إيقاف الإخفاقات")
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--max-turns", type=int, default=40)
+    ap.add_argument(
+        "--max-turns", type=int, default=DEFAULT_TURNS, help="حد البطاقة التي لا تحمل max_turns في الدفتر"
+    )
     args = ap.parse_args(argv)
 
     stopped = "متوقف بعد إخفاقات متتالية — --resume"
@@ -432,7 +461,8 @@ def main(argv: list[str] | None = None) -> int:
         if halted():
             print(stopped)
         elif card:
-            print(f"سيُلتقط: {card} → worktree .worktrees/{card} → claude → prepush → PR")
+            turns = card_turns(card, args.max_turns)
+            print(f"سيُلتقط: {card} → worktree .worktrees/{card} → claude ({turns} دورًا) → prepush → PR")
         else:
             print("لا بطاقات ready")
         return 0

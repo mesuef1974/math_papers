@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "course": {
+    "slug": "g12-sci-s2",
+    "title": "الرياضيات: الثاني عشر العلمي والتكنولوجي، الفصل الثاني",
+    "grade": 12,
+    "track": "العلمي والتكنولوجي",
+    "semester": 2,
+    "academic_year": "2026-2027",
+    "edition": "",
+    "language": "ar"
+  },
+  "lessons": [
+    {
+      "code": "4.1",
+      "title": "التكامل غير المحدود",
+      "unit": 4,
+      "examinable": true
+    },
+    {
+      "code": "4.2",
+      "title": "قواعد تكامل الدوال",
+      "unit": 4,
+      "examinable": true
+    },
+    {
+      "code": "4.3",
+      "title": "التكامل بالتعويض",
+      "unit": 4,
+      "examinable": true
+    },
+    {
+      "code": "4.4",
+      "title": "التكامل بالأجزاء",
+      "unit": 4,
+      "examinable": true
+    },
+    {
+      "code": "4.5",
+      "title": "التكامل بالكسور الجزئية",
+      "unit": 4,
+      "examinable": true
+    },
+    {
+      "code": "5.1",
+      "title": "التكامل المحدود",
+      "unit": 5,
+      "examinable": true
+    },
+    {
+      "code": "5.2",
+      "title": "المساحة تحت المنحنى",
+      "unit": 5,
+      "examinable": true
+    },
+    {
+      "code": "5.3",
+      "title": "المساحة بين منحنيين",
+      "unit": 5,
+      "examinable": true
+    },
+    {
+      "code": "5.4",
+      "title": "الحجوم الدورانية",
+      "unit": 5,
+      "examinable": true
+    },
+    {
+      "code": "5.5",
+      "title": "تطبيقات التكامل المحدود",
+      "unit": 5,
+      "examinable": true
+    },
+    {
+      "code": "5.6",
+      "title": "المعادلات التفاضلية",
+      "unit": 5,
+      "examinable": true
+    },
+    {
+      "code": "6.1",
+      "title": "مدخل إلى المتجهات",
+      "unit": 6,
+      "examinable": true
+    },
+    {
+      "code": "6.2",
+      "title": "العمليات على المتجهات",
+      "unit": 6,
+      "examinable": true
+    },
+    {
+      "code": "6.3",
+      "title": "الضرب القياسي للمتجهات",
+      "unit": 6,
+      "examinable": true
+    },
+    {
+      "code": "6.4",
+      "title": "المتجهات في الفضاء الثلاثي الأبعاد",
+      "unit": 6,
+      "examinable": true
+    },
+    {
+      "code": "7.1",
+      "title": "الأعداد المركبة والعمليات عليها",
+      "unit": 7,
+      "examinable": true
+    },
+    {
+      "code": "7.2",
+      "title": "المستوى المركب",
+      "unit": 7,
+      "examinable": true
+    },
+    {
+      "code": "7.3",
+      "title": "الصورة القطبية للأعداد المركبة",
+      "unit": 7,
+      "examinable": true
+    },
+    {
+      "code": "7.4",
+      "title": "قوى وجذور الأعداد المركبة",
+      "unit": 7,
+      "examinable": true
+    },
+    {
+      "code": "8.1",
+      "title": "المتغير العشوائي المنفصل",
+      "unit": 8,
+      "examinable": true
+    },
+    {
+      "code": "8.2",
+      "title": "القيمة المتوقعة والتباين",
+      "unit": 8,
+      "examinable": true
+    },
+    {
+      "code": "8.3",
+      "title": "التوزيع ذو الحدين",
+      "unit": 8,
+      "examinable": true
+    },
+    {
+      "code": "8.4",
+      "title": "التوزيع الطبيعي",
+      "unit": 8,
+      "examinable": true
+    }
+  ]
+}

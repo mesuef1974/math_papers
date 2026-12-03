@@ -40,6 +40,7 @@ class CourseOut(Schema):
     is_current: bool
     lesson_count: int
     has_generators: bool
+    has_term_plan: bool
 
 
 class LessonOut(Schema):
@@ -465,6 +466,7 @@ def courses(request: HttpRequest):
             "is_current": row.is_current,
             "lesson_count": row.lesson_count,
             "has_generators": bool(available_lessons(row.slug)),
+            "has_term_plan": row.has_term_plan,
         }
         for row in selectors.courses()
     ]

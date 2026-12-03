@@ -16,6 +16,7 @@ const courses = [
     is_current: true,
     lesson_count: 2,
     has_generators: true,
+    has_term_plan: true,
   },
 ];
 const lessons = [
@@ -177,6 +178,23 @@ describe("MisconceptionsPage", () => {
     const wrapper = await choose();
     expect(wrapper.text()).toContain("لا أخطاء مسجَّلة");
     expect(wrapper.find('[data-test="correct"]').text()).toBe("4");
+  });
+
+  it("آخر إدخال لمقرر بلا خطة فصلية لا يضبط درسه في المقرر الجاهز الذي اختير بدله", async () => {
+    const unplanned = { ...courses[0], slug: "g99-s2", title: "مقرر بلا خطة", has_term_plan: false };
+    get.mockImplementation((path: string) => {
+      if (path === "/courses") return Promise.resolve([...courses, unplanned]);
+      if (path === "/results/sections") return Promise.resolve(sections);
+      if (path.startsWith("/lessons")) return Promise.resolve(lessons);
+      return Promise.resolve(board);
+    });
+    const { useMisconceptionsStore } = await import("@/stores/misconceptions");
+    useMisconceptionsStore().last = { course: "g99-s2", lesson: "1.2", section: "10/3" };
+    const wrapper = mount(MisconceptionsPage);
+    await flushPromises();
+    expect((wrapper.find('select[name="course"]').element as HTMLSelectElement).value).toBe("g10-s1");
+    expect((wrapper.find('select[name="lesson"]').element as HTMLSelectElement).value).toBe("");
+    expect((wrapper.find('select[name="section"]').element as HTMLSelectElement).value).toBe("10/3");
   });
 
   it("معلم بلا شعب يرى الحالة الفارغة لا نموذج الاختيار", async () => {

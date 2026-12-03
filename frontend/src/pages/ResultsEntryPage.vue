@@ -5,7 +5,8 @@ import EmptyState from "@/components/EmptyState.vue";
 import GraphPlot from "@/components/GraphPlot.vue";
 import OptionValue from "@/components/OptionValue.vue";
 import { useAuthStore } from "@/stores/auth";
-import { useCoursesStore } from "@/stores/courses";
+import CourseSelect from "@/components/CourseSelect.vue";
+import { pickReady, useCoursesStore } from "@/stores/courses";
 import { useMisconceptionsStore } from "@/stores/misconceptions";
 import { useResultsEntryStore, type ResultRow } from "@/stores/resultsEntry";
 import { studentCount } from "@/utils/arabicCount";
@@ -54,7 +55,7 @@ onMounted(async () => {
     courses.courses.length ? Promise.resolve() : courses.load(),
     lookup.loadSections(),
   ]);
-  course.value = courses.selected || (courses.courses[0]?.slug ?? "");
+  course.value = pickReady(courses.courses, "has_term_plan", courses.selected);
   if (lookup.sections.length === 1) section.value = lookup.sections[0];
 });
 
@@ -211,15 +212,7 @@ async function save() {
   </p>
   <div v-else class="panel" :aria-busy="store.loading || store.saving">
     <form class="form" @submit.prevent>
-      <label class="field">
-        <span>المقرر</span>
-        <select v-model="course" class="input" name="course" required>
-          <option value="" disabled>اختر المقرر</option>
-          <option v-for="c in courses.courses" :key="c.slug" :value="c.slug">
-            {{ c.title }}
-          </option>
-        </select>
-      </label>
+      <CourseSelect v-model="course" requires="has_term_plan" />
       <label class="field">
         <span>الدرس</span>
         <select
