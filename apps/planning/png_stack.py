@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import struct
 import zlib
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from functools import cache
 from itertools import accumulate
 
@@ -182,11 +182,33 @@ def _encode(width: int, lines: Sequence[bytes]) -> bytes:
     )
 
 
-def blank_rows(png: bytes, light: int = 235, ink: float = 0.005) -> list[bool]:
-    """لكل صف: أهو فراغ أبيض؟ ما دون `light` حبر، ويُغتفر منه `ink` من الصف (خط إطار جانبي أو شائبة مسح)."""
+def blank_rows(png: bytes, light: int = 235, ink: float = 0.005, skip: Collection[int] = ()) -> list[bool]:
+    """لكل صف: أهو فراغ أبيض؟ ما دون `light` حبر، ويُغتفر منه `ink` من الصف (خط إطار جانبي أو شائبة مسح).
+
+    أعمدة `skip` تُحذف من الصف قبل العدّ، والحد يبقى من العرض الكامل."""
     width, rows = rgb_rows(png)
     pale, limit = bytes(range(light, 256)), int(3 * width * ink)
+    if skip:
+        edges = [-1, *sorted(set(skip)), width]
+        kept = [slice(3 * (a + 1), 3 * b) for a, b in zip(edges, edges[1:], strict=False)]
+        rows = [b"".join(row[part] for part in kept) for row in rows]
     return [len(row.translate(None, pale)) <= limit for row in rows]
+
+
+def frame_columns(png: bytes, light: int = 235, share: float = 0.95, cap: float = 0.03) -> tuple[int, ...]:
+    """أعمدة الإطار الدائمة: حبرها (قناة دون `light`) في `share` من الصفوف فأكثر.
+
+    إن زادت على `cap` من العرض فالصورة كثيفة الحبر لا إطار فيها: ()، فلا يُقص وسط الحبر."""
+    width, rows = rgb_rows(png)
+    dark = bytes(v < light for v in range(256))
+    masks = []
+    for row in rows:  # بايت لكل بكسل: 1 إن كانت إحدى قنواته حبرًا
+        flags = row.translate(dark)
+        r, g, b = (int.from_bytes(flags[c::3], "big") for c in range(3))
+        masks.append((r | g | b).to_bytes(width, "big"))
+    flat = b"".join(masks)
+    columns = tuple(x for x in range(width) if flat[x::width].count(1) >= share * len(rows))
+    return columns if len(columns) <= cap * width else ()
 
 
 def slice_png(png: bytes, cuts: Sequence[int]) -> list[tuple[bytes, int, int]]:

@@ -2,6 +2,7 @@
 
 import pytest
 
+from apps.planning import example_clips
 from apps.planning.domain.deck import DeckError, ExampleClip, content_digest
 from apps.planning.example_clips import (
     MAX_ASPECT,
@@ -10,7 +11,7 @@ from apps.planning.example_clips import (
     merge_short_continuations,
     piece_sizes,
 )
-from apps.planning.png_stack import _encode, rgb_rows, slice_png
+from apps.planning.png_stack import _encode, blank_rows, frame_columns, rgb_rows, slice_png
 
 WIDTH = 200
 INK, BLANK = b"\x00" + b"\x00" * (3 * WIDTH), b"\x00" + b"\xff" * (3 * WIDTH)
@@ -55,3 +56,41 @@ def test_deck_clips_are_split_and_renumbered_with_the_same_count_as_the_prep():
 def test_cuts_change_the_deck_digest():
     assert content_digest("a", ()) == content_digest("a", None) == "a"
     assert content_digest("a", (155,)) != "a"
+
+
+def framed(frame: int) -> bytes:
+    """كتلتا حبر بينهما فراغ، وإطار داكن عرضه `frame` عمودًا في كل الصفوف عند الحافة اليمنى."""
+    edge = b"\x00" * (3 * frame)
+    lines = [INK] * 145 + [BLANK] * 20 + [INK] * 145
+    return _encode(WIDTH, [line[: -len(edge)] + edge for line in lines])
+
+
+def test_tall_framed_clip_is_cut_after_skipping_the_frame_columns():
+    clip = framed(4)
+    assert frame_columns(clip) == (196, 197, 198, 199)
+    assert not any(blank_rows(clip))
+    assert blank_rows(clip, skip=frame_columns(clip)) == [False] * 145 + [True] * 20 + [False] * 145
+    cuts = find_cuts(clip)
+    assert cuts == (155,)
+    assert all(h <= MAX_ASPECT * w for w, h in piece_sizes(WIDTH, 310, cuts))
+
+
+def test_wide_dark_band_is_not_a_frame():
+    clip = framed(8)  # فوق 3% من العرض
+    assert frame_columns(clip) == ()
+    assert find_cuts(clip) is None
+
+
+def test_strictly_cuttable_clip_never_looks_for_a_frame(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("frame_columns استُدعيت")
+
+    monkeypatch.setattr(example_clips, "frame_columns", fail)
+    assert find_cuts(TALL) == (155,)
+
+
+@pytest.mark.parametrize("clip", [TALL, framed(4), framed(8)], ids=["tall", "frame4", "frame8"])
+def test_blank_rows_without_skip_keeps_its_definition(clip):
+    width, rows = rgb_rows(clip)
+    reference = [sum(v < 235 for v in row) <= int(3 * width * 0.005) for row in rows]
+    assert blank_rows(clip) == reference
