@@ -79,6 +79,8 @@ def _order(code: str) -> tuple[int, ...]:
 
 def prepare(book: Book, lessons: list[str] | None = None, force: bool = False) -> dict[str, Any]:
     """فحوص ما قبل الخادم (المقرر والمقاطع والملف القائم)؛ ترفع ExampleSkillsError قبل تشغيل أي نموذج."""
+    from apps.knowledge.domain.example_skills import check_shape
+
     course = settings(book).get("course")
     if not isinstance(course, str) or not course:
         raise ExampleSkillsError("لا example_skills.course في book.yaml")
@@ -94,9 +96,14 @@ def prepare(book: Book, lessons: list[str] | None = None, force: bool = False) -
     if path.exists():
         try:
             old = json.loads(path.read_text(encoding="utf-8"))
-            status, known, owner = old["status"], dict(old["lessons"]), old["course"]
+            status, known, owner = old["status"], old["lessons"], old["course"]
         except (ValueError, KeyError, TypeError) as e:
             raise ExampleSkillsError(f"ملف قائم غير صالح: {path.name}") from e
+        try:
+            check_shape(known)  # قبل الخادم: `_save` و`run` يفترضان هذا الشكل
+        except ValueError as e:  # رسائل check_shape موضع وسبب بلا قيمة
+            raise ExampleSkillsError(f"ملف قائم غير صالح: {path.name}: {e}") from None
+        known = {code: dict(entries) for code, entries in known.items()}
         if status != DRAFT and not force:
             raise ExampleSkillsError(f"{path.name} ليس مسودة (اعتمده المالك)؛ --force يعيده مسودة")
         if owner != course:

@@ -174,6 +174,45 @@ def test_cli_refuses_before_starting_the_server(tmp_path, monkeypatch, capsys):
     assert started == [] and SECRET not in out + err
 
 
+@pytest.mark.parametrize(
+    "lessons",
+    [
+        [],
+        [["4.1", {}]],
+        {SECRET: {}},
+        {"4.1": []},
+        {"4.1": {SECRET: {"skill": "", "representations": []}}},
+        {"4.1": {"01": {"skill": "", "representations": []}}},
+        {"4.1": {"1": {"skill": SECRET}}},
+        {"4.1": {"1": {"skill": 5, "representations": []}}},
+        {"4.1": {"1": {"skill": "", "representations": [SECRET]}}},
+        {"4.1": {"1": {"skill": "", "representations": ["جبري", "جبري"]}}},
+    ],
+)
+def test_malformed_existing_file_is_refused_before_the_server(tmp_path, monkeypatch, capsys, lessons):
+    book = toy(tmp_path)
+    path = book.output("example_skills")
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "course": "g99-test-s2",
+                "status": "draft",
+                "approved": "",
+                "lessons": lessons,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    before = path.read_bytes()
+    started = _fake_server(monkeypatch, Ask())
+    assert main([str(tmp_path), "example_skills"]) == 8
+    out, err = capsys.readouterr()
+    assert started == [] and path.read_bytes() == before
+    assert "غير صالح" in err and SECRET not in out + err
+
+
 def test_missing_course_is_a_clear_error(tmp_path, monkeypatch, capsys):
     toy(tmp_path, example_skills={})
     started = _fake_server(monkeypatch, Ask())

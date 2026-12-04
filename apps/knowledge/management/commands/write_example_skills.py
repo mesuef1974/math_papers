@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from apps.knowledge.domain.contract import COURSES_DIR, MANIFEST, read_course_dir
 from apps.knowledge.domain.example_skills import merge_skills, validate_skills
 from apps.knowledge.domain.init_lessons import lesson_file_name
+from apps.knowledge.domain.schemas import LessonData
 
 from .init_course_lessons import _dump, _json, _reason, _write_atomic
 
@@ -38,6 +39,10 @@ class Command(BaseCommand):
         old: dict[str, dict[str, Any]] = {}
         for path in sorted((target / "lessons").glob("lesson_*.json")):
             lesson = _json(path, f"ملف الدرس {path.name}")
+            try:
+                LessonData.model_validate(lesson)  # رمز الدرس وأرقام أمثلته مضمونة قبل استعمالها
+            except ValidationError as error:
+                raise CommandError(f"ملف الدرس {path.name}: {_reason(error)}") from None
             old[lesson["lesson"]] = lesson
         known = {code: {e["number"] for e in lesson.get("examples", [])} for code, lesson in old.items()}
         try:

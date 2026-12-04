@@ -19,25 +19,47 @@ MAX_SKILL = 160
 _NUMBER = re.compile(r"^[1-9][0-9]*$")
 
 
-def _entry(where: str, entry: Any) -> dict[str, Any]:
+def _shape(where: str, entry: Any) -> None:
     if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS:
         raise ValueError(f"{where}: مفتاحا المدخل skill وrepresentations وحدهما")
-    skill = entry["skill"]
-    if not isinstance(skill, str) or not skill.strip():
-        raise ValueError(f"{where}: مهارة فارغة أو ليست نصًا")
-    skill = skill.strip()
+    if not isinstance(entry["skill"], str):
+        raise ValueError(f"{where}: المهارة ليست نصًا")
+    found = entry["representations"]
+    if not isinstance(found, list) or not all(isinstance(x, str) and x in REPRESENTATIONS for x in found):
+        raise ValueError(f"{where}: تمثيلات المثال قائمة من {'، '.join(REPRESENTATIONS)}")
+    if len(set(found)) != len(found):
+        raise ValueError(f"{where}: تمثيل مكرر")
+
+
+def check_shape(lessons: Any) -> None:
+    """شكل قاموس الدروس في ملف المهارات، مسودةً كان (المهارة قد تفرغ) أو معتمدًا: رموز «وحدة.درس»، وأرقام أمثلة
+    موجبة بلا أصفار بادئة، ومدخلات بمفتاحيها ونوعيهما. يشترك فيه الأمر ومرحلة `example_skills` في `tools/extraction`."""
+    if not isinstance(lessons, dict):
+        raise ValueError("ملف المهارات بلا قاموس دروس")
+    for code, entries in lessons.items():
+        # الرمز غير المطابق للنمط لا يُردَّد: قد يكون نصًا وُضع في غير موضعه
+        if not re.match(LESSON_CODE, code):
+            raise ValueError("ملف المهارات: رمز درس لا يطابق «وحدة.درس»")
+        if not isinstance(entries, dict):
+            raise ValueError(f"الدرس {code}: أمثلته ليست قاموسًا")
+        for number, entry in entries.items():
+            if not _NUMBER.match(number):
+                raise ValueError(f"الدرس {code}: رقم مثال غير صالح")
+            _shape(f"الدرس {code} المثال {number}", entry)
+
+
+def _entry(where: str, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """مدخل معتمد بعد `check_shape`: مهارة غير فارغة في حدها تمر بـ `safe_text`."""
+    skill = entry["skill"].strip()
+    if not skill:
+        raise ValueError(f"{where}: مهارة فارغة")
     if len(skill) > MAX_SKILL:
         raise ValueError(f"{where}: مهارة أطول من {MAX_SKILL} محرفًا")
     try:
         safe_text(skill)
     except ValueError as error:
         raise ValueError(f"{where}: {error}") from None  # رسائل safe_text بلا النص
-    found = entry["representations"]
-    if not isinstance(found, list) or not all(isinstance(x, str) and x in REPRESENTATIONS for x in found):
-        raise ValueError(f"{where}: تمثيلات المثال قائمة من {'، '.join(REPRESENTATIONS)}")
-    if len(set(found)) != len(found):
-        raise ValueError(f"{where}: تمثيل مكرر")
-    return {"skill": skill, "representations": list(found)}
+    return {"skill": skill, "representations": list(entry["representations"])}
 
 
 def validate_skills(
@@ -56,21 +78,13 @@ def validate_skills(
         raise ValueError(f"ملف المهارات لم يُعتمد (الحالة المطلوبة {APPROVED})")
     if not isinstance(data["approved"], str) or not data["approved"].strip():
         raise ValueError("ملف المهارات بلا نص اعتماد")
-    if not isinstance(data["lessons"], dict):
-        raise ValueError("ملف المهارات بلا قاموس دروس")
+    check_shape(data["lessons"])
     out: dict[str, dict[int, dict[str, Any]]] = {}
     for code, entries in data["lessons"].items():
-        # الرمز غير المطابق للنمط لا يُردَّد: قد يكون نصًا وُضع في غير موضعه
-        if not re.match(LESSON_CODE, code):
-            raise ValueError("ملف المهارات: رمز درس لا يطابق «وحدة.درس»")
         if code not in lessons:
             raise ValueError(f"الدرس {code}: ليس من دروس المقرر")
-        if not isinstance(entries, dict):
-            raise ValueError(f"الدرس {code}: أمثلته ليست قاموسًا")
         out[code] = {}
         for number, entry in entries.items():
-            if not _NUMBER.match(number):
-                raise ValueError(f"الدرس {code}: رقم مثال غير صالح")
             if int(number) not in lessons[code]:
                 raise ValueError(f"الدرس {code}: المثال {number} ليس من أمثلة الدرس")
             out[code][int(number)] = _entry(f"الدرس {code} المثال {number}", entry)

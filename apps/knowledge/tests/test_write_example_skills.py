@@ -7,6 +7,7 @@ import pytest
 from django.core.management import CommandError, call_command
 
 from apps.knowledge.domain.contract import read_course_dir
+from apps.knowledge.management.commands.init_course_lessons import _dump
 from apps.knowledge.services import load_contract
 
 from .fabricated_course import FAKE, write_fake_course
@@ -143,9 +144,37 @@ def test_bad_file_writes_nothing_and_never_echoes_a_skill(courses, tmp_path, ove
     assert SECRET[:8] not in str(info.value)
 
 
+def test_unchanged_lesson_keeps_its_bytes_on_the_first_run(courses, tmp_path):
+    """درس كتبه `init_course_lessons` وقيمه مطابقة للملف لا يُعاد كتابته، فبايتاته كما هي من أول تشغيل."""
+    path = courses / FAKE / "lessons" / "lesson_4_1.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["examples"] = [
+        {**data["examples"][0], "skill": "يحسب مساحة", "representations": ["جبري", "بياني"]},
+        {**data["examples"][1], "skill": "يجد قيمة", "representations": []},
+    ]
+    path.write_bytes(_dump(data, 1))
+    before = snapshot(courses)
+    out, _ = run(courses, tmp_path, document())
+    assert snapshot(courses) == before
+    assert "دروس محدَّثة 0، بلا تغيير 1" in out and "أمثلة كُتبت 0، بلا تغيير 2" in out
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [{"source": "extracted", "examples": []}, [], {"lesson": "4.2", "examples": [{"page": 9}]}],
+)
+def test_malformed_lesson_file_is_a_command_error(courses, tmp_path, broken):
+    (courses / FAKE / "lessons" / "lesson_4_2.json").write_text(json.dumps(broken), encoding="utf-8")
+    before = snapshot(courses)
+    with pytest.raises(CommandError, match="lesson_4_2.json") as info:
+        run(courses, tmp_path, document(lessons=entry()))
+    assert snapshot(courses) == before
+    assert SECRET[:8] not in str(info.value)
+
+
 def test_missing_file_writes_nothing(courses, tmp_path):
     before = snapshot(courses)
-    with pytest.raises(CommandError):
+    with pytest.raises(CommandError, match="absent.json") as info:
         call_command(
             "write_example_skills",
             FAKE,
@@ -153,6 +182,7 @@ def test_missing_file_writes_nothing(courses, tmp_path):
             courses_dir=str(courses),
         )
     assert snapshot(courses) == before
+    assert SECRET[:8] not in str(info.value)
 
 
 def test_skill_never_reaches_output(courses, tmp_path, capsys):
