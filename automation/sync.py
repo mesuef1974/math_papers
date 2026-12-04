@@ -5,8 +5,9 @@
     python automation/sync.py --worktrees                      # أشجار وفروع البطاقات المنتهية (عرض فقط)
 
 البطاقة تُطابَق بفرعها `card/<المعرّف>`. طلب مدموج ← `merged`، وطلب مفتوح لبطاقة لم تسجّله ← `pr_opened`.
-طلب أُغلق بلا دمج يُذكر ولا يُكتب له حدث: إلغاء البطاقة قرار. `deployed` لا يُعرف من GitHub (النشر على
-Railway) فيبقى حدثًا يدويًا. المشغّل يستدعي `quiet()` في كل تشغيل، وبلا بطاقة معلّقة لا يُستدعى gh.
+طلب أُغلق بلا دمج يُذكر ولا يُكتب له حدث: إلغاء البطاقة قرار. `deployed` و`blocked` (المرحلة 5) من حالات
+نشر Railway على GitHub لإيداع الدمج، أو من نشر لاحق ناجح يحتويه. المشغّل يستدعي `quiet()` في كل تشغيل، وبلا
+بطاقة معلّقة لا يُستدعى gh.
 `--worktrees` لا يحذف شيئًا: الحذف بيد المالك.
 """
 
@@ -28,6 +29,10 @@ DONE_STATES = ("merged", "deployed", "cancelled")
 BRANCH_PREFIX = "card/"
 PR_FIELDS = "number,state,url,headRefName,mergedAt,mergeCommit"
 DEPLOY_WINDOW = timedelta(hours=24)  # بطاقة دُمجت قبلها لا يُسأل عن نشرها كل خمس دقائق
+DEPLOY_STAGE = 5  # مرحلة اللوحة التي يُحجب فيها النشر
+CONTAINS = ("ahead", "identical")  # حالة compare/<دمج>...<منشور> حين يحتوي المنشور إيداع الدمج
+FAILED = {"failure", "error"}
+TERMINAL = FAILED | {"success"}  # حالات نشر محسومة؛ غيرها (in_progress، queued) لم يُحسم
 PR_LIMIT = "500"
 
 
@@ -84,31 +89,74 @@ def apply(rows: list[tuple[str, str | None, dict | None]]) -> list[str]:
 
 
 def awaiting_deploy(now: datetime | None = None) -> list[str]:
+    """بطاقات دُمجت، أو حُجب نشرها (المرحلة 5)، ضمن النافذة: يُسأل عن نشرها حتى يُحسم.
+
+    المحجوبة تُسأل لأن نشرًا لاحقًا ناجحًا قد يحتوي إيداعها بعد حجبها.
+    """
     now = now or datetime.now(UTC)
-    return [
-        card
-        for card in ledger.cards_in("merged")
-        if now - datetime.fromisoformat(ledger.state(card)["at"]) <= DEPLOY_WINDOW
-    ]
+    rows = []
+    for card in ledger.cards_in("merged", "blocked"):
+        last = ledger.state(card)
+        if last["event"] == "blocked" and last.get("stage") != DEPLOY_STAGE:
+            continue
+        if now - datetime.fromisoformat(last["at"]) <= DEPLOY_WINDOW:
+            rows.append(card)
+    return rows
+
+
+def gh_api(path: str, jq: str) -> str:
+    proc = run(["gh", "api", path, "--jq", jq])
+    if proc.returncode != 0:
+        raise RuntimeError("gh api فشل")  # يظهر في نبض المشغّل «تعذّرت»
+    return proc.stdout
+
+
+def repo_path(repo: str | None) -> str:
+    return f"repos/{repo or '{owner}/{repo}'}"
 
 
 def deploy_states(sha: str, repo: str | None) -> set[str]:
     """حالات نشر Railway لهذا الإيداع كما يكتبها على GitHub؛ فارغة = لا نشر بعد."""
-    base = f"repos/{repo or '{owner}/{repo}'}/deployments"
-    found = run(["gh", "api", f"{base}?sha={sha}", "--jq", ".[].id"])
+    base = f"{repo_path(repo)}/deployments"
     states: set[str] = set()
-    if found.returncode != 0:
-        raise RuntimeError("gh api فشل")  # يظهر في نبض المشغّل «تعذّرت»
-    for deployment in found.stdout.split():
-        proc = run(["gh", "api", f"{base}/{deployment}/statuses", "--jq", ".[].state"])
-        if proc.returncode != 0:
-            raise RuntimeError("gh api فشل")
-        states |= set(proc.stdout.split())
+    for deployment in gh_api(f"{base}?sha={sha}", ".[].id").split():
+        states |= set(gh_api(f"{base}/{deployment}/statuses", ".[].state").split())
     return states
 
 
+def later_deploy(sha: str, repo: str | None) -> tuple[str, str] | None:
+    """نشر إيداع آخر يحتوي `sha`: ("success"، إيداعه) أو ("pending"، إيداعه) لنشر لم يُحسم بعد، أو None.
+
+    Railway يتخطّى نشر إيداع أُلغي CI عليه بدفع لاحق إلى main («CI check suite failed»)، أو يفشل نشره
+    ثم ينجح نشر إيداع بعده: محتوى الدمج عندها في الإنتاج. ونشر الإيداع اللاحق يُنشأ لحظة دفعه «in_progress»
+    حتى يكمل CI، فما دام لم يُحسم لا يُحجب الدمج ولا يُشعَر بفشل. النشرات من الأحدث وتاريخ main خطي،
+    فأحدث نشر ناجح يكفي: ما لا يحتويه لا يحتويه ما قبله.
+    """
+    base = repo_path(repo)
+    pending = []
+    for line in gh_api(f"{base}/deployments", '.[] | "\\(.id) \\(.sha)"').splitlines():
+        deployment, deployed = line.split()
+        if deployed == sha:
+            continue
+        states = set(gh_api(f"{base}/deployments/{deployment}/statuses", ".[].state").split())
+        if "success" in states:
+            if contains(deployed, sha, base):
+                return "success", deployed
+            break
+        if not states & TERMINAL:
+            pending.append(deployed)
+    return next((("pending", d) for d in pending if contains(d, sha, base)), None)
+
+
+def contains(deployed: str, sha: str, base: str) -> bool:
+    return gh_api(f"{base}/compare/{sha}...{deployed}", ".status").strip() in CONTAINS
+
+
 def apply_deploys(cards: list[str], prs: list[dict], repo: str | None) -> list[str]:
-    """النجاح ← `deployed`، والفشل ← `blocked` مع إشعار؛ ما لم يُحسم يبقى للدورة التالية."""
+    """النجاح، أو نشر لاحق ناجح يحتوي الدمج ← `deployed`؛ الفشل بلا ذلك ← `blocked` مع إشعار مرة واحدة.
+
+    ما لم يُحسم، ومنه فشلٌ ينتظر نشرًا لاحقًا يحتويه، يبقى للدورة التالية.
+    """
     written = []
     for card in cards:
         _, pr = decide("merged", [p for p in prs if p.get("headRefName") == BRANCH_PREFIX + card])
@@ -116,10 +164,18 @@ def apply_deploys(cards: list[str], prs: list[dict], repo: str | None) -> list[s
         if not sha:
             continue
         states = deploy_states(sha, repo)
+        later = None if "success" in states else later_deploy(sha, repo)
         if "success" in states:
             ledger.append(card, "deployed", pr=pr["number"], url=pr.get("url", ""), note="sync")
-        elif states & {"failure", "error"}:
-            ledger.append(card, "blocked", reason="فشل النشر على Railway", url=pr.get("url", ""), stage=5)
+        elif later and later[0] == "success":
+            note = f"sync: ضمن نشر {later[1][:8]} الناجح"
+            ledger.append(card, "deployed", pr=pr["number"], url=pr.get("url", ""), note=note)
+        elif later:
+            continue  # نشر لاحق يحتويه لم يُحسم: لا حجب ولا إشعار بعد
+        elif states & FAILED and ledger.state(card)["event"] != "blocked":
+            ledger.append(
+                card, "blocked", reason="فشل النشر على Railway", url=pr.get("url", ""), stage=DEPLOY_STAGE
+            )
             notify.send("المشغّل: فشل النشر", f"{card} (#{pr['number']})")
         else:
             continue
