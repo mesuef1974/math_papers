@@ -1,6 +1,6 @@
 """سطر أوامر الخط: python -m tools.extraction <مجلد الكتاب> <مرحلة> [...]
 
-مراحل الرؤية (خادم llama محلي يُشغَّل ويُغلق آليًا؛ مستأنَفة، وخارج `all` وأختامها): vision_pages، vision_examples، vision_vocab، reps (انظر `vision.py` و`reps.py`)؛ وتقبل `--pages A Z` و`--lessons 1.1 ...`.
+مراحل الرؤية (خادم llama محلي يُشغَّل ويُغلق آليًا؛ مستأنَفة، وخارج `all` وأختامها): vision_pages، vision_examples، vision_vocab، reps، example_skills (انظر `vision.py` و`reps.py` و`example_skills.py`؛ الأخيرة مسودة مهارات يعتمدها المالك، ورفض إعدادها أو ملفها المعتمد رمز الخروج 8)؛ وتقبل `--pages A Z` و`--lessons 1.1 ...`.
 المراحل: validate (فحص book.yaml)، ocr (تصيير وقراءة؛ ببيئة guide_extract)، tables (جدول تحليل التمارين)، layout، images، objectives، examples، fusion (دمج OCR والرؤية والجدول)، checks، lesson (سجل الدرس)، all
 (الأربع الأخيرة بعد layout؛ وtables قبل layout حين layout.anchor=analysis). وخارج `all`: printed_pages (جدول الصفحات المطبوعة من صناديق OCR؛ غير الرتيب يُرفض برمز الخروج 6)
 وexercise_try (ربط الأمثلة بتدريباتها من سطر «حاول أن تحل التمرين N»؛ ببيئة guide_extract) وexercise_badges (ربط التدريبات
@@ -26,6 +26,7 @@ from typing import Any
 from . import (
     checks,
     corrections,
+    example_skills,
     example_text,
     examples,
     exercise_badges,
@@ -352,9 +353,14 @@ def _with_vision(book: Book, stage: str, run: Callable[[Any], dict[str, Any]]) -
         print(json.dumps(run(llama.asker(server)), ensure_ascii=False))
 
 
-def run_vision_stage(book: Book, name: str, pages: list[int] | None, lessons: list[str] | None) -> None:
+def run_vision_stage(
+    book: Book, name: str, pages: list[int] | None, lessons: list[str] | None, force: bool = False
+) -> None:
     print(f"== {name}")
-    if name == "vision_pages":
+    if name == "example_skills":
+        plan = example_skills.prepare(book, lessons, force)  # الرفض قبل تشغيل الخادم
+        _with_vision(book, name, lambda ask: example_skills.run(book, ask, plan))
+    elif name == "vision_pages":
         first, last = pages or [1, book["pages"]]
         _with_vision(book, "pages", lambda ask: vision.run_pages(book, ask, first, last))
     elif name == "vision_examples":
@@ -371,7 +377,7 @@ def run_vision_stage(book: Book, name: str, pages: list[int] | None, lessons: li
         _with_vision(book, "reps", lambda ask: reps.run(book, ask))
 
 
-VISION_STAGES = ("vision_pages", "vision_examples", "vision_vocab", "reps")
+VISION_STAGES = ("vision_pages", "vision_examples", "vision_vocab", "reps", "example_skills")
 
 STAGES: dict[str, Callable[[Book], Any]] = {
     "ocr": stage_ocr,
@@ -430,7 +436,9 @@ def main(argv: list[str] | None = None) -> int:
         metavar=("من", "إلى"),
         help="نطاق صفحات لمرحلتي vision_pages وvision_vocab",
     )
-    ap.add_argument("--lessons", nargs="+", help="دروس vision_examples (مثل 1.1 1.2)؛ الافتراضي كلها")
+    ap.add_argument(
+        "--lessons", nargs="+", help="دروس vision_examples وexample_skills (مثل 1.1 1.2)؛ الافتراضي كلها"
+    )
     ap.add_argument("--force", action="store_true", help="يتجاوز أختام المراحل ويعيد التشغيل")
     args = ap.parse_args(argv)
     try:
@@ -443,7 +451,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.stage in VISION_STAGES:
         try:
-            run_vision_stage(book, args.stage, args.pages, args.lessons)
+            run_vision_stage(book, args.stage, args.pages, args.lessons, args.force)
+        except example_skills.ExampleSkillsError as e:
+            print(f"مهارات الأمثلة: {e}", file=sys.stderr)
+            return 8
         except (OSError, RuntimeError) as e:
             print(f"تعذّر تشغيل الرؤية: {e}", file=sys.stderr)
             return 4
