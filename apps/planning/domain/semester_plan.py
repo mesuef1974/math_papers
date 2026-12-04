@@ -106,8 +106,8 @@ def _entry(raw: dict) -> PlanEntry:
         raise PlanningError(f"بند بلا حصص في الخطة: {entry.key}")
     if kind == "lesson" and not entry.lesson:
         raise PlanningError("بند درس بلا رمز")
-    if kind == "quiz" and entry.unit not in (1, 2, 3):
-        raise PlanningError("اختبار وحدة بلا رقم وحدة صالح")
+    if kind == "quiz" and (entry.unit is None or entry.unit < 1):
+        raise PlanningError("اختبار وحدة بلا رقم وحدة صالح")  # وحدته من دروس المقرر: `check_catalog`
     return entry
 
 
@@ -242,10 +242,15 @@ def parse_slots(rows: Iterable[tuple[str, int]]) -> tuple[Slot, ...]:
 
 
 def check_catalog(plan: TermPlan, lessons: Collection[str], examples: dict[str, Collection[int]]) -> None:
-    """الدروس والأمثلة المذكورة في الخطة موجودة في كتالوج المقرر (دروسه وأمثلتها، من فهرس مشتق أو معرفة بصياغتنا)."""
+    """الدروس والأمثلة المذكورة في الخطة موجودة في كتالوج المقرر (دروسه وأمثلتها، من فهرس مشتق أو معرفة بصياغتنا)،
+    ووحدة كل اختبار وحدة من وحدات دروسه (الفصل الثاني يبدأ بوحدة غير الأولى)."""
     unknown = sorted((set(plan.lessons()) | plan.enrichment_lessons) - set(lessons))
     if unknown:
         raise PlanningError(f"دروس غير موجودة في الفهرس: {unknown}")
+    units = {int(code.split(".")[0]) for code in lessons}
+    stray = sorted({e.unit for w in plan.weeks for e in w.entries if e.kind == "quiz"} - units)
+    if stray:
+        raise PlanningError(f"اختبار وحدة لا دروس لها في المقرر: {stray}")
     for lesson, numbers in plan.enrichment_examples.items():
         missing = sorted(set(numbers) - set(examples.get(lesson, ())))
         if missing:

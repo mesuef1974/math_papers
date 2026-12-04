@@ -13,6 +13,7 @@ from apps.knowledge.domain.contract import COURSES_DIR
 from apps.knowledge.domain.sources import COMPETENCIES, CORE_VALUES
 from apps.planning.domain.calendar_engine import PlanningError, Slot, allocate, sessions
 from apps.planning.domain.semester_plan import (
+    check_catalog,
     load_term_plan,
     ministry_slots,
     ministry_weekly,
@@ -121,6 +122,28 @@ def test_enrichment_overlap_is_rejected(tmp_path):
     bad.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(PlanningError):
         load_term_plan(bad)
+
+
+def _with_quiz_unit(tmp_path, unit):
+    data = json.loads(PLAN_FILE.read_text(encoding="utf-8"))
+    quiz = next(e for w in data["weeks"] for e in w["items"] if e["kind"] == "quiz")
+    quiz["unit"] = unit
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_quiz_unit_comes_from_the_course_lessons_not_a_fixed_first_term_range(tmp_path):
+    """الفصل الثاني يبدأ بالوحدة 4: اختبار الوحدة 4 صالح في مقرر فيه دروسها، ومرفوض في مقرر بلا دروسها."""
+    plan = load_term_plan(_with_quiz_unit(tmp_path, 4))
+    codes = [*plan.lessons(), *plan.enrichment_lessons]
+    examples = dict(plan.enrichment_examples)
+    check_catalog(plan, [*codes, "4.1"], examples)
+    with pytest.raises(PlanningError, match="لا دروس لها"):
+        check_catalog(plan, codes, examples)
+    for unit in (0, None):
+        with pytest.raises(PlanningError, match="رقم وحدة صالح"):
+            load_term_plan(_with_quiz_unit(tmp_path, unit))
 
 
 def test_parse_slots_rejects_unknown_duplicate_and_empty():
