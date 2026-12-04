@@ -179,7 +179,12 @@ def test_branch_touching_a_guard_is_blocked_before_the_check_runs(world, monkeyp
 
 @pytest.mark.parametrize(
     "path",
-    [".github/workflows/quality-gate.yml", ".claude/hooks/guard_git.py", "automation/runner.py"],
+    [
+        ".github/workflows/quality-gate.yml",
+        ".claude/hooks/guard_git.py",
+        "automation/runner.py",
+        ".railway/railway.ts",
+    ],
 )
 def test_ci_hooks_and_the_runner_itself_are_guarded(path):
     assert runner.path_forbidden(path, runner.ALWAYS_FORBIDDEN)
