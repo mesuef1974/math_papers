@@ -340,7 +340,7 @@ def test_all_decks_preps_and_packages_pass_their_criteria():
         assert not any(package_problems(prep, check_items.period_items(prep), package, blocked).values()), (
             where
         )
-        if where in CHANGED:
+        if where in CHANGED | CHANGED_WITHOUT_GRAPH:
             data = build_period_pptx(deck)
             assert not [r for r in check_pptx(data, build_period_pptx(deck)) if r.status == FAIL], where
 
