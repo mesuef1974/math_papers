@@ -30,7 +30,7 @@ from apps.papers.word.builder import (
     work_lines,
 )
 from apps.papers.word.graph_png import render_graph
-from apps.papers.word.omml import split_array, to_omml
+from apps.papers.word.omml import FUNCTIONS, split_array, to_omml
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
@@ -59,15 +59,25 @@ STRUCTURAL = {"begin", "end", "hline", "left", "lim", "frac", "dfrac", "sqrt", "
 
 
 def test_every_command_in_the_generators_converts_to_a_symbol_not_its_name():
-    """أمر LaTeX لا يعرفه المحوّل يُكتب باسمه نصًّا (\\angle كانت «angle»)؛ كل أمر في المولّدات له رمز."""
+    """أمر LaTeX لا يعرفه المحوّل يُكتب باسمه نصًّا (\\angle كانت «angle»، و\\int «int»)؛ كل أمر في المولّدات له رمز:
+    الأوامر من نصوص الشيفرة ومن مخرجات كل صيغة (السلاسل الخام وطابعة sympy لا تظهر في النصوص المزدوجة الشرطة)."""
+    import random
     from pathlib import Path
+
+    from apps.papers.domain.generators import REGISTRY
 
     domain = Path(__file__).resolve().parents[1] / "domain"
     names = set()
     for source in domain.glob("*.py"):
         names |= set(re.findall(r"\\\\([A-Za-z]+)", source.read_text(encoding="utf-8")))
-    assert "angle" in names
-    for name in sorted(names - STRUCTURAL):
+    for fns in REGISTRY.values():
+        for fn in fns:
+            for seed in range(3):
+                problem = fn(random.Random(seed))  # noqa: S311 — عينات ثابتة
+                for text in (problem.stem, problem.answer, *problem.wrong, *problem.steps):
+                    names |= set(re.findall(r"\\([A-Za-z]+)", text))
+    assert {"angle", "int"} <= names
+    for name in sorted(names - STRUCTURAL - FUNCTIONS):  # الدالة تُكتب باسمها قائمًا عمدًا (sin، ln)
         text = "".join(parse(f"\\{name} A").itertext())
         assert name not in text, name
     assert "∠" in "".join(parse(r"\angle K").itertext())

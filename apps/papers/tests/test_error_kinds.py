@@ -1,11 +1,11 @@
-"""وسم المشتتات بنوع الخطأ: كل صيغة موسومة (العاشر كله، والثاني عشر في generators.py) تعطي أنواعًا توازي مشتتاتها."""
+"""وسم المشتتات بنوع الخطأ: كل صيغة موسومة (العاشر كله، والثاني عشر بفصليه) تعطي أنواعًا توازي مشتتاتها."""
 
 import random
 import re
 
 import pytest
 
-from apps.curriculum.courses import DEFAULT_COURSE, GRADE10_SLUG
+from apps.curriculum.courses import DEFAULT_COURSE, GRADE10_SLUG, GRADE12_S2_SLUG
 from apps.papers.domain.generators import ERROR_KINDS, REGISTRY, Problem, tagged_wrongs
 
 TAGGED_LESSONS = tuple(sorted(lesson for course, lesson in REGISTRY if course == GRADE10_SLUG))
@@ -13,15 +13,24 @@ SEEDS = range(40)
 G12_TAGGED_LESSONS = tuple(
     f"{unit}.{n}" for unit, last in ((1, 4), (2, 9), (3, 5)) for n in range(1, last + 1)
 )
-TAGGED = [
-    pytest.param(fn, id=f"{lesson}-{fn.__name__}")
-    for lesson in TAGGED_LESSONS
-    for fn in REGISTRY[(GRADE10_SLUG, lesson)]
-] + [
-    pytest.param(fn, id=f"g12-{lesson}-{fn.__name__}")
-    for lesson in G12_TAGGED_LESSONS
-    for fn in REGISTRY.get((DEFAULT_COURSE, lesson), [])
-]
+TAGGED = (
+    [
+        pytest.param(fn, id=f"{lesson}-{fn.__name__}")
+        for lesson in TAGGED_LESSONS
+        for fn in REGISTRY[(GRADE10_SLUG, lesson)]
+    ]
+    + [
+        pytest.param(fn, id=f"g12-{lesson}-{fn.__name__}")
+        for lesson in G12_TAGGED_LESSONS
+        for fn in REGISTRY.get((DEFAULT_COURSE, lesson), [])
+    ]
+    + [
+        pytest.param(fn, id=f"g12s2-{lesson}-{fn.__name__}")
+        for (course, lesson), fns in sorted(REGISTRY.items())
+        if course == GRADE12_S2_SLUG
+        for fn in fns
+    ]
+)
 
 
 def test_every_tagged_lesson_has_variants():

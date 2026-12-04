@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from apps.curriculum.courses import GRADE10_SLUG, GRADE12_SLUG
+from apps.curriculum.courses import GRADE10_SLUG, GRADE12_S2_SLUG, GRADE12_SLUG
 from apps.knowledge.domain.contract import read_source
 from apps.knowledge.selectors import course_index
 from apps.papers import services
@@ -65,15 +65,15 @@ def test_every_part_of_the_grade10_exam_carries_its_book_source(form):
         assert LABEL.match(label) and re.search(f"مثال {number}(،|$)", label), label
 
 
-def test_every_grade12_variant_declares_an_example_of_its_lesson_outside_enrichment():
-    """صيغ الثاني عشر كلها برقم مثال من أمثلة درسها في دروس المعرفة، ولا مثال إثرائي ولا درس إثرائي."""
-    plan = read_source(GRADE12_SLUG).term_plan.to_domain(1)
-    assert out_of_scope(GRADE12_SLUG, plan.enrichment_lessons, plan.enrichment_examples) == []
-    examples = {
-        lesson.lesson: {e.number for e in lesson.examples} for lesson in read_source(GRADE12_SLUG).profiles
-    }
-    declared = {key: n for key, n in SKILL_EXAMPLES.items() if key[0] == GRADE12_SLUG}
-    assert len(declared) == sum(len(fns) for (course, _), fns in REGISTRY.items() if course == GRADE12_SLUG)
+@pytest.mark.parametrize(("course", "semester"), [(GRADE12_SLUG, 1), (GRADE12_S2_SLUG, 2)])
+def test_every_grade12_variant_declares_an_example_of_its_lesson_outside_enrichment(course, semester):
+    """صيغ الثاني عشر بفصليه كلها برقم مثال من أمثلة درسها في دروس المعرفة، ولا مثال إثرائي ولا درس إثرائي."""
+    plan = read_source(course).term_plan.to_domain(semester)
+    assert out_of_scope(course, plan.enrichment_lessons, plan.enrichment_examples) == []
+    examples = {lesson.lesson: {e.number for e in lesson.examples} for lesson in read_source(course).profiles}
+    declared = {key: n for key, n in SKILL_EXAMPLES.items() if key[0] == course}
+    assert declared
+    assert len(declared) == sum(len(fns) for (owner, _), fns in REGISTRY.items() if owner == course)
     for (_, lesson, name), number in declared.items():
         assert number in examples[lesson], (lesson, name, number)
 
