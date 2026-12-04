@@ -202,6 +202,7 @@ class Book:
             "student_try": "student_try.json",
             "student_text": "student_text.json",
             "example_text": "example_text.json",
+            "example_skills": "example_skills.json",
         }
         outputs = self.cfg.get("outputs", {})
         # generic_<اسم> يتقدم على <اسم> حين يشترك الكتاب مع أدوات قديمة في الملف نفسه بصيغة مختلفة

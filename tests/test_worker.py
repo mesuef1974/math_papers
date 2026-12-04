@@ -93,9 +93,10 @@ def test_worker_ping_reports_a_live_worker(settings, monkeypatch):
     assert "العامل يعمل: pong" in out.getvalue()
 
 
-def test_worker_script_named_in_railway_toml_exists_and_refuses_to_start_without_redis():
+def test_worker_script_named_in_railway_iac_exists_and_refuses_to_start_without_redis():
     script = ROOT / "scripts" / "railway-worker.sh"
-    assert "scripts/railway-worker.sh" in (ROOT / "railway.toml").read_text(encoding="utf-8")
+    railway_ts = (ROOT / ".railway" / "railway.ts").read_text(encoding="utf-8")
+    assert "scripts/railway-worker.sh" in iac_service(railway_ts, "worker")
     text = script.read_text(encoding="utf-8")
     assert "exec celery -A config worker" in text
     assert text.index("REDIS_URL مطلوب") < text.index("exec celery")
@@ -112,8 +113,11 @@ def test_railway_iac_runs_celery_on_the_worker_and_keeps_variables_out_of_code()
     text = (ROOT / ".railway" / "railway.ts").read_text(encoding="utf-8")
     web, worker = iac_service(text, "web"), iac_service(text, "worker")
     assert 'start: "bash scripts/railway-release.sh"' in web
-    assert 'preDeploy: ["bash", "scripts/railway-predeploy.sh"]' in web and 'healthcheck: "/health/"' in web
+    # نص واحد كما في الخدمة: المصفوفة ذات العنصرين لم يُعرف كيف ينفّذها Railway.
+    assert 'preDeploy: "bash scripts/railway-predeploy.sh"' in web and 'healthcheck: "/health/"' in web
     assert 'start: "bash scripts/railway-worker.sh"' in worker
     assert "preDeploy" not in worker and "healthcheck" not in worker
     assert "variables: { managed: false }" in text
     assert "env:" not in text and "preserve(" not in text
+    # Railway توقف عن قراءة railway.toml في 2026-12-01: عودته مصدر ثانٍ للإعداد لا يُطبَّق.
+    assert not (ROOT / "railway.toml").exists()

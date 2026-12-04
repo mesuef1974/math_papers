@@ -279,13 +279,33 @@ python -m tools.extraction <مجلد الكتاب> student_text
 و`continuation` (`dst` و`groups` بمصادر مرتبة وأسئلة، وعتبات الصورة). `reps.run` يشغّل الكل مستأنَفًا، و`reps.evaluate` يقيس الإصدارات على
 الذهبي. تُشغَّل بـ `python -m tools.extraction <كتاب> reps` فوق خادم الرؤية أدناه.
 
+## مهارات الأمثلة بالرؤية (`example_skills.py`)
+
+لمقرر من كتاب بلا دروس بصياغتنا: مسودة مهارة كل مثال وتمثيلاته، لتُكتب منها أهداف التحضير.
+
+    python -m tools.extraction <مجلد الكتاب> example_skills [--lessons 4.1 4.2 ...] [--force]
+
+المدخل مقاطع `dirs.<student_clips.target>` (افتراضه `examples_student`)، ويُسأل عن المقطع الأول لكل مثال لا تتماته: المهارة بسؤال
+`skill` (جملة تبدأ بمضارع، يُبدَّل من `example_skills.questions`)، والتمثيلات (جدول، بياني، جبري، سياق) بأسئلة `reps` وتصويتها. جواب
+فارغ أو أطول من 160 محرفًا أو يرفضه `schemas.safe_text` يُكتب `""` ويُعدّ في `empty`. الإعداد `example_skills.course` مطلوب.
+
+المخرج `example_skills.json` في مجلد الكتاب خارج المستودع:
+
+    {"schema_version": 1, "course": "<مقرر>", "status": "draft", "approved": "",
+     "lessons": {"4.1": {"1": {"skill": "...", "representations": ["جبري"]}}}}
+
+مستأنَفة (مثال له مدخل لا يُسأل ثانية، ولو كانت مهارته فارغة، إلا بـ `--force`)، و`--lessons` لا يمسّ دروسًا أخرى. الاعتماد للمالك: يراجع
+المهارات ويصححها، ثم يغيّر `status` إلى `approved` ويكتب نصًّا في `approved`. الملف غير المسودة لا تكتب المرحلة فوقه (رمز الخروج 8) إلا
+بـ `--force`، فيعود مسودةً. والملف القائم المخالف الشكل (رمز درس أو رقم مثال أو مدخل بغير مفتاحيه ونوعيهما، بـ `check_shape` في
+`apps/knowledge/domain/example_skills.py` المشترك مع الأمر) يُرفض قبل تشغيل الخادم برمز 8 ولو مع `--force`. مستهلكه `python manage.py write_example_skills <مقرر> --skills <الملف>`. الطباعة أعداد وحدها.
+
 ## مراحل الرؤية وخادمها (`vision.py`، `llama.py`)
 
-أربع مراحل مستأنَفة خارج `all` وأختامها (تُشغَّل وتُغلق خادم llama محليًا آليًا، بلا نافذة): `vision_pages` (أرقام الأمثلة والتمارين ورموز MP لكل
+خمس مراحل مستأنَفة خارج `all` وأختامها (تُشغَّل وتُغلق خادم llama محليًا آليًا، بلا نافذة): `vision_pages` (أرقام الأمثلة والتمارين ورموز MP لكل
 صفحة مصيَّرة → `dirs.vision`؛ `--pages من إلى`)، و`vision_examples` (شارات «مثال» ومقاطع الرأس والمصغّرة وتمثيلات القاعدة → `dirs.badges` و`dirs.crops`؛
-`--lessons 1.1 ...`)، و`vision_vocab` (بطاقة المصطلحات من افتتاحية كل درس → `dirs.vocab`)، و`reps`. المنطق يأخذ `ask(صورة، سؤال، مخطط)` مُحقَنًا
+`--lessons 1.1 ...`)، و`vision_vocab` (بطاقة المصطلحات من افتتاحية كل درس → `dirs.vocab`)، و`reps`، و`example_skills` (أعلاه). المنطق يأخذ `ask(صورة، سؤال، مخطط)` مُحقَنًا
 (`llama.asker`) فيُختبر بجواب مختلق. الإعداد `vision` اختياري: `questions` (بالمعرّف)، `models_for` (حجم النموذج لكل مرحلة؛ الافتراضي pages وvocab
-`small` وexamples وreps `large`)، `examples` (هندسة الشارات: badge وright_x وthumb_x)، `vocab.card_box`، وإعداد المحرك (`engine` و`vendor` و`models_dir`
+`small` وexamples وreps وexample_skills `large`)، `examples` (هندسة الشارات: badge وright_x وthumb_x)، `vocab.card_box`، وإعداد المحرك (`engine` و`vendor` و`models_dir`
 و`models` و`contexts` و`port` و`ttl` و`max_life`؛ الافتراضي محرك LM Studio ومجلد `~/.cache/guide_extract/models`). فشل التشغيل يعيد الرمز 4. على كرت
 8 غ.ب لا تُشغَّل مع PaddleOCR معًا.
 

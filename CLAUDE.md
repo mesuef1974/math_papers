@@ -1,7 +1,7 @@
 # مولّد أوراق الرياضيات
 
 Django 5 + Django Ninja (API تحت `/api/`) + Vue 3 (Vite، Pinia، TypeScript) تُحقن عبر django-vite في `templates/spa.html`.
-PostgreSQL + Redis. النشر على Railway (`railway.toml`).
+PostgreSQL + Redis. النشر على Railway (`.railway/railway.ts`).
 
 ## البنية
 - `config/` إعدادات (base/development/production/testing)، `apps/<app>/` كل تطبيق: `models.py` نحيل، `services.py` كتابة،
@@ -21,7 +21,7 @@ PostgreSQL + Redis. النشر على Railway (`railway.toml`).
 ## ما لا تفعله
 - لا `git push` ولا `gh pr merge` ولا `railway` من الجلسة؛ المشغّل والبوابات يفعلان ذلك. الحارس `.claude/hooks/guard_git.py` يحجب كل `git push` (القاعدة `push-any`، عدا `--dry-run`) إلا بإذن المالك الصريح مكتوبًا في `GUARD_GIT_ALLOW='<الإذن وتاريخه>'`، و`.claude/settings.json` يحجب `gh pr merge` و`railway` في Bash وPowerShell (`tests/test_guard_git.py`).
 - الدمج بعد اعتماد المالك وحده: حين يقول «اعتمد N» وتخضرّ الفحوص يُكتب سطر الاعتماد، ثم `python scripts/merge_gate.py N --repo <المستودع> --enable` يفعّل الدمج التلقائي وGitHub يدمج؛ وإن كان الطلب أخضر كله فلا ينتظر GitHub شيئًا (حالة CLEAN، وعندها يرفض الدمج التلقائي) دمجته البوابة نفسها مربوطًا بالرأس الذي فحصته. ما ترفضه البوابة (مسارات محظورة، فحص فاشل) يبقى دمجًا يدويًا للمالك، ولا التفاف عليها.
-- لا تعديل على `.github/`، `scripts/*gate*`, `security/`, lockfiles, `Dockerfile`, `railway.toml` داخل بطاقة عادية. الحرّاس أنفسهم (`merge_gate.ALWAYS_FORBIDDEN`: ومنها `.claude/hooks/` و`automation/*.py` وسكربتات الفحص) لا يدفعها المشغّل ولا تُدمج آليًا.
+- لا تعديل على `.github/`، `scripts/*gate*`, `security/`, lockfiles, `Dockerfile`, `.railway/` داخل بطاقة عادية. الحرّاس أنفسهم (`merge_gate.ALWAYS_FORBIDDEN`: ومنها `.claude/hooks/` و`automation/*.py` وسكربتات الفحص) لا يدفعها المشغّل ولا تُدمج آليًا.
 
 ## نطاق المحتوى
 - المسائل تُولَّد أصليًا في `apps/papers/domain/generators.py`، ولا يدخل هنا نص من كتاب Savvas أو من الاختبارات أو الخطة الفصلية.

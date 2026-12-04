@@ -22,6 +22,7 @@ MODEL_FOR = {
     "examples": "large",
     "vocab": "small",
     "reps": "large",
+    "example_skills": "large",
 }  # حجم النموذج لكل مرحلة (الإعداد vision.models_for)
 NUMS = schema("n", {"numbers": {"type": "array", "items": {"type": "integer"}}})
 STRS = schema("s", {"items": {"type": "array", "items": {"type": "string"}}})
