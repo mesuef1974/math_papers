@@ -18,7 +18,8 @@ export default defineRailway(() => {
     start: "bash scripts/railway-release.sh",
     healthcheck: "/health/",
     healthcheckTimeout: 120,
-    preDeploy: ["bash", "scripts/railway-predeploy.sh"],
+    // نص واحد كما في الخدمة؛ المصفوفة ذات العنصرين لم يُعرف كيف ينفّذها Railway (البطاقة 20261204-53d7fb).
+    preDeploy: "bash scripts/railway-predeploy.sh",
     replicas: { "europe-west4-drams3a": 1 },
     deploy: { preDeployTimeoutSeconds: 300, restartPolicyMaxRetries: 5 },
   });
