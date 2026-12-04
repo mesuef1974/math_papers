@@ -17,7 +17,7 @@ from sympy.parsing.sympy_parser import (
     standard_transformations,
 )
 
-from apps.curriculum.courses import GRADE10_SLUG
+from apps.curriculum.courses import DEFAULT_COURSE, GRADE10_SLUG, GRADE12_S2_SLUG
 from apps.papers.domain.figure_layout import (
     boxes_overlap,
     segment_hits_box,
@@ -95,6 +95,80 @@ def assert_implicit(c):
     h = mpmath.mpf(10) ** -8
     near = [mpmath.findroot(lambda v, s=s: F(p + s, v), q) for s in (h, -h)]
     assert float((near[0] - near[1]) / (2 * h)) == pytest.approx(float(c["value"]), abs=1e-5)
+
+
+PROBE_POINTS = (-2.7, -1.35, -0.55, 0.45, 1.3, 2.35, 3.6, 4.4, 5.3)
+CHECKED_POINTS = 4  # نقاط تكفي لتمييز الدالة الأصلية، والاشتقاق العددي بدقة 40 رقمًا بطيء
+
+
+def real_points(*exprs):
+    """نقاط الفحص التي تكون فيها كل التعابير معرَّفة حقيقية: يسقط ما خارج المجال (الجذر، اللوغاريتم، الأقطاب)."""
+    mpmath.mp.dps = 40
+    found = []
+    for point in PROBE_POINTS:
+        try:
+            values = [fn(e)(mpmath.mpf(point)) for e in exprs]
+        except (ZeroDivisionError, ValueError):
+            continue
+        if all(mpmath.isfinite(v) and mpmath.im(v) == 0 and abs(v) < 1e12 for v in values):
+            found.append(point)
+    return found
+
+
+def derivative_is(prim, integrand, points, order=1):
+    """مشتقة prim من الرتبة order تساوي integrand عدديًا في كل النقاط، بالاشتقاق العددي لا الرمزي."""
+    return all(
+        abs(mpmath.diff(fn(prim), mpmath.mpf(p), order) - fn(integrand)(mpmath.mpf(p))) < 1e-8 for p in points
+    )
+
+
+def assert_antiderivative(c):
+    points = real_points(c["f"], c["F"])[:CHECKED_POINTS]
+    assert len(points) >= 3, points
+    assert derivative_is(c["F"], c["f"], points, c.get("order", 1))
+    for wrong in c.get("wrongs", ()):
+        assert not derivative_is(wrong, c["f"], real_points(c["f"], wrong), c.get("order", 1)), wrong
+
+
+def satisfies(prim, c):
+    points = real_points(c["f"], prim)[:CHECKED_POINTS]
+    return (
+        len(points) >= 3
+        and derivative_is(prim, c["f"], points, c.get("order", 1))
+        and all(
+            abs(mpmath.diff(fn(prim), mpmath.mpf(int(at)), k) - value) < 1e-8
+            for k, at, value in c["conditions"]
+        )
+    )
+
+
+def assert_initial_value(c):
+    """الجواب دالة أصلية (أو أصلية الأصلية) تحقق الشروط كلها، وكل مشتتّ يخالف المشتقة أو شرطًا."""
+    assert satisfies(c["F"], c)
+    for wrong in c.get("wrongs", ()):
+        assert not satisfies(wrong, c), wrong
+
+
+def decomposes(c, a, b):
+    """البسط على $(x-r)(x-s)$ يساوي $A/(x-r)+B/(x-s)$ في نقاط الفحص."""
+    r, s = c["roots"]
+    whole = c["top"] / ((x - r) * (x - s))
+    parts = a / (x - r) + b / (x - s)
+    points = real_points(whole)
+    return len(points) >= 3 and all(abs(number(whole, p) - number(parts, p)) < 1e-9 for p in points)
+
+
+def assert_partial_fraction(c):
+    assert decomposes(c, c["A"], c["B"])
+    for a, b in c["wrongs"]:
+        assert not decomposes(c, a, b), (a, b)
+
+
+def assert_motion(c):
+    mpmath.mp.dps = 40
+    velocity = sp.lambdify(sp.Symbol("t", real=True), c["v"], "mpmath")
+    travelled = mpmath.quad(velocity, [0, c["T"]])
+    assert float(c["s0"] + travelled) == pytest.approx(float(c["value"]), abs=TOL)
 
 
 def samples(low, high, count=801):
@@ -1665,6 +1739,10 @@ CHECKS = {
     "g10_draw_circle": assert_g10_draw_circle,
     "concave_set": assert_concave_set,
     "inflections": assert_inflections,
+    "antiderivative": assert_antiderivative,
+    "initial_value": assert_initial_value,
+    "motion": assert_motion,
+    "partial_fraction": assert_partial_fraction,
 }
 
 
@@ -2070,11 +2148,12 @@ def test_number_line_check_reads_the_inequality_written_in_the_question(name):
         assert problem.check["inequality"] in problem.stem
 
 
-def test_every_lesson_has_easy_and_higher_order_variants():
+@pytest.mark.parametrize("course", [DEFAULT_COURSE, GRADE12_S2_SLUG])
+def test_every_lesson_has_easy_and_higher_order_variants(course):
     from apps.papers.domain.generators import lesson_levels
 
-    for lesson in available_lessons():
-        levels = set(lesson_levels(lesson)) | set(lesson_levels(lesson, "mcq"))
+    for lesson in available_lessons(course):
+        levels = set(lesson_levels(lesson, course=course)) | set(lesson_levels(lesson, "mcq", course=course))
         assert {"K", "A", "R"} <= levels, (lesson, levels)
 
 
@@ -2083,15 +2162,21 @@ def test_every_tested_lesson_has_a_generator():
     assert available_lessons() == set(tested.split())
 
 
-def test_twenty_question_worksheet_for_every_lesson_and_level():
+def test_grade12_second_semester_has_generators_for_unit_four():
+    """الوحدة 4 (التكامل غير المحدود) أول وحدة لها صيغ في الفصل الثاني؛ دروس الوحدات بعدها تُضاف هنا مع صيغها."""
+    assert available_lessons(GRADE12_S2_SLUG) == {"4.1", "4.2", "4.3", "4.4", "4.5"}
+
+
+@pytest.mark.parametrize("course", [DEFAULT_COURSE, GRADE12_S2_SLUG])
+def test_twenty_question_worksheet_for_every_lesson_and_level(course):
     """ورقة عمل من 20 مسألة بلا تكرار ممكنة لكل درس وكل مستوى متاح."""
     from apps.papers.domain.generators import generate, lesson_levels
 
-    for lesson in available_lessons():
-        for level in lesson_levels(lesson):
+    for lesson in available_lessons(course):
+        for level in lesson_levels(lesson, course=course):
             rng, used = random.Random(0), set()
             for _ in range(20):
-                used.add(generate(lesson, rng, "essay", used, level).key)
+                used.add(generate(lesson, rng, "essay", used, level, course=course).key)
             assert len(used) == 20, (lesson, level)
 
 

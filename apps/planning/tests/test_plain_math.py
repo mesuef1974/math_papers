@@ -32,6 +32,9 @@ def conv(text: str) -> str:
         (r"$\mathbb{R}$", "R"),
         (r"$\sin x + \pi$", "sin x + π"),
         (r"$\dfrac{\sqrt{3}}{2}$", "(√3)/2"),
+        (r"$\int \left(3 x^{2} - 4\right)\,dx$", "∫ (3 x² - 4) dx"),
+        (r"$- 2 \ln\left|x - 4\right|+C$", "- 2 ln|x - 4|+C"),
+        (r"$\sec^{2}{\left(x \right)} + \csc{\left(x \right)} \cot{\left(x \right)}$", "sec²(x ) + csc(x ) cot(x )"),
     ],
 )
 def test_conversions(latex, expected):
