@@ -312,6 +312,9 @@ class ItemResult(TimeStampedModel):
     variant = models.CharField(
         max_length=64, null=True, blank=True, default=None, verbose_name="صيغة البند"
     )  # اسم دالة الصيغة (`Item.variant`) يشتقه الخادم؛ الفارغ الصيغة الأولى القديمة
+    level = models.CharField(
+        max_length=1, null=True, blank=True, default=None, verbose_name="مستوى البند"
+    )  # K/A/R من المولّد (`Item.level`) يشتقه الخادم كالصحة؛ الفارغ صف قديم يملؤه `fill_result_levels`
 
     class Meta:
         verbose_name = "نتيجة بند"

@@ -1,7 +1,8 @@
 """نتيجة الطالب لكل بند: تنظيف الإدخال وتصحيحه من بنك البنود. نقي بلا Django ولا قاعدة.
 
 هوية الطالب رقم قيد واسم مختصر (الأول والعائلة) بقرار المالك 2026-11-25: الاسم الرباعي يُرفض بحد الكلمات. والصحة ونوع الخطأ
-يُشتقان من البند نفسه (`item_bank.exit_ticket_named` بالمقرر والدرس والمثال والبذرة واسم الصيغة) ومن رقم الخيار، ولا يُقبلان من العميل.
+يُشتقان من البند نفسه (`item_bank.exit_ticket_named` بالمقرر والدرس والمثال والبذرة واسم الصيغة) ومن رقم الخيار، ولا يُقبلان من العميل،
+ومعهما مستوى البند (K/A/R من المولّد الذي يملأ خانات جدول المواصفات) لخريطة الجاهزية.
 """
 
 from __future__ import annotations
@@ -47,6 +48,7 @@ class Marked:
     correct: bool
     error_kind: str
     variant: str | None = None  # اسم صيغة البند الذي صُحِّح عليه، ويُحفظ في الصف كما هو
+    level: str | None = None  # مستوى البند K/A/R (`Item.level`) كما ولّده المولّد
 
 
 def _name(value: str, label: str, enrollment_no: str) -> str:
@@ -123,5 +125,5 @@ def mark(
             except ItemBankError as error:
                 raise ResultsError(f"لا بند في بنك الدرس {lesson} للمثال {entry.example}") from error
         option = items[key].options[entry.choice]
-        marked.append(Marked(entry, option.correct, option.kind or "", variant))
+        marked.append(Marked(entry, option.correct, option.kind or "", variant, items[key].level or None))
     return marked
