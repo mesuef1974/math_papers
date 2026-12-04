@@ -123,7 +123,7 @@ def which_is_antiderivative(rng: random.Random) -> Problem:
         ("formula", 3 * a * x**3 + b * x),
         ("partial", a * x**3 + b),
     )
-    answer, wrong, kinds = options(prim, pairs, shown=m)
+    answer, wrong, kinds = options(prim, pairs, shown=lambda expr: f"${tx(expr)}$")
     return Problem(
         "4.1",
         f"أيّ الدوال الآتية دالة أصلية للدالة $f(x)={tx(integrand)}$؟",
@@ -676,7 +676,7 @@ def parts_x_trig(rng: random.Random) -> Problem:
 
 @unit4("4.4", example=3)
 def parts_power_times_log(rng: random.Random) -> Problem:
-    n, q = rng.randint(1, 3), nz(rng, -3, 3)
+    n, q = rng.randint(1, 4), nz(rng, -4, 4)
     k = q * (n + 1) ** 2
     integrand = k * x**n * sp.log(x)
     first, second = q * (n + 1) * x ** (n + 1) * sp.log(x), -q * x ** (n + 1)
@@ -692,14 +692,15 @@ def parts_power_times_log(rng: random.Random) -> Problem:
 
 @unit4("4.4", example=4)
 def parts_logarithm_alone(rng: random.Random) -> Problem:
-    """$\\ln x$ وحده: $dv=dx$."""
-    k = nz(rng, -6, 6)
-    integrand = k * sp.log(x)
-    prim = k * x * sp.log(x) - k * x
-    pairs = (("concept", k / x), ("partial", k * x * sp.log(x)), ("sign", k * x * sp.log(x) + k * x))
+    """لوغاريتم وحده: $dv=dx$، والمقدار داخله $bx$ يختصر في $du$."""
+    k, b = nz(rng, -6, 6), rng.choice([1, 2, 3, 5])
+    log = sp.log(b * x)
+    integrand = k * log
+    prim = k * x * log - k * x
+    pairs = (("concept", k / x), ("partial", k * x * log), ("sign", k * x * log + k * x))
     steps = (
-        r"$u=\ln x$ و$dv=dx$، فإن $du=\dfrac{1}{x}\,dx$ و$v=x$",
-        f"${integral(integrand)}={coef(k)}\\left(x\\ln x-\\int dx\\right)={tx(prim)}+C$",
+        rf"$u={tx(log)}$ و$dv=dx$، فإن $du=\dfrac{{1}}{{x}}\,dx$ و$v=x$",
+        rf"${integral(integrand)}={coef(k)}\left(x{tx(log)}-\int dx\right)={tx(prim)}+C$",
     )
     return integral_problem("4.4", integrand, prim, pairs, steps, "A")
 
