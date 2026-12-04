@@ -100,3 +100,20 @@ def test_worker_script_named_in_railway_toml_exists_and_refuses_to_start_without
     assert "exec celery -A config worker" in text
     assert text.index("REDIS_URL مطلوب") < text.index("exec celery")
     assert b"\r\n" not in script.read_bytes()
+
+
+def iac_service(text: str, name: str) -> str:
+    start = text.index(f'service("{name}", {{')
+    return text[start : text.index("});", start)]
+
+
+def test_railway_iac_runs_celery_on_the_worker_and_keeps_variables_out_of_code():
+    """إعداد Railway في الشيفرة: الهجرات وفحص الصحة للويب وحده، والعامل Celery، والمتغيرات في اللوحة لا في الملف."""
+    text = (ROOT / ".railway" / "railway.ts").read_text(encoding="utf-8")
+    web, worker = iac_service(text, "web"), iac_service(text, "worker")
+    assert 'start: "bash scripts/railway-release.sh"' in web
+    assert 'preDeploy: ["bash", "scripts/railway-predeploy.sh"]' in web and 'healthcheck: "/health/"' in web
+    assert 'start: "bash scripts/railway-worker.sh"' in worker
+    assert "preDeploy" not in worker and "healthcheck" not in worker
+    assert "variables: { managed: false }" in text
+    assert "env:" not in text and "preserve(" not in text

@@ -53,6 +53,7 @@ ALWAYS_FORBIDDEN = (
     "requirements*.txt",
     "Dockerfile",
     "railway.toml",
+    ".railway/*",
 )
 FAILING = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"}
 PENDING = {"PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "REQUESTED", "WAITING"}
