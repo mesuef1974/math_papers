@@ -16,6 +16,8 @@ automation/.lock
 automation/.health
 automation/ledger/*.jsonl
 !automation/ledger/.gitkeep
+# وثيقة الخطة محلية تُقاس من الدفتر المحلي ويكتبها المشغّل (M0.2، قرار المالك 2026-12-04)
+docs/innovation_plan.md
 .claude/settings.local.json
 .prepush_receipt
 *.log
