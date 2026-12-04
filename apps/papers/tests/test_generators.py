@@ -1,6 +1,7 @@
 """كل جواب يُتحقق منه عدديًا بطريقة مستقلة عن طريقة بنائه، عبر بذور كثيرة."""
 
 import dataclasses
+import functools
 import itertools
 import math
 import operator
@@ -99,31 +100,34 @@ def assert_implicit(c):
 
 PROBE_POINTS = (-2.7, -1.35, -0.55, 0.45, 1.3, 2.35, 3.6, 4.4, 5.3)
 CHECKED_POINTS = 4  # نقاط تكفي لتمييز الدالة الأصلية، والاشتقاق العددي بدقة 40 رقمًا بطيء
+# التعبير يُترجم إلى دالة mpmath مرة واحدة لا عند كل نقطة: الترجمة أغلى من التقييم، وبها كان فحص صيغ التكامل يتجاوز زمن CI
+mp_fn = functools.lru_cache(maxsize=1024)(fn)
 
 
 def real_points(*exprs):
-    """نقاط الفحص التي تكون فيها كل التعابير معرَّفة حقيقية: يسقط ما خارج المجال (الجذر، اللوغاريتم، الأقطاب)."""
+    """أول `CHECKED_POINTS` نقطة فحص تكون فيها كل التعابير معرَّفة حقيقية: يسقط ما خارج المجال (الجذر، اللوغاريتم، الأقطاب)."""
     mpmath.mp.dps = 40
-    found = []
+    found, fns = [], [mp_fn(e) for e in exprs]
     for point in PROBE_POINTS:
         try:
-            values = [fn(e)(mpmath.mpf(point)) for e in exprs]
+            values = [f(mpmath.mpf(point)) for f in fns]
         except (ZeroDivisionError, ValueError):
             continue
         if all(mpmath.isfinite(v) and mpmath.im(v) == 0 and abs(v) < 1e12 for v in values):
             found.append(point)
+            if len(found) == CHECKED_POINTS:
+                break
     return found
 
 
 def derivative_is(prim, integrand, points, order=1):
     """مشتقة prim من الرتبة order تساوي integrand عدديًا في كل النقاط، بالاشتقاق العددي لا الرمزي."""
-    return all(
-        abs(mpmath.diff(fn(prim), mpmath.mpf(p), order) - fn(integrand)(mpmath.mpf(p))) < 1e-8 for p in points
-    )
+    f, g = mp_fn(prim), mp_fn(integrand)
+    return all(abs(mpmath.diff(f, mpmath.mpf(p), order) - g(mpmath.mpf(p))) < 1e-8 for p in points)
 
 
 def assert_antiderivative(c):
-    points = real_points(c["f"], c["F"])[:CHECKED_POINTS]
+    points = real_points(c["f"], c["F"])
     assert len(points) >= 3, points
     assert derivative_is(c["F"], c["f"], points, c.get("order", 1))
     for wrong in c.get("wrongs", ()):
@@ -131,12 +135,12 @@ def assert_antiderivative(c):
 
 
 def satisfies(prim, c):
-    points = real_points(c["f"], prim)[:CHECKED_POINTS]
+    points = real_points(c["f"], prim)
     return (
         len(points) >= 3
         and derivative_is(prim, c["f"], points, c.get("order", 1))
         and all(
-            abs(mpmath.diff(fn(prim), mpmath.mpf(int(at)), k) - value) < 1e-8
+            abs(mpmath.diff(mp_fn(prim), mpmath.mpf(int(at)), k) - value) < 1e-8
             for k, at, value in c["conditions"]
         )
     )
@@ -155,7 +159,8 @@ def decomposes(c, a, b):
     whole = c["top"] / ((x - r) * (x - s))
     parts = a / (x - r) + b / (x - s)
     points = real_points(whole)
-    return len(points) >= 3 and all(abs(number(whole, p) - number(parts, p)) < 1e-9 for p in points)
+    f, g = mp_fn(whole), mp_fn(parts)
+    return len(points) >= 3 and all(abs(f(mpmath.mpf(p)) - g(mpmath.mpf(p))) < 1e-9 for p in points)
 
 
 def assert_partial_fraction(c):
