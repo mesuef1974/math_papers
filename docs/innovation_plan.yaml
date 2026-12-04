@@ -1,5 +1,5 @@
-# خطة مبادرات المنصة: المصدر الوحيد. الوثيقة docs/innovation_plan.md تُولَّد منه ولا تُعدَّل يدويًا:
-#   python scripts/plan_status.py --write
+# خطة مبادرات المنصة: المصدر الوحيد. الوثيقة docs/innovation_plan.md محلية خارج git تُولَّد منه كما هو في main
+# ومن دفتر البطاقات، يكتبها المشغّل بعد كل مزامنة للدفتر (ويدويًا: python scripts/plan_status.py --write).
 # القياس آلي: المعلَم «منجز» حين تنجح كل مجسّاته (probes) وتُدمج كل بطاقاته (cards).
 #   probe: {path: <ملف>}            الملف موجود
 #   probe: {path: <ملف>, has: <نص>} الملف موجود ويحوي النص (اسم اختبار مثلًا)
@@ -43,10 +43,12 @@ initiatives:
         done_when: دمج بطاقة يغيّر حالة معلَمها في الوثيقة بلا تدخل.
         probes:
           - {path: automation/runner.py, has: plan_status}
-        cards: []
+          - {path: tests/test_plan_status.py, has: test_merge_changes_milestone_without_intervention}
+        cards: ["20261204-838c04"]
     kpis: []
     decisions:
-      - {text: ربط التحديث بالمشغّل تعديل على automation/runner.py وهو محظور على الدمج الآلي فيدمجه المالك يدويًا, status: open}
+      - {text: "ربط التحديث بالمشغّل تعديل على automation/runner.py وهو محظور على الدمج الآلي فيدمجه المالك يدويًا (المالك 2026-12-04)", status: decided}
+      - {text: "الوثيقة محلية مولَّدة خارج git، والمجسّات والخطة تُقاس على origin/main (المالك 2026-12-04)", status: decided}
     risks:
       - قراءة قاعدة الإنتاج من جهاز المالك تحتاج النفق المشفّر لا الوصول العام.
 

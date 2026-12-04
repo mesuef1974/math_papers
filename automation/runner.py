@@ -395,6 +395,18 @@ def push_and_open_pr(path: Path, branch: str, card: str, opinion: str = "") -> s
     return proc.stdout.strip()
 
 
+def refresh_plan() -> str:
+    """وثيقة الخطة بعد مزامنة الدفتر (M0.2، قرار المالك 2026-12-04): تُقاس على origin/main بعد جلبه،
+    فالجذر الذي لا يُسحب لا يؤخرها. خدمة جانبية كالبث: استيرادها كسول وتعذّرها سطر في النبض لا يوقف بطاقة."""
+    try:
+        sh(["git", "fetch", "origin", "main", "--quiet"], check=False, capture_output=True, timeout=60)
+        import plan_status
+
+        return "الخطة: حُدِّثت الوثيقة" if plan_status.refresh() else ""
+    except Exception as exc:  # noqa: BLE001 — أي تعذّر هنا لا يمنع التقاط البطاقة
+        return f"الخطة: تعذّر التحديث ({type(exc).__name__})"
+
+
 def heartbeat(outcome: str) -> None:
     """سطر لكل تشغيل في .worktrees/runner.log: conhost --headless لا يعيد رمز الخروج إلى Task Scheduler،
     فهذا السجل هو الدليل أن المهمة المجدولة تعمل فعلًا وأن أدواتها على المسار."""
@@ -468,6 +480,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     recovered = recover()
     synced = sync.quiet()
+    planned = refresh_plan()
     card = None if halted() else pick_card()
     if halted():
         code, outcome = 0, stopped
@@ -490,6 +503,8 @@ def main(argv: list[str] | None = None) -> int:
             settle(code == 0, outcome)
     if recovered:
         outcome += f" | {recovered}"
+    if planned:
+        outcome += f" | {planned}"
     print(outcome)
     heartbeat(outcome)
     # بعد النبض فتحمله اللقطة؛ وحين لا بطاقة هذا هو الإرسال الدوري

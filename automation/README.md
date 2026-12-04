@@ -11,6 +11,8 @@
 3. `sync.py` — مزامنة الدفتر مع GitHub: طلب مدموج على فرع `card/<المعرّف>` يكتب `merged`، وطلب مفتوح لم يُسجَّل يكتب
    `pr_opened`. المشغّل يستدعيها في كل تشغيل (بلا بطاقة معلّقة لا يُستدعى `gh`). `deployed` يبقى حدثًا يدويًا: النشر على
    Railway لا يُعرف من GitHub، وطلب أُغلق بلا دمج يُعرض ولا يُكتب له حدث.
+   وبعدها يكتب `docs/innovation_plan.md` (`plan_status.refresh`): وثيقة محلية خارج git من الخطة والمجسّات في
+   origin/main بعد جلبه ومن الدفتر، تُكتب حين تتغير حالتها لا تاريخها وحده، وتعذّرها سطر في النبض لا يوقف بطاقة.
 4. `scripts/` — البوابات: `prepush_check.py` محليًا، وفي CI: `pr_approval_head_check.py` (اعتماد مربوط بالـ SHA)،
    `check_migration_collisions.py`، `deploy_window.py` (حالة «نافذة النشر» المطلوبة على main)، و`merge_gate.py` (قرار auto-merge).
 
