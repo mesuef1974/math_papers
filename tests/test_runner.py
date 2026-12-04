@@ -2,14 +2,17 @@
 
 import json
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from automation import runner, schedule
 
+REFRESH_PLAN = runner.refresh_plan  # الأصل قبل أن يبدّله تجهيز world فلا يكتب اختبار وثيقة المستودع
 CARD = "20260101-abcdef"
 HEAD = "a" * 40
 NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
@@ -63,6 +66,7 @@ def world(tmp_path, monkeypatch):
         runner.ledger, "append", lambda card, event, **data: events.append((card, event, data))
     )
     monkeypatch.setattr(runner.sync, "quiet", lambda *_: "")
+    monkeypatch.setattr(runner, "refresh_plan", lambda: "")
     monkeypatch.setattr(runner, "HEALTH", tmp_path / ".health")
     monkeypatch.setattr(runner.ledger, "events", lambda card: [d for c, _, d in events if c == card])
     monkeypatch.setattr(
@@ -509,3 +513,38 @@ def test_the_opinion_goes_into_the_pr_body(world, monkeypatch):
     create = next(cmd for cmd, _ in shell.calls if cmd[:3] == ["gh", "pr", "create"])
     assert "الحكم: سليم" in create[create.index("--body") + 1]
     assert world[-1][2]["review"] == {"output": 3}
+
+
+def test_idle_run_reports_the_plan_refresh(world, monkeypatch):
+    monkeypatch.setattr(runner, "sh", Shell())
+    monkeypatch.setattr(runner.ledger, "cards_in", lambda *_: [])
+    monkeypatch.setattr(runner, "refresh_plan", lambda: "الخطة: حُدِّثت الوثيقة")
+    monkeypatch.setattr(runner.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    assert runner.main([]) == 0
+    log = (runner.WORKTREES / "runner.log").read_text(encoding="utf-8").strip()
+    assert log.endswith("لا بطاقات ready | الخطة: حُدِّثت الوثيقة")
+
+
+@pytest.mark.parametrize(("written", "said"), [(True, "الخطة: حُدِّثت الوثيقة"), (False, "")])
+def test_plan_refresh_fetches_main_first(monkeypatch, written, said):
+    shell = Shell()
+    monkeypatch.setattr(runner, "sh", shell)
+    monkeypatch.setitem(sys.modules, "plan_status", SimpleNamespace(refresh=lambda: written))
+    assert REFRESH_PLAN() == said
+    assert shell.ran("git", "fetch", "origin", "main")
+
+
+@pytest.mark.parametrize(
+    ("module", "error"),
+    [(SimpleNamespace(refresh=lambda: 1 / 0), "ZeroDivisionError"), (None, "ModuleNotFoundError")],
+)
+def test_plan_refresh_failure_never_stops_a_card(world, monkeypatch, module, error):
+    """خطة مكسورة أو استيراد متعذّر (yaml غائب مثلًا): سطر في النبض، والبطاقة تُلتقط وتُدفع كما كانت."""
+    shell = Shell()
+    monkeypatch.setattr(runner, "sh", shell)
+    monkeypatch.setitem(sys.modules, "plan_status", module)
+    monkeypatch.setattr(runner, "refresh_plan", REFRESH_PLAN)
+    assert runner.main([]) == 0
+    assert names(world) == ["claimed", "coded", "prepush_ok", "pr_opened"]
+    log = (runner.WORKTREES / "runner.log").read_text(encoding="utf-8")
+    assert f"الخطة: تعذّر التحديث ({error})" in log

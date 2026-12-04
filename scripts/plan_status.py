@@ -2,9 +2,11 @@
 """حالة خطة المبادرات: تُقاس من المستودع ودفتر البطاقات، وتُولَّد منها docs/innovation_plan.md.
 
 المصدر الوحيد docs/innovation_plan.yaml. المعلَم منجز حين تنجح كل مجسّاته وتُدمج كل بطاقاته.
+الوثيقة محلية خارج git (قرار المالك 2026-12-04): الدفتر الذي تُقاس منه محلي، فالمودَعة كانت لقطة قديمة دائمًا.
+يكتبها المشغّل بعد كل مزامنة للدفتر (`refresh`) من الخطة والمجسّات كما هي في origin/main، فلا يؤخرها جذر لم يُسحب.
 
-    python scripts/plan_status.py            ملخص الحالة
-    python scripts/plan_status.py --write    يكتب الوثيقة (idempotent في اليوم الواحد)
+    python scripts/plan_status.py            ملخص الحالة (نسخة العمل)
+    python scripts/plan_status.py --write    يكتب الوثيقة من origin/main حين تتغير حالتها لا تاريخها وحده
     python scripts/plan_status.py --check    يتحقق من سلامة ملف الخطة وحده
     python scripts/plan_status.py --cards    أوامر بطاقات المعالم الجاهزة للبدء (تُعرض ولا تُنفَّذ)
     python scripts/plan_status.py --json     الحالة JSON
@@ -14,10 +16,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Protocol
 
 import yaml
 
@@ -27,8 +31,11 @@ if str(ROOT) not in sys.path:
 
 from automation import ledger  # noqa: E402
 
-PLAN = ROOT / "docs" / "innovation_plan.yaml"
+PLAN_PATH = "docs/innovation_plan.yaml"
+PLAN = ROOT / PLAN_PATH
 DOC = ROOT / "docs" / "innovation_plan.md"
+MAIN_REF = "origin/main"
+DATE_LINE = "الحالة يوم "  # السطر الوحيد الذي يتغير بالتاريخ وحده فلا يُعاد له كتب الوثيقة
 
 DONE, ACTIVE, BLOCKED, TODO = "done", "active", "blocked", "todo"
 LABEL = {DONE: "منجز", ACTIVE: "جارٍ", BLOCKED: "متعثر", TODO: "لم يبدأ"}
@@ -38,6 +45,54 @@ CARD_BLOCKED = {"blocked", "prepush_failed"}
 
 class PlanError(ValueError):
     """ملف الخطة لا يطابق عقده."""
+
+
+class Tree(Protocol):
+    def read(self, path: str) -> str | None:
+        """نص الملف، أو None إن لم يكن ملفًا."""
+
+
+class WorkTree:
+    """نسخة العمل: ملخص الجلسة وفحصها لما عدّلته قبل الدمج."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def read(self, path: str) -> str | None:
+        target = self.root / path
+        return target.read_text(encoding="utf-8", errors="ignore") if path and target.is_file() else None
+
+
+class GitTree:
+    """الملفات كما هي في مرجع git: الوثيقة تصف main المدموج لا جذرًا لم يُسحب."""
+
+    def __init__(self, ref: str, repo: Path = ROOT) -> None:
+        self.ref, self.repo = ref, repo
+        self._cache: dict[str, str | None] = {}
+
+    def read(self, path: str) -> str | None:
+        if path not in self._cache:
+            out = git(["cat-file", "blob", f"{self.ref}:{path}"], self.repo) if path else None
+            self._cache[path] = (
+                out.stdout.decode("utf-8", errors="ignore") if out and out.returncode == 0 else None
+            )
+        return self._cache[path]
+
+
+def git(args: list[str], repo: Path) -> subprocess.CompletedProcess:
+    # على ويندوز لا تظهر نافذة طرفية لأمر فرعي من المشغّل المجدوَل (قرار المالك)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, creationflags=flags, timeout=60)
+
+
+def main_tree(ref: str = MAIN_REF, repo: Path = ROOT) -> Tree:
+    """main كما جُلب آخر مرة، ونسخة العمل حين لا مرجع (مستودع بلا origin)."""
+    known = git(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], repo).returncode == 0
+    return GitTree(ref, repo) if known else WorkTree(repo)
+
+
+def as_tree(root: Path | Tree) -> Tree:
+    return WorkTree(root) if isinstance(root, Path) else root
 
 
 @dataclass
@@ -91,8 +146,12 @@ class Initiative:
 
 
 def load_plan(path: Path = PLAN) -> dict:
-    """يقرأ ملف الخطة ويرفض ما يكسر القياس: معرّف مكرر، اعتماد أو موجة مجهولة، معلَم بلا شرط، مؤشر مكرر."""
-    plan = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return parse_plan(path.read_text(encoding="utf-8"))
+
+
+def parse_plan(text: str) -> dict:
+    """يقرأ نص الخطة ويرفض ما يكسر القياس: معرّف مكرر، اعتماد أو موجة مجهولة، معلَم بلا شرط، مؤشر مكرر."""
+    plan = yaml.safe_load(text)
     waves = {w["id"] for w in plan["waves"]}
     ids: set[str] = set()
     kpi_keys: set[str] = set()
@@ -128,11 +187,11 @@ def load_plan(path: Path = PLAN) -> dict:
     return plan
 
 
-def probe_ok(probe: dict, root: Path) -> bool:
-    target = root / probe["path"]
-    if not target.is_file():
+def probe_ok(probe: dict, root: Path | Tree) -> bool:
+    text = as_tree(root).read(probe["path"])
+    if text is None:
         return False
-    return "has" not in probe or probe["has"] in target.read_text(encoding="utf-8", errors="ignore")
+    return "has" not in probe or probe["has"] in text
 
 
 def card_state(card: str) -> str:
@@ -155,18 +214,27 @@ def kpi_met(value: float | None, target: float, lower_is_better: bool) -> bool |
     return value <= target if lower_is_better else value >= target
 
 
+def read_metrics(plan: dict, root: Path | Tree) -> dict:
+    text = as_tree(root).read(plan.get("metrics_file", ""))
+    return json.loads(text) if text is not None else {}
+
+
 def evaluate(
-    plan: dict, root: Path = ROOT, today: date | None = None, card_state=card_state
+    plan: dict,
+    root: Path | Tree = ROOT,
+    today: date | None = None,
+    card_state=card_state,
+    metrics: dict | None = None,
 ) -> list[Initiative]:
     today = today or date.today()
+    tree = as_tree(root)
     due = {w["id"]: date.fromisoformat(str(w["due"])) for w in plan["waves"]}
-    metrics_path = root / plan.get("metrics_file", "")
-    metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.is_file() else {}
+    metrics = read_metrics(plan, tree) if metrics is None else metrics
     out: list[Initiative] = []
     for ini in plan["initiatives"]:
         milestones = []
         for m in ini["milestones"]:
-            probes = [(p["path"], probe_ok(p, root)) for p in m.get("probes", [])]
+            probes = [(p["path"], probe_ok(p, tree)) for p in m.get("probes", [])]
             cards = [(c, card_state(c)) for c in m.get("cards", [])]
             status = milestone_status([ok for _, ok in probes], [s for _, s in cards])
             late = status != DONE and due[ini["wave"]] < today
@@ -255,8 +323,8 @@ def render(plan: dict, initiatives: list[Initiative], today: date) -> str:
     lines = [
         f"# {plan['title']}",
         "",
-        "وثيقة مولَّدة من `docs/innovation_plan.yaml` بالأمر `python scripts/plan_status.py --write`، فلا تُعدَّل يدويًا.",
-        f"الحالة يوم {today.isoformat()}، مقيسة من المستودع ودفتر البطاقات.",
+        "وثيقة محلية خارج git، مولَّدة من `docs/innovation_plan.yaml` في main ودفتر البطاقات، فلا تُعدَّل يدويًا.",
+        f"{DATE_LINE}{today.isoformat()}، مقيسة من main ودفتر البطاقات.",
         "",
         "## الخلاصة",
         "",
@@ -331,13 +399,45 @@ def render(plan: dict, initiatives: list[Initiative], today: date) -> str:
         "",
         "## كيف تُحدَّث",
         "",
-        "- تعديل الخطة (معلَم، موعد، هدف، قرار): في `docs/innovation_plan.yaml` وحده، ثم `--write`.",
+        "- تعديل الخطة (معلَم، موعد، هدف، قرار): في `docs/innovation_plan.yaml` وحده، ويظهر هنا بعد دمجه.",
         "- ربط بطاقة بمعلَم: معرّفها في `cards` للمعلَم؛ حالتها تُقرأ من `automation/ledger/`.",
+        "- المشغّل يكتب هذه الوثيقة بعد كل مزامنة للدفتر حين تتغير حالتها؛ ويدويًا `python scripts/plan_status.py --write`.",
         "- بطاقات المعالم الجاهزة: `python scripts/plan_status.py --cards` يطبع أوامرها ولا ينفّذها.",
         "- سلامة الملف يحرسها `tests/test_plan_status.py`.",
         "",
     ]
     return "\n".join(lines)
+
+
+def stable(text: str) -> str:
+    """الوثيقة بلا سطر تاريخها: تغيّر التاريخ وحده ليس تغيّرًا في الحالة."""
+    return "\n".join(line for line in text.splitlines() if not line.startswith(DATE_LINE))
+
+
+def refresh(
+    tree: Tree | None = None,
+    doc: Path = DOC,
+    today: date | None = None,
+    card_state=card_state,
+    local: Path = ROOT,
+) -> bool:
+    """يكتب الوثيقة من الخطة والمجسّات في main حين تتغير حالتها، ويعيد هل كتب.
+
+    المشغّل يستدعيه بعد كل مزامنة للدفتر كل خمس دقائق، فلا يكتب لتغيّر التاريخ وحده (idempotent).
+    المؤشرات قياس محلي كالدفتر (يكتبها plan_metrics على جهاز المالك)، فتُقرأ من `local` لا من main.
+    """
+    tree = tree or main_tree()
+    text = tree.read(PLAN_PATH)
+    if text is None:
+        raise PlanError(f"{PLAN_PATH} غائب")
+    plan = parse_plan(text)
+    today = today or date.today()
+    metrics = read_metrics(plan, local)
+    new = render(plan, evaluate(plan, tree, today, card_state, metrics), today)
+    if doc.is_file() and stable(doc.read_text(encoding="utf-8")) == stable(new):
+        return False
+    doc.write_text(new, encoding="utf-8", newline="\n")
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -362,8 +462,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.json:
         print(json.dumps(as_json(plan, initiatives, today), ensure_ascii=False, indent=2))
     elif args.write:
-        DOC.write_text(render(plan, initiatives, today), encoding="utf-8", newline="\n")
-        print(f"كُتبت {DOC.relative_to(ROOT).as_posix()}")
+        try:
+            written = refresh(today=today)
+        except (PlanError, KeyError, yaml.YAMLError) as exc:
+            print(f"ملف الخطة في {MAIN_REF} غير سليم: {exc}", file=sys.stderr)
+            return 1
+        print(f"{'كُتبت' if written else 'لم تتغير'} {DOC.relative_to(ROOT).as_posix()} (من {MAIN_REF})")
     else:
         for ini in initiatives:
             gate = "" if ini.ready else f" (تنتظر {'، '.join(ini.waiting_on)})"
