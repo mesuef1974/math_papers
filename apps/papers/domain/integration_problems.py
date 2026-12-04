@@ -141,7 +141,7 @@ def which_is_antiderivative(rng: random.Random) -> Problem:
     )
 
 
-@unit4("4.1", example=2)
+@unit4("4.1", example=3)
 def power_rule_polynomial(rng: random.Random) -> Problem:
     n = rng.choice([2, 3, 4, 5])
     a, b, c = nz(rng, -6, 6) * (n + 1), nz(rng, -5, 5) * 2, nz(rng, -7, 7)
@@ -159,7 +159,7 @@ def power_rule_polynomial(rng: random.Random) -> Problem:
     return integral_problem("4.1", integrand, prim, pairs, steps, "K")
 
 
-@unit4("4.1", example=3)
+@unit4("4.1", example=2)
 def power_rule_roots_and_reciprocals(rng: random.Random) -> Problem:
     """قاعدة القوة بأسس كسرية وسالبة: الجذر والمقلوب يُكتبان قوى أولًا."""
     root = rng.choice([2, 3])
@@ -179,7 +179,7 @@ def power_rule_roots_and_reciprocals(rng: random.Random) -> Problem:
     return integral_problem("4.1", integrand, prim, pairs, steps, "A")
 
 
-@unit4("4.1", example=3)
+@unit4("4.1", example=4)
 def expand_then_integrate(rng: random.Random) -> Problem:
     """حاصل ضرب يُفك قبل التكامل: تكامل حاصل الضرب ليس حاصل ضرب التكاملين."""
     a, b, c, d = nz(rng, -3, 4), nz(rng, -5, 5), nz(rng, -3, 3), nz(rng, -5, 5)
@@ -195,7 +195,7 @@ def expand_then_integrate(rng: random.Random) -> Problem:
     return integral_problem("4.1", integrand, prim, pairs, steps, "A", sp.Mul(u, v, evaluate=False))
 
 
-@unit4("4.1", example=3)
+@unit4("4.1", example=4)
 def divide_then_integrate(rng: random.Random) -> Problem:
     """قسمة على $x^2$ تُوزَّع على الحدود قبل التكامل."""
     a, b, c = nz(rng, -4, 4) * 2, nz(rng, -6, 6), nz(rng, -6, 6)
@@ -212,7 +212,7 @@ def divide_then_integrate(rng: random.Random) -> Problem:
     return integral_problem("4.1", integrand, prim, pairs, steps, "A", shown)
 
 
-@unit4("4.1", example=4)
+@unit4("4.1", example=5)
 def antiderivative_through_point(rng: random.Random) -> Problem:
     """الدالة الأصلية التي يحقق منحناها شرطًا معطى: الشرط يحدد الثابت."""
 
@@ -280,7 +280,7 @@ def position_from_velocity(rng: random.Random) -> Problem:
     )
 
 
-@unit4("4.1", example=4)
+@unit4("4.1", example=5)
 def function_from_second_derivative(rng: random.Random) -> Problem:
     """تكاملان متتاليان وشرطان: كل تكامل يضيف ثابتًا يحدده شرط."""
 
@@ -338,6 +338,60 @@ def coef(k: Any) -> str:
 
 
 @unit4("4.2", example=1)
+def exponential_linear_exponent(rng: random.Random) -> Problem:
+    """أس خطي: يُقسم على معامل المتغير في الأس، والمعامل الثابت يبقى خارج التكامل."""
+    a, b, k = rng.choice([2, 3, 4, -2, -3]), rng.randint(-5, 5), nz(rng, -6, 6)
+    inner = a * x + b
+    integrand = k * sp.exp(inner)
+    prim = sp.Rational(k, a) * sp.exp(inner)
+    pairs = (
+        ("coefficient", k * sp.exp(inner)),
+        ("formula", k * a * sp.exp(inner)),
+        ("sign", -prim),
+    )
+    steps = (
+        rf"$\int e^{{{tx(inner)}}}\,dx=\dfrac{{1}}{{{a}}}e^{{{tx(inner)}}}+C$",
+        f"${integral(integrand)}={tx(prim)}+C$",
+    )
+    return integral_problem("4.2", integrand, prim, pairs, steps, "K")
+
+
+@unit4("4.2", example=2)
+def revenue_from_marginal(rng: random.Random) -> Problem:
+    """الإيراد من الإيراد الحدي: تكامل دالة أسية، والثابت من انعدام الإيراد قبل البيع $R(0)=0$."""
+    c, d = rng.choice(range(10, 100, 10)), rng.choice([2, 4, 5, 10])
+    rate = c * sp.exp(-x / d)
+    bare = -c * d * sp.exp(-x / d)
+    prim = bare + c * d
+    pairs = (
+        ("partial", bare),
+        ("coefficient", sp.Rational(c, d) * (1 - sp.exp(-x / d))),
+        ("sign", c * d * (1 + sp.exp(-x / d))),
+    )
+    answer, wrong, kinds = options(prim, pairs, shown=named("R(x)"))
+    return Problem(
+        "4.2",
+        f"الإيراد الحدي لشركة $R'(x)={tx(rate)}$ ريالًا، والإيراد منعدم قبل البيع $R(0)=0$. أوجد دالة الإيراد $R(x)$.",
+        answer,
+        wrong,
+        (
+            f"$R(x)={integral(rate)}={tx(bare)}+C$",
+            f"$R(0)={tx(bare.subs(x, 0))}+C=0$ فإن $C={c * d}$",
+            f"$R(x)={tx(prim)}$",
+        ),
+        "A",
+        {
+            "type": "initial_value",
+            "f": rate,
+            "F": prim,
+            "conditions": [(0, 0, 0)],
+            "wrongs": [e for _, e in pairs],
+        },
+        wrong_kinds=kinds,
+    )
+
+
+@unit4("4.2", example=3)
 def exponential_and_reciprocal(rng: random.Random) -> Problem:
     a, b = nz(rng, -6, 6), nz(rng, -6, 6)
     integrand = a * sp.exp(x) + b / x
@@ -354,128 +408,88 @@ def exponential_and_reciprocal(rng: random.Random) -> Problem:
     return integral_problem("4.2", integrand, prim, pairs, steps, "K")
 
 
-@unit4("4.2", example=2)
+@unit4("4.2", example=4)
 def sine_and_cosine(rng: random.Random) -> Problem:
+    """الزاوية مضاعف ثابت للمتغير: يُقسم على معاملها."""
     a, b = nz(rng, -6, 6), nz(rng, -6, 6)
-    integrand = a * sp.sin(x) + b * sp.cos(x)
-    prim = -a * sp.cos(x) + b * sp.sin(x)
+    m, n = rng.choice([2, 3, 4]), rng.choice([2, 3, 4])
+    integrand = a * sp.sin(m * x) + b * sp.cos(n * x)
+    prim = -sp.Rational(a, m) * sp.cos(m * x) + sp.Rational(b, n) * sp.sin(n * x)
     pairs = (
-        ("sign", a * sp.cos(x) + b * sp.sin(x)),
-        ("concept", sp.diff(integrand, x)),
-        ("sign", -a * sp.cos(x) - b * sp.sin(x)),
+        ("coefficient", -a * sp.cos(m * x) + b * sp.sin(n * x)),
+        ("formula", -a * m * sp.cos(m * x) + b * n * sp.sin(n * x)),
+        ("sign", sp.Rational(a, m) * sp.cos(m * x) + sp.Rational(b, n) * sp.sin(n * x)),
     )
     steps = (
-        r"$\int \sin x\,dx=-\cos x+C$ و$\int \cos x\,dx=\sin x+C$",
+        rf"$\int \sin {m}x\,dx=-\dfrac{{1}}{{{m}}}\cos {m}x+C$ و$\int \cos {n}x\,dx=\dfrac{{1}}{{{n}}}\sin {n}x+C$",
         f"${integral(integrand)}={tx(prim)}+C$",
     )
     return integral_problem("4.2", integrand, prim, pairs, steps, "K")
 
 
-# (مكاملان، دالتاهما الأصليتان، قاعدتاهما): كل زوج من مشتقات الدوال المثلثية المعروفة
-TRIG_PAIRS = (
-    (sp.sec(x) ** 2, sp.tan(x), r"\sec^2 x", r"\tan x"),
-    (sp.sec(x) * sp.tan(x), sp.sec(x), r"\sec x\tan x", r"\sec x"),
-    (sp.csc(x) ** 2, -sp.cot(x), r"\csc^2 x", r"-\cot x"),
-    (sp.csc(x) * sp.cot(x), -sp.csc(x), r"\csc x\cot x", r"-\csc x"),
-)
-
-
-@unit4("4.2", example=3)
+@unit4("4.2", example=4)
 def trig_derivative_rules(rng: random.Random) -> Problem:
-    """مكاملات هي مشتقات الظل والقاطع وأخواتهما، مع جيب أو جيب تمام."""
-    ((u, prim_u, shown_u, shown_prim),) = rng.sample(TRIG_PAIRS, 1)
-    a, b = nz(rng, -5, 5), nz(rng, -5, 5)
-    integrand = a * u + b * sp.sin(x)
-    first, second = a * prim_u, -b * sp.cos(x)
+    """مربع القاطع بزاوية مضاعفة مع جيب: كل حد يُقسم على معامل زاويته."""
+    a, b = nz(rng, -6, 6), nz(rng, -6, 6)
+    m, n = rng.choice([2, 3]), rng.choice([1, 2, 3])
+    integrand = a * sp.sec(m * x) ** 2 + b * sp.sin(n * x)
+    first, second = sp.Rational(a, m) * sp.tan(m * x), -sp.Rational(b, n) * sp.cos(n * x)
     prim = first + second
     pairs = (
+        ("coefficient", a * sp.tan(m * x) - b * sp.cos(n * x)),
+        ("formula", a * m * sp.tan(m * x) - b * n * sp.cos(n * x)),
         ("sign", first - second),
-        ("sign", -first + second),
-        ("concept", sp.diff(integrand, x)),
     )
     steps = (
-        rf"$\int {shown_u}\,dx={shown_prim}+C$ و$\int \sin x\,dx=-\cos x+C$",
-        f"${integral(integrand)}={tx(prim)}+C$",
-    )
-    return integral_problem("4.2", integrand, prim, pairs, steps, "A")
-
-
-@unit4("4.2", example=4)
-def exponential_other_base(rng: random.Random) -> Problem:
-    base = rng.choice([2, 3, 5, 10])
-    k, c = nz(rng, -5, 5), nz(rng, -5, 5)
-    integrand = k * sp.Integer(base) ** x + c * sp.exp(x)
-    prim = k * sp.Integer(base) ** x / sp.log(base) + c * sp.exp(x)
-    pairs = (
-        ("formula", k * sp.Integer(base) ** x * sp.log(base) + c * sp.exp(x)),
-        ("partial", k * sp.Integer(base) ** x + c * sp.exp(x)),
-        ("formula", k * x * sp.Integer(base) ** (x - 1) + c * sp.exp(x)),
-    )
-    steps = (
-        rf"$\int {base}^x\,dx=\dfrac{{{base}^x}}{{\ln {base}}}+C$",
+        rf"$\int \sec^2 {m}x\,dx=\dfrac{{1}}{{{m}}}\tan {m}x+C$",
         f"${integral(integrand)}={tx(prim)}+C$",
     )
     return integral_problem("4.2", integrand, prim, pairs, steps, "A")
 
 
 @unit4("4.2", example=5)
-def initial_value_exponential_trig(rng: random.Random) -> Problem:
-    def build() -> tuple | None:
-        a, b, y0 = nz(rng, -5, 5), nz(rng, -5, 5), rng.randint(-8, 8)
-        bare = a * sp.exp(x) + b * sp.sin(x)
-        k = y0 - a
-        pairs = (("coefficient", bare + y0), ("sign", a * sp.exp(x) - b * sp.sin(x) + k), ("partial", bare))
-        return (bare, y0, k, pairs) if k != 0 and differ(bare + k, *(e for _, e in pairs)) else None
-
-    bare, y0, k, pairs = retry(build)
-    prim, integrand = bare + k, sp.diff(bare, x)
-    answer, wrong, kinds = options(prim, pairs, shown=named("F(x)"))
-    return Problem(
-        "4.2",
-        f"إذا كانت $F'(x)={tx(integrand)}$ وكان $F(0)={y0}$ فأوجد $F(x)$.",
-        answer,
-        wrong,
-        (
-            f"$F(x)={tx(bare)}+C$",
-            f"$F(0)={tx(bare.subs(x, 0))}+C={y0}$ فإن $C={tx(k)}$",
-            f"$F(x)={tx(prim)}$",
-        ),
-        "A",
-        {
-            "type": "initial_value",
-            "f": integrand,
-            "F": prim,
-            "conditions": [(0, 0, y0)],
-            "wrongs": [e for _, e in pairs],
-        },
-        wrong_kinds=kinds,
-    )
-
-
-@unit4("4.2", example=3)
 def identity_before_integrating(rng: random.Random) -> Problem:
-    """مكامل لا قاعدة له مباشرة حتى يُكتب بمتطابقة مثلثية."""
-    a = nz(rng, -5, 5)
-    if rng.random() < 0.5:
-        shown = a * sp.tan(x) ** 2
-        integrand, prim = a * (sp.sec(x) ** 2 - 1), a * sp.tan(x) - a * x
-        identity = r"\tan^2 x=\sec^2 x-1"
-        pairs = (
-            ("partial", a * sp.tan(x)),
-            ("formula", a * sp.tan(x) ** 3 / 3),
-            ("sign", a * sp.tan(x) + a * x),
-        )
-    else:
-        shown = sp.Mul(a * sp.sin(x), sp.Pow(sp.cos(x) ** 2, -1, evaluate=False), evaluate=False)
-        integrand, prim = a * sp.sec(x) * sp.tan(x), a * sp.sec(x)
-        identity = r"\dfrac{\sin x}{\cos^2 x}=\sec x\tan x"
-        pairs = (("sign", -a * sp.sec(x)), ("formula", a * sp.tan(x)), ("concept", a * sp.cos(x)))
-    steps = (f"${identity}$", f"${integral(shown)}={tx(prim)}+C$")
+    """حد قوة وحاصل ضرب مثلثي يصير بمتطابقة ضعف الزاوية فرقًا: $(\\cos x-\\sin x)(\\cos x+\\sin x)=\\cos 2x$."""
+    r, p, n = nz(rng, -3, 3), nz(rng, -4, 4), rng.randint(1, 3)
+    power = r * (n + 1) * x**n
+    shown = rf"\left({tx(power)}{2 * p:+d}(\cos x-\sin x)(\cos x+\sin x)\right)"
+    integrand = power + 2 * p * sp.cos(2 * x)
+    prim = r * x ** (n + 1) + p * sp.sin(2 * x)
+    pairs = (
+        ("coefficient", r * x ** (n + 1) + 2 * p * sp.sin(2 * x)),
+        ("sign", r * x ** (n + 1) - p * sp.sin(2 * x)),
+        ("concept", r * x ** (n + 1) - p * sp.cos(2 * x)),
+    )
+    steps = (
+        r"$(\cos x-\sin x)(\cos x+\sin x)=\cos^2 x-\sin^2 x=\cos 2x$",
+        f"${integral(shown)}={tx(prim)}+C$",
+    )
     return integral_problem("4.2", integrand, prim, pairs, steps, "R", shown)
 
 
 # ---------------------------------------------------------------------------------------------------------------
 # 4.3 التكامل بالتعويض
+
+
+@unit4("4.3", example=1)
+def substitution_polynomial_chain(rng: random.Random) -> Problem:
+    """$x$ مضروبًا في قوة أو جذر لمقدار تربيعي: مشتقة المقدار الداخلي في المكامل إلا ثابتًا يُعدَّل."""
+    a, b, n = rng.choice([1, 2, 3]), nz(rng, -6, 6), rng.choice([2, 3, 4, sp.Rational(1, 2)])
+    q = nz(rng, -3, 3)
+    inner = a * x**2 + b
+    k = q * 2 * a * (n + 1)
+    integrand = k * x * inner**n
+    prim = q * inner ** (n + 1)
+    pairs = (
+        ("coefficient", q * 2 * a * inner ** (n + 1)),
+        ("partial", k * x * inner ** (n + 1) / (n + 1)),
+        ("sign", -prim),
+    )
+    steps = (
+        f"$u={tx(inner)}$ و$du={2 * a}x\\,dx$",
+        f"${integral(integrand)}={coef(sp.Rational(k, 2 * a))}\\int u^{{{n}}}\\,du={tx(prim)}+C$",
+    )
+    return integral_problem("4.3", integrand, prim, pairs, steps, "A")
 
 
 @unit4("4.3", example=1)
@@ -520,27 +534,6 @@ def substitution_power_of_linear(rng: random.Random) -> Problem:
 
 
 @unit4("4.3", example=2)
-def substitution_polynomial_chain(rng: random.Random) -> Problem:
-    """$x$ مضروبًا في قوة لمقدار تربيعي: مشتقة المقدار الداخلي في المكامل إلا ثابتًا."""
-    a, b, n = rng.choice([1, 2, 3]), nz(rng, -6, 6), rng.randint(2, 4)
-    q = nz(rng, -3, 3)
-    inner = a * x**2 + b
-    k = q * 2 * a * (n + 1)
-    integrand = k * x * inner**n
-    prim = q * inner ** (n + 1)
-    pairs = (
-        ("coefficient", q * 2 * a * inner ** (n + 1)),
-        ("partial", k * x * inner ** (n + 1) / (n + 1)),
-        ("sign", -prim),
-    )
-    steps = (
-        f"$u={tx(inner)}$ و$du={2 * a}x\\,dx$",
-        f"${integral(integrand)}={coef(sp.Rational(k, 2 * a))}\\int u^{{{n}}}\\,du={tx(prim)}+C$",
-    )
-    return integral_problem("4.3", integrand, prim, pairs, steps, "A")
-
-
-@unit4("4.3", example=3)
 def substitution_logarithm(rng: random.Random) -> Problem:
     """البسط مضاعف لمشتقة المقام: التكامل لوغاريتم المقام."""
     a, b, c, k = rng.choice([1, 2, 3]), nz(rng, -5, 5), nz(rng, -6, 6), nz(rng, -4, 4)
@@ -560,7 +553,7 @@ def substitution_logarithm(rng: random.Random) -> Problem:
     return integral_problem("4.3", integrand, prim, pairs, steps, "A")
 
 
-@unit4("4.3", example=4)
+@unit4("4.3", example=3)
 def substitution_exponential(rng: random.Random) -> Problem:
     a, q = rng.choice([1, 2, 3, -1]), nz(rng, -4, 4)
     inner = a * x**2
@@ -633,7 +626,7 @@ def substitution_with_back_substitution(rng: random.Random) -> Problem:
 # 4.4 التكامل بالأجزاء
 
 
-@unit4("4.4", example=1)
+@unit4("4.4", example=2)
 def parts_x_exponential(rng: random.Random) -> Problem:
     a, q = rng.choice([1, 2, 3, -1, -2]), nz(rng, -3, 3)
     k = q * a**2
@@ -652,7 +645,7 @@ def parts_x_exponential(rng: random.Random) -> Problem:
     return integral_problem("4.4", integrand, prim, pairs, steps, "K")
 
 
-@unit4("4.4", example=2)
+@unit4("4.4", example=1)
 def parts_x_trig(rng: random.Random) -> Problem:
     a, q = rng.choice([1, 2, 3]), nz(rng, -3, 3)
     k = q * a**2
@@ -675,22 +668,6 @@ def parts_x_trig(rng: random.Random) -> Problem:
 
 
 @unit4("4.4", example=3)
-def parts_power_times_log(rng: random.Random) -> Problem:
-    n, q = rng.randint(1, 4), nz(rng, -4, 4)
-    k = q * (n + 1) ** 2
-    integrand = k * x**n * sp.log(x)
-    first, second = q * (n + 1) * x ** (n + 1) * sp.log(x), -q * x ** (n + 1)
-    prim = first + second
-    pairs = (("sign", first - second), ("partial", first), ("formula", q * (n + 1) * x**n))
-    steps = (
-        f"$u=\\ln x$ و$dv={tx(k * x**n)}\\,dx$، فإن $du=\\dfrac{{1}}{{x}}\\,dx$ و$v={tx(q * (n + 1) * x ** (n + 1))}$",
-        r"$\int u\,dv=uv-\int v\,du$",
-        f"${integral(integrand)}={tx(prim)}+C$",
-    )
-    return integral_problem("4.4", integrand, prim, pairs, steps, "A")
-
-
-@unit4("4.4", example=4)
 def parts_logarithm_alone(rng: random.Random) -> Problem:
     """لوغاريتم وحده: $dv=dx$، والمقدار داخله $bx$ يختصر في $du$."""
     k, b = nz(rng, -6, 6), rng.choice([1, 2, 3, 5])
@@ -705,41 +682,47 @@ def parts_logarithm_alone(rng: random.Random) -> Problem:
     return integral_problem("4.4", integrand, prim, pairs, steps, "A")
 
 
-@unit4("4.4", example=5)
+@unit4("4.4", example=4)
 def parts_twice(rng: random.Random) -> Problem:
-    """التكامل بالأجزاء مرتين: $x^2$ مع دالة أسية أو مثلثية."""
-    q = nz(rng, -3, 3)
-    case = rng.randrange(4)
-    if case == 0:
-        other = sp.exp(x)
-        prim = q * sp.exp(x) * (x**2 - 2 * x + 2)
-        stop, flip = q * sp.exp(x) * (x**2 - 2 * x), q * sp.exp(x) * (x**2 + 2 * x + 2)
-    elif case == 1:
-        other = sp.exp(-x)
-        prim = -q * sp.exp(-x) * (x**2 + 2 * x + 2)
-        stop, flip = -q * sp.exp(-x) * (x**2 + 2 * x), -q * sp.exp(-x) * (x**2 - 2 * x + 2)
-    elif case == 2:
-        other = sp.cos(x)
-        prim = q * (x**2 * sp.sin(x) + 2 * x * sp.cos(x) - 2 * sp.sin(x))
-        stop, flip = (
-            q * (x**2 * sp.sin(x) + 2 * x * sp.cos(x)),
-            q * (x**2 * sp.sin(x) - 2 * x * sp.cos(x) - 2 * sp.sin(x)),
-        )
-    else:
-        other = sp.sin(x)
-        prim = q * (-(x**2) * sp.cos(x) + 2 * x * sp.sin(x) + 2 * sp.cos(x))
-        stop, flip = (
-            q * (-(x**2) * sp.cos(x) + 2 * x * sp.sin(x)),
-            q * (-(x**2) * sp.cos(x) - 2 * x * sp.sin(x) - 2 * sp.cos(x)),
-        )
-    integrand = q * x**2 * other
-    prim = sp.expand(prim)
-    pairs = (("partial", sp.expand(stop)), ("sign", sp.expand(flip)), ("formula", q * x**3 * other / 3))
+    """التكامل بالأجزاء مرتين: $x^2$ مع دالة أسية، ومعامل الأس يدخل كل حد."""
+    q, a = nz(rng, -4, 4), rng.choice([1, -1, 2, -2])
+    other = sp.exp(a * x)
+    integrand = q * a**3 * x**2 * other
+    prim = sp.expand(q * other * (a**2 * x**2 - 2 * a * x + 2))
+    pairs = (
+        ("partial", sp.expand(q * other * (a**2 * x**2 - 2 * a * x))),
+        ("sign", sp.expand(q * other * (a**2 * x**2 + 2 * a * x + 2))),
+        ("formula", q * a**3 * x**3 * other / 3),
+    )
     steps = (
-        f"$u={tx(q * x**2)}$ و$dv={tx(other)}\\,dx$ ثم بالأجزاء مرة ثانية للتكامل الباقي",
+        f"$u={tx(q * a**3 * x**2)}$ و$dv={tx(other)}\\,dx$ ثم بالأجزاء مرة ثانية للتكامل الباقي",
         f"${integral(integrand)}={tx(prim)}+C$",
     )
     return integral_problem("4.4", integrand, prim, pairs, steps, "R")
+
+
+@unit4("4.4", example=5)
+def parts_tabular(rng: random.Random) -> Problem:
+    """بالجدول: تُشتق القوة التكعيبية حتى الصفر وتُكامل الدالة المثلثية أربع مرات، والإشارات تتناوب."""
+    q, a, trig = nz(rng, -4, 4), rng.choice([1, 2]), rng.choice([sp.sin, sp.cos])
+    u, dv = q * a**4 * x**3, trig(a * x)
+    antiderivatives, v = [], dv
+    for _ in range(4):
+        v = sp.integrate(v, x)
+        antiderivatives.append(v)
+    terms = [sp.diff(u, x, i) * v for i, v in enumerate(antiderivatives)]
+    prim = sp.expand(sum((-1) ** i * term for i, term in enumerate(terms)))
+    pairs = (
+        ("sign", sp.expand(sum(terms))),
+        ("partial", sp.expand(sum((-1) ** i * term for i, term in enumerate(terms[:3])))),
+        ("formula", u * x * dv / 4),
+    )
+    steps = (
+        f"بالجدول: نشتق ${tx(u)}$ حتى الصفر، ونكامل ${tx(dv)}$ أربع مرات",
+        "نضرب قطريًا والإشارات تتناوب $+,-,+,-$",
+        f"${integral(u * dv)}={tx(prim)}+C$",
+    )
+    return integral_problem("4.4", u * dv, prim, pairs, steps, "R")
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -797,24 +780,29 @@ def decompose_two_linear(rng: random.Random) -> Problem:
 
 @unit4("4.5", example=2)
 def partial_fractions_two_linear(rng: random.Random) -> Problem:
-    def build() -> tuple | None:
-        (r, s), a, b = two_roots(rng), nz(rng, -6, 6), nz(rng, -6, 6)
-        return (r, s, a, b) if a not in (b, -b) else None
+    """أحد العاملين معامل متغيره ليس واحدًا: يُقسم لوغاريتم كسره على ذلك المعامل."""
 
-    r, s, a, b = retry(build)
-    top = sp.expand(a * (x - s) + b * (x - r))
-    den = sp.expand((x - r) * (x - s))
-    integrand = top / den
-    prim = a * ln_abs(x - r) + b * ln_abs(x - s)
+    def build() -> tuple | None:
+        p, m, s = rng.choice([2, 3]), nz(rng, -5, 5), rng.randint(-4, 4)
+        a, b = nz(rng, -4, 4), nz(rng, -5, 5)
+        return (p, m, s, a, b) if m % p != 0 else None  # عامل لا يُختزل، فجذره كسر لا يساوي s
+
+    p, m, s, a, b = retry(build)
+    first, second = p * x + m, x - s
+    top = sp.expand(p * a * second + b * first)
+    den = sp.expand(first * second)
+    integrand = p * a / first + b / second
+    prim = a * ln_abs(first) + b * ln_abs(second)
     pairs = (
-        ("swap", a * ln_abs(x - s) + b * ln_abs(x - r)),
-        ("sign", a * ln_abs(x - r) - b * ln_abs(x - s)),
-        ("partial", a * ln_abs(x - r)),
+        ("coefficient", p * a * ln_abs(first) + b * ln_abs(second)),
+        ("sign", a * ln_abs(first) - b * ln_abs(second)),
+        ("partial", a * ln_abs(first)),
     )
     steps = (
-        f"${tx(den)}=({tx(x - r)})({tx(x - s)})$",
-        f"${tx(over(top, den))}={tx(a / (x - r) + b / (x - s))}$",
-        f"${integral(integrand)}={tx(prim)}+C$",
+        f"${tx(den)}=({tx(first)})({tx(second)})$",
+        f"${tx(over(top, den))}={tx(integrand)}$",
+        rf"معامل $x$ في ${tx(first)}$ هو ${p}$: $\int \dfrac{{{p * a}}}{{{tx(first)}}}\,dx={tx(a * ln_abs(first))}+C$",
+        f"${integral(over(top, den))}={tx(prim)}+C$",
     )
     return integral_problem("4.5", integrand, prim, pairs, steps, "A", over(top, den))
 
@@ -872,3 +860,30 @@ def divide_before_partial_fractions(rng: random.Random) -> Problem:
         f"${integral(over(top, x - r))}={tx(prim)}+C$",
     )
     return integral_problem("4.5", integrand, prim, pairs, steps, "R", over(top, x - r))
+
+
+@unit4("4.5", example=5)
+def partial_fractions_three_factors(rng: random.Random) -> Problem:
+    """مقام تكعيبي يُحلَّل بفرق مربعين إلى ثلاثة عوامل خطية، وثوابته الثلاثة بتعويض أصفاره."""
+
+    def build() -> tuple | None:
+        c, a, b, d = rng.choice([1, 2, 3]), nz(rng, -4, 4), nz(rng, -4, 4), nz(rng, -4, 4)
+        prim = a * ln_abs(x) + b * ln_abs(x - c) + d * ln_abs(x + c)
+        pairs = (
+            ("swap", a * ln_abs(x) + d * ln_abs(x - c) + b * ln_abs(x + c)),
+            ("sign", a * ln_abs(x) + b * ln_abs(x - c) - d * ln_abs(x + c)),
+            ("partial", b * ln_abs(x - c) + d * ln_abs(x + c)),
+        )
+        return (c, a, b, d, prim, pairs) if differ(prim, *(e for _, e in pairs)) else None
+
+    c, a, b, d, prim, pairs = retry(build)
+    top = sp.expand(a * (x - c) * (x + c) + b * x * (x + c) + d * x * (x - c))
+    den = x**3 - c**2 * x
+    integrand = a / x + b / (x - c) + d / (x + c)
+    steps = (
+        f"${tx(den)}=x({tx(x**2 - c**2)})=x({tx(x - c)})({tx(x + c)})$",
+        f"${tx(over(top, den))}=\\dfrac{{A}}{{x}}+\\dfrac{{B}}{{{tx(x - c)}}}+\\dfrac{{C}}{{{tx(x + c)}}}$",
+        f"نعوّض $x=0$ و$x={c}$ و$x={-c}$: $A={a}$، $B={b}$، $C={d}$",
+        f"${integral(over(top, den))}={tx(prim)}+C$",
+    )
+    return integral_problem("4.5", integrand, prim, pairs, steps, "R", over(top, den))
