@@ -1,7 +1,8 @@
 """قوالب السياق القطري لصيغ العاشر (M8.1 وM8.2، قرارا المالك 2026-12-05).
 
 كل قالب أصلي لا يُنقل من كتاب ولا اختبار، ويلبس صيغة مجرّدة قائمة بأعدادها؛ الوحدة في نص السؤال والجواب حرفيًا.
-لا يكرر قالبٌ سياقَ صيغة لفظية في درسه (الكرة المقذوفة في 1.2 و1.3، وتكلفة التبليط في 1.1، والحديقة في 2.10).
+لا يكرر قالبٌ سياقَ صيغة لفظية في درسه (الكرة المقذوفة في 1.2 و1.3 و2.1، وتكلفة التبليط في 1.1، والقاعة في 2.2،
+والبطاقة في 2.3، والجسم المقذوف في 2.6، والطابعتان في 2.7، والكرة والمسيّرة في 2.8، والحديقة في 2.10).
 كل صياغة تختلف بحسب الأعداد مشهد مستقل بشرطه، فنص المشهد بلا أعداده واحد.
 """
 
@@ -398,6 +399,432 @@ register(
     )
 )
 
+# الدرس 2.1: مستوى الماء بالنسبة إلى علامة، وجدول قيم يحصر لحظة وصوله إليها (solution_between_consecutive_integers).
+# الماء تحت العلامة عند البدء (f(0)<0) وينخفض ثم يرتفع (رأس القطع بعد البدء)، فللمعادلة حل موجب واحد هو لحظة الوصول،
+# وساعات الجدول غير سالبة.
+LEVEL_SCENES = (
+    "مستوى الماء بالسنتيمترات في خزان مزرعة بالنسبة إلى علامة على جداره بعد $x$ ساعة من السادسة صباحًا",
+    "مستوى الماء بالسنتيمترات في حوض مزرعة سمكية بالنسبة إلى علامة على جداره بعد $x$ ساعة من بدء تبديل مائه",
+)
+VALUES = re.compile(r"فكانت: (.+?)\. بين")
+
+
+def level_numbers(problem: Problem) -> Numbers:
+    f = problem.check["f"]
+    _, turn, _ = vertex_of(f)
+    return {"turn": turn, "low": int(problem.check["low"]), "start": whole(f.subs(x, 0))}
+
+
+def level_phrase(found: Numbers, problem: Problem, scene: str) -> Dressing:
+    f = tex(problem.check["f"])
+    table = VALUES.search(problem.stem).group(1)
+    return Dressing(
+        f"يُعطى {scene} بالدالة $f(x)={f}$، والقيمة السالبة تعني أن الماء تحت العلامة. أُنشئ جدول قيم للدالة، "
+        f"فكانت: {table}. بين أيّ عددين صحيحين متتاليين يقع حل المعادلة ${f}=0$ الذي يمثّل لحظة وصول الماء إلى "
+        "العلامة؟",
+        "",
+        "يصل الماء إلى العلامة حين $f(x)=0$، وتقع هذه اللحظة بين عددين متتاليين في الجدول تتغير بينهما إشارة "
+        "$f(x)$ من سالبة إلى موجبة.",
+    )
+
+
+register(
+    Context(
+        "water_reaches_mark",
+        G10,
+        "2.1",
+        "solution_between_consecutive_integers",
+        {"turn": (1, 3), "low": (1, 6), "start": (-13, -1)},
+        level_numbers,
+        LEVEL_SCENES,
+        level_phrase,
+    )
+)
+
+# الدرس 2.2: قدما قوس أو حافتا قناة ومحور التماثل من الصيغة التحليلية (intercepts_and_axis_from_factored_form). x من
+# مرجع خارج القوس أو القناة فالمقطعان غير سالبين، وأعلى القوس أو أعمق القناة 9 أمتار على الأكثر.
+# (الاتجاه، ما يمثّله القطع، المرجع، معنى f، ما يمثّله المقطعان، أبعد نقطة عن الأرض)
+FEET_SCENES = (
+    (
+        DOWN,
+        "قوس مدخل نفق للمشاة",
+        "عمود إنارة على الرصيف",
+        "ارتفاع القوس بالأمتار عن سطح الأرض",
+        "قدما القوس على الأرض",
+        "أعلى نقطة فيه",
+    ),
+    (
+        UP,
+        "المقطع العرضي لقناة تصريف مياه الأمطار",
+        "علامة على حافة الطريق",
+        "ارتفاع جدار القناة وقاعها بالأمتار بالنسبة إلى سطح الطريق، والقيمة السالبة تحته",
+        "حافتا القناة عند سطح الطريق",
+        "أعمق نقطة فيها",
+    ),
+)
+RULE = re.compile(r"\$f\(x\)=(.+?)\$")
+
+
+def feet_numbers(problem: Problem) -> Numbers:
+    check = problem.check
+    a = whole(sp.Poly(check["f"], x).LC())
+    p, q = check["roots"]
+    return {"a": a, "p": p, "q": q, "depth": abs(a) * (q - p) ** 2 // 4}
+
+
+def feet_fits(found: Numbers, scene: tuple[str, ...]) -> bool:
+    return (found["a"] < 0) == (scene[0] == DOWN)
+
+
+def feet_phrase(found: Numbers, problem: Problem, scene: tuple[str, ...]) -> Dressing:
+    _, what, origin, height, feet, far = scene
+    rule = RULE.search(problem.stem).group(1)
+    return Dressing(
+        f"يمثّل التمثيل البياني للدالة $f(x)={rule}$ {what}، حيث $x$ المسافة الأفقية بالأمتار من {origin}، "
+        f"و$f(x)$ {height}. أوجد المقطعين $x$ ومعادلة محور التماثل.",
+        "",
+        f"المقطعان $x$ {feet} حيث $f(x)=0$، ومحور التماثل المستقيم الرأسي المارّ بمنتصف المسافة بينهما "
+        f"وب{far}.",
+    )
+
+
+register(
+    Context(
+        "feet_and_axis_in_context",
+        G10,
+        "2.2",
+        "intercepts_and_axis_from_factored_form",
+        {"a": (-2, 2), "p": (0, 6), "q": (2, 8), "depth": (1, 6)},
+        feet_numbers,
+        FEET_SCENES,
+        feet_phrase,
+        feet_fits,
+    )
+)
+
+# الدرس 2.2: قاعدة مسار كرة مركولة بالصيغة التحليلية من موضعي ركلها وهبوطها ونقطة تمرّ بها فوق رأس لاعب
+# (factored_form_from_intercepts_and_point). الموضع من خط منتصف الملعب فيصلح بأي إشارة، والنقطة بين الموضعين فوق الأرض.
+KICK_PITCHES = ("ملعب كرة قدم",)
+
+
+def kick_numbers(problem: Problem) -> Numbers:
+    check = problem.check
+    a = whole(sp.Poly(check["f"], x).LC())
+    p, q = check["roots"]
+    s, t = check["point"]
+    return {"a": a, "p": p, "q": q, "gap": min(s - p, q - s), "t": t, "top": math.ceil(-a * (q - p) ** 2 / 4)}
+
+
+def kick_phrase(found: Numbers, problem: Problem, scene: str) -> Dressing:
+    p, q = found["p"], found["q"]
+    s, t = problem.check["point"]
+    given = (
+        f"في {scene}، ركل لاعب كرة من الأرض عند $x={p}$ فهبطت إلى الأرض عند $x={q}$، ومرّت فوق لاعب آخر وهي "
+        f"عند النقطة $({s},{t})$، حيث $x$ الموضع الأفقي للكرة بعشرات الأمتار بالنسبة إلى خط منتصف الملعب، و$f(x)$ "
+        "ارتفاعها بالأمتار."
+    )
+    what = "قاعدة الدالة التربيعية التي تمثّل مسار الكرة في الصيغة التحليلية"
+    return Dressing(
+        f"{given} اكتب {what}.",
+        f"{given} {choose(what)}",
+        "موضعا الركل والهبوط مقطعا $x$ لمسار الكرة لأن ارتفاعها فيهما صفر، والنقطة التي مرّت بها تحقق قاعدته.",
+    )
+
+
+register(
+    Context(
+        "kicked_ball_rule",
+        G10,
+        "2.2",
+        "factored_form_from_intercepts_and_point",
+        {"a": (-3, -1), "p": (-5, 4), "q": (-4, 5), "gap": (1, 9), "t": (2, 20), "top": (2, 20)},
+        kick_numbers,
+        KICK_PITCHES,
+        kick_phrase,
+    )
+)
+
+# الدرس 2.3: طول ضلع مربع من مساحته في أبسط صورة جذرية (simplify_square_root).
+# (الشكل، وحدة المساحة، وحدة الطول)
+SQUARE_SCENES = (
+    ("ساحة مربعة الشكل في حديقة عامة", "الأمتار المربعة", "بالأمتار"),
+    ("بلاطة رخام مربعة الشكل", "السنتيمترات المربعة", "بالسنتيمترات"),
+)
+
+
+def square_numbers(problem: Problem) -> Numbers:
+    return {"area": int(problem.check["square"])}
+
+
+def square_phrase(found: Numbers, problem: Problem, scene: tuple[str, str, str]) -> Dressing:
+    what, area, unit = scene
+    given = f"{what} مساحتها ${found['area']}$ من {area}."
+    asked = f"طول ضلعها {unit} في أبسط صورة جذرية"
+    return Dressing(
+        f"{given} اكتب {asked}.",
+        f"{given} {choose(asked)}",
+        "طول ضلع المربع الجذر التربيعي لمساحته.",
+    )
+
+
+register(
+    Context(
+        "square_side_as_radical",
+        G10,
+        "2.3",
+        "simplify_square_root",
+        {"area": (18, 1053)},
+        square_numbers,
+        SQUARE_SCENES,
+        square_phrase,
+    )
+)
+
+# الدرس 2.5: صيغة الرأس بإكمال المربع وأخفض نقطة (vertex_form_by_completing_the_square): القطع يفتح إلى الأعلى ورأسه
+# في الربع الأول. (ما تمثّله الدالة، معنى الإحداثي x للرأس، معنى الإحداثي y)
+LOWEST_SCENES = (
+    (
+        "ارتفاع سطح الأرض بالأمتار عن مستوى سطح البحر في مقطع عرضي لوادٍ، على المسافة الأفقية $x$ بعشرات الأمتار "
+        "من علامة على حافته",
+        "بُعد أخفض نقطة في الوادي عن العلامة",
+        "ارتفاعها عن مستوى سطح البحر",
+    ),
+    (
+        "متوسط تكلفة إنتاج القطعة الواحدة بمئات الريالات في مصنع أثاث حين يُنتج $x$ مئات من القطع يوميًّا",
+        "عدد القطع الذي تكون عنده التكلفة أقل ما يمكن",
+        "أقل تكلفة للقطعة",
+    ),
+)
+
+
+def lowest_numbers(problem: Problem) -> Numbers:
+    h, k = problem.check["vertex"]
+    return {"h": h, "k": k}
+
+
+def lowest_phrase(found: Numbers, problem: Problem, scene: tuple[str, str, str]) -> Dressing:
+    what, where, value = scene
+    given = f"تمثّل الدالة $f(x)={tex(problem.check['f'])}$ {what}."
+    asked = "الدالة في صيغة الرأس بإكمال المربع"
+    return Dressing(
+        f"{given} اكتب {asked}، ثم حدّد رأس القطع المكافئ.",
+        f"{given} {choose(asked, 'يعطي', '، مع رأس القطع المكافئ')}",
+        f"الإحداثي $x$ لرأس القطع المكافئ {where}، والإحداثي $y$ له {value}.",
+    )
+
+
+register(
+    Context(
+        "lowest_point_by_completing_square",
+        G10,
+        "2.5",
+        "vertex_form_by_completing_the_square",
+        {"h": (1, 6), "k": (1, 9)},
+        lowest_numbers,
+        LOWEST_SCENES,
+        lowest_phrase,
+    )
+)
+
+# الدرس 2.6: عدد مرات التقاء مسار بسطح الماء من المميز (discriminant_and_number_of_solutions): x من عوّامة فيصلح بأي
+# إشارة، ومسار الدلفين يفتح إلى الأسفل ومسار الطائر البحري إلى الأعلى، وكل عدد للحلول له معنى في مشهده.
+# (الاتجاه، ما يمثّله القطع، معنى الحلول)
+SURFACE_SCENES = (
+    (
+        DOWN,
+        "مسار قفزة دلفين في مياه الخليج",
+        "مواضع التقاء مسار الدلفين بسطح الماء: حلّان إن قفز فوقه، وحل واحد إن لامسه، ولا حل إن بقي تحته",
+    ),
+    (
+        UP,
+        "مسار طائر بحري ينقضّ نحو الماء لصيد سمكة",
+        "مواضع التقاء مسار الطائر بسطح الماء: حلّان إن غاص تحته، وحل واحد إن لامسه، ولا حل إن بقي فوقه",
+    ),
+)
+
+
+def surface_numbers(problem: Problem) -> Numbers:
+    a, b, c = (whole(n) for n in sp.Poly(problem.check["f"], x).all_coeffs())
+    return {"a": a, "b": b, "c": c}
+
+
+def surface_fits(found: Numbers, scene: tuple[str, ...]) -> bool:
+    return (found["a"] < 0) == (scene[0] == DOWN)
+
+
+def surface_phrase(found: Numbers, problem: Problem, scene: tuple[str, ...]) -> Dressing:
+    _, what, meaning = scene
+    f = tex(problem.check["f"])
+    return Dressing(
+        f"يمثّل التمثيل البياني للدالة $f(x)={f}$ {what}، حيث $x$ المسافة الأفقية بالأمتار من عوّامة، و$f(x)$ "
+        f"الارتفاع بالأمتار عن سطح الماء. أوجد قيمة المميز للمعادلة ${f}=0$، ثم حدّد عدد حلولها الحقيقية.",
+        "",
+        f"حلول المعادلة $f(x)=0$ {meaning}.",
+    )
+
+
+register(
+    Context(
+        "water_surface_crossings",
+        G10,
+        "2.6",
+        "discriminant_and_number_of_solutions",
+        {"a": (-9, 9), "b": (-30, 30), "c": (-25, 25)},
+        surface_numbers,
+        SURFACE_SCENES,
+        surface_phrase,
+        surface_fits,
+    )
+)
+
+# الدرس 2.7: تساوي زمنين بمسافتين وسرعتين (rational_equation_as_proportion): الزمن المسافة على السرعة، والحل عدد صحيح
+# تكون عنده السرعتان بين 4 و40 كم/س. (المكان، المتسابق، جمعه)
+PACE_SCENES = (
+    ("في سباق للقوارب الشراعية في خليج الدوحة", "القارب", "القاربين"),
+    ("على مسار الدراجات الهوائية في لوسيل", "الدراج", "الدراجين"),
+)
+PROPORTION = re.compile(r"\$\\dfrac\{(\d+)\}\{([^}]+)\}=\\dfrac\{(\d+)\}\{([^}]+)\}\$")
+
+
+def pace_numbers(problem: Problem) -> Numbers:
+    check = problem.check
+    (value,) = check["solutions"]
+    value = whole(value)
+    first, second = (sp.fraction(side)[1] for side in (check["lhs"], check["rhs"]))
+    return {
+        "x": value,
+        "first": None if value is None else whole(first.subs(x, value)),
+        "second": None if value is None else whole(second.subs(x, value)),
+    }
+
+
+def pace_phrase(found: Numbers, problem: Problem, scene: tuple[str, str, str]) -> Dressing:
+    where, racer, both = scene
+    found_equation = PROPORTION.search(problem.stem)
+    equation, (a, first, c, second) = found_equation.group(0), found_equation.groups()
+    return Dressing(
+        f"{where}، سرعة {racer} الأول ${first}$ كم/س، وسرعة {racer} الثاني ${second}$ كم/س. يقطع "
+        f"الأول ${a}$ كم في الزمن نفسه الذي يقطع فيه الثاني ${c}$ كم، فتتحقق المعادلة {equation}. حلّ المعادلة "
+        "لإيجاد قيمة $x$.",
+        "",
+        f"الزمن يساوي المسافة مقسومة على السرعة، فطرفا المعادلة زمنا {both}، وهما متساويان.",
+    )
+
+
+register(
+    Context(
+        "equal_times_at_two_speeds",
+        G10,
+        "2.7",
+        "rational_equation_as_proportion",
+        {"x": (1, 40), "first": (4, 40), "second": (4, 40)},
+        pace_numbers,
+        PACE_SCENES,
+        pace_phrase,
+    )
+)
+
+# الدرس 2.8: نقطتا تقاطع قوس أو سطح تل مع مستقيم بالتعويض (solve_system_by_substitution): القطع يفتح إلى الأسفل،
+# والنقطتان فوق الأرض وإحداثياهما x غير سالبين. (ما يمثّله القطع، ما يمثّله المستقيم، النقطتان)
+CROSSING_SCENES = (
+    (
+        "قوس بوابة احتفالية",
+        "حبل زينة مستقيمًا مشدودًا بين نقطتين على القوس",
+        "نقطتي تثبيت الحبل على القوس",
+    ),
+    ("سطح تلّ في مقطع عرضي", "نفقًا مستقيمًا يخترق التل", "نقطتي دخول النفق وخروجه"),
+)
+SYSTEM = re.compile(r"\$y=(.+?)\$ و\$y=(.+?)\$")
+
+
+def crossing_numbers(problem: Problem) -> Numbers:
+    (x1, y1), (x2, y2) = sorted(problem.check["solutions"])
+    lead = sp.Poly(problem.check["equations"][0], x).coeff_monomial(x**2)
+    return {"lead": -whole(lead), "x1": x1, "y1": y1, "x2": x2, "y2": y2}
+
+
+def crossing_phrase(found: Numbers, problem: Problem, scene: tuple[str, str, str]) -> Dressing:
+    shape, straight, ends = scene
+    line, parabola = SYSTEM.search(problem.stem).groups()
+    return Dressing(
+        f"يمثّل التمثيل البياني للمعادلة $y={parabola}$ {shape}، ويمثّل التمثيل البياني للمعادلة $y={line}$ "
+        f"{straight}، حيث $x$ المسافة الأفقية بالأمتار من علامة على الأرض، و$y$ الارتفاع بالأمتار عن سطح الأرض. "
+        f"حلّ النظام المكوّن من المعادلتين بطريقة التعويض لإيجاد {ends}.",
+        "",
+        "النقطتان المطلوبتان نقطتا تقاطع التمثيلين البيانيين، فإحداثيا كل منهما يحققان المعادلتين معًا.",
+    )
+
+
+register(
+    Context(
+        "rope_or_tunnel_crossing",
+        G10,
+        "2.8",
+        "solve_system_by_substitution",
+        {"lead": (-3, -1), "x1": (0, 5), "y1": (1, 26), "x2": (0, 5), "y2": (1, 26)},
+        crossing_numbers,
+        CROSSING_SCENES,
+        crossing_phrase,
+    )
+)
+
+# الدرس 2.9: حل متباينة تربيعية من مقطعيها بمعنى السياق (quadratic_inequality_from_x_intercepts): الحل بين المقطعين
+# دائمًا وأصغرهما موجب. ربح الكشك يفتح إلى الأسفل والمطلوب حيث يزيد على الصفر أو يساويه، وارتفاع الطائر عن الماء يفتح
+# إلى الأعلى والمطلوب حيث يقل عن الصفر أو يساويه. (الاتجاه، ما تمثّله الدالة، معنى المقطعين والإشارة)
+INTERVAL_SCENES = (
+    (
+        DOWN,
+        "الربح اليومي لكشك عصير في سوق الوكرة بمئات الريالات حين يكون سعر الكوب $x$ ريالات",
+        "قيم $f(x)$ الموجبة ربح والسالبة خسارة، والمقطعان سعرا التعادل حيث الربح صفر",
+    ),
+    (
+        UP,
+        "ارتفاع طائر بحري بالأمتار عن سطح الماء بعد $x$ ثانية من بدء انقضاضه نحو الماء",
+        "قيم $f(x)$ السالبة تعني أن الطائر تحت سطح الماء، والمقطعان لحظتا دخوله الماء وخروجه منه",
+    ),
+)
+INEQUALITY = re.compile(r"المتباينة (\$.+?\$)")
+OPENINGS = {DOWN: "الأسفل", UP: "الأعلى"}
+
+
+def interval_numbers(problem: Problem) -> Numbers:
+    ((f, op),) = problem.check["conditions"]
+    lead = whole(sp.Poly(f, x).LC())
+    r1, r2 = sorted(whole(r) for r in sp.solve(f, x))
+    return {"lead": lead, "r1": r1, "r2": r2, "above": int(op in (">", ">="))}
+
+
+def interval_fits(found: Numbers, scene: tuple[str, ...]) -> bool:
+    down = scene[0] == DOWN
+    return (found["lead"] < 0) == down and bool(found["above"]) == down
+
+
+def interval_phrase(found: Numbers, problem: Problem, scene: tuple[str, ...]) -> Dressing:
+    direction, what, meaning = scene
+    rule = RULE.search(problem.stem).group(1)
+    inequality = INEQUALITY.search(problem.stem).group(1)
+    return Dressing(
+        f"تمثّل الدالة $f(x)={rule}$ {what}. يقطع تمثيلها البياني المحور $x$ عند $x={found['r1']}$ "
+        f"و$x={found['r2']}$، ويفتح القطع المكافئ إلى {OPENINGS[direction]}. ما حل المتباينة {inequality}؟",
+        "",
+        f"{meaning}.",
+    )
+
+
+register(
+    Context(
+        "interval_in_context",
+        G10,
+        "2.9",
+        "quadratic_inequality_from_x_intercepts",
+        {"lead": (-2, 2), "r1": (1, 6), "r2": (2, 7), "above": (0, 1)},
+        interval_numbers,
+        INTERVAL_SCENES,
+        interval_phrase,
+        interval_fits,
+    )
+)
+
 # الدرس 2.10: دائرة الخدمة: موقع المرفق ومداه بالكيلومتر، ونصف القطر عدد صحيح وحده (لا جذر في مدى إرسال).
 # (موضع المرفق، مداه، المنطقة، اسمه القصير)
 SERVICE_SCENES = (
@@ -466,5 +893,87 @@ register(
         home_numbers,
         HOME_REGIONS,
         home_phrase,
+    )
+)
+
+# الدرس 2.10: مركز دائرة رشاش أو بقعة ضوء ونصف قطرها من معادلتها (center_and_radius_from_circle_equation)، ونصف القطر
+# عدد صحيح. (الحدود، المركز، نصف القطر)
+REACH_SCENES = (
+    (
+        "على مخطط إحداثي لمزرعة وحدته متر واحد، حدود المنطقة التي يرويها رشاش ماء دوّار هي",
+        "موقع الرشاش",
+        "أبعد مسافة يصل إليها الماء",
+    ),
+    (
+        "على مخطط إحداثي لساحة وحدته متر واحد، حدود بقعة الضوء التي يلقيها مصباح على أرض الساحة هي",
+        "النقطة التي تقع تحت المصباح مباشرة",
+        "بُعد حافة البقعة عن مركزها",
+    ),
+)
+CIRCLE = re.compile(r"الدائرة (\$[^$]+\$)")
+
+
+def reach_numbers(problem: Problem) -> Numbers:
+    (h, k), r2 = problem.check["center"], problem.check["radius2"]
+    r = math.isqrt(r2)
+    return {"h": h, "k": k, "r": r if r * r == r2 else None}
+
+
+def reach_phrase(found: Numbers, problem: Problem, scene: tuple[str, str, str]) -> Dressing:
+    bounded, centre, radius_meaning = scene
+    return Dressing(
+        f"{bounded} الدائرة {CIRCLE.search(problem.stem).group(1)}. أوجد مركز الدائرة وطول نصف قطرها.",
+        "",
+        f"مركز الدائرة {centre}، وطول نصف قطرها {radius_meaning}.",
+    )
+
+
+register(
+    Context(
+        "reach_center_and_radius",
+        G10,
+        "2.10",
+        "center_and_radius_from_circle_equation",
+        {"h": (-7, 7), "k": (-7, 7), "r": (2, 9)},
+        reach_numbers,
+        REACH_SCENES,
+        reach_phrase,
+    )
+)
+
+# الدرس 2.10: معادلة الحافة الخارجية لدوّار مروري من مركزه ونقطة عليها (circle_equation_from_center_and_point). وحدة
+# المخطط عشرة أمتار، فنصف القطر بين نحو 14 و85 مترًا.
+ROUNDABOUT_MAPS = ("على مخطط إحداثي لحيّ في الدوحة وحدته عشرة أمتار",)
+
+
+def roundabout_numbers(problem: Problem) -> Numbers:
+    (h, k), ((p, q),) = problem.check["center"], problem.check["points"]
+    return {"h": h, "k": k, "p": p, "q": q, "r2": problem.check["radius2"]}
+
+
+def roundabout_phrase(found: Numbers, problem: Problem, scene: str) -> Dressing:
+    h, k, p, q = found["h"], found["k"], found["p"], found["q"]
+    setting = (
+        f"{scene}، يقع مركز دوّار مروري عند النقطة $({h},{k})$، وتمرّ حافته "
+        f"الخارجية بإشارة مرور عند النقطة $({p},{q})$."
+    )
+    what = "معادلة الدائرة التي تمثّل الحافة الخارجية للدوّار"
+    return Dressing(
+        f"{setting} اكتب {what}.",
+        f"{setting} {choose(what)}",
+        "الحافة الخارجية للدوّار دائرة مركزها مركزه، وطول نصف قطرها المسافة بينه وبين الإشارة الواقعة عليها.",
+    )
+
+
+register(
+    Context(
+        "roundabout_edge",
+        G10,
+        "2.10",
+        "circle_equation_from_center_and_point",
+        {"h": (-6, 6), "k": (-6, 6), "p": (-12, 12), "q": (-12, 12), "r2": (2, 72)},
+        roundabout_numbers,
+        ROUNDABOUT_MAPS,
+        roundabout_phrase,
     )
 )

@@ -32,7 +32,7 @@ from apps.papers.domain.contexts import (
 )
 from apps.papers.domain.generators import REGISTRY, out_of_scope, tex, x, y
 from apps.papers.domain.grade10_contexts import COMPARE_SCENES, LOSS, PEAK_SCENES, TURN_SCENES
-from apps.papers.domain.grade10_problems import vertex_form, vertex_text
+from apps.papers.domain.grade10_problems import COUNT_PHRASES, vertex_form, vertex_text
 from apps.papers.tests.test_mcq_wording import constructive
 
 SEEDS = range(400)
@@ -67,6 +67,11 @@ def numbers_in(pattern: str, text: str) -> tuple[int, ...]:
 
 def function_in(stem: str) -> sp.Expr:
     return expression(re.search(r"\$f\(x\)=(.+?)\$", stem).group(1))
+
+
+def equation_in(stem: str) -> sp.Expr:
+    """الطرف الأيسر لمعادلة «المعادلة $…=0$» أو «للمعادلة $…=0$» في النص."""
+    return expression(re.search(r"لمعادلة \$(.+?)=0\$", stem).group(1))
 
 
 def turning_point(f: sp.Expr) -> tuple[sp.Expr, sp.Expr, sp.Expr]:
@@ -190,6 +195,123 @@ def read_home_position(problem):
     assert problem.answer == want
 
 
+def read_water_level(problem):
+    """الجدول من النص يطابق الدالة، والماء تحت العلامة عند البدء ثم ينخفض ثم يرتفع، والجواب يحصر الحل الموجب الوحيد."""
+    f = function_in(problem.stem)
+    assert sp.expand(equation_in(problem.stem) - f) == 0
+    for at, value in re.findall(r"\$f\((-?\d+)\)=(-?\d+)\$", problem.stem):
+        assert f.subs(x, int(at)) == int(value) and int(at) >= 0
+    _, turn, _ = turning_point(f)
+    assert f.subs(x, 0) < 0 and turn > 0
+    (positive,) = [r for r in sp.solve(f, x) if r > 0]
+    low = int(sp.floor(positive))
+    assert problem.answer == f"بين ${low}$ و${low + 1}$"
+
+
+def read_feet(problem):
+    """المقطعان ومحور التماثل من القاعدة في النص، والقوس يفتح إلى الأسفل والقناة إلى الأعلى، وعمقهما 6 أمتار على الأكثر."""
+    f = function_in(problem.stem)
+    p, q = sorted(sp.solve(f, x))
+    axis = (p + q) / 2
+    assert problem.answer == f"المقطعان $x$ هما ${p}$ و${q}$، ومحور التماثل $x={axis}$"
+    assert p >= 0 and 0 < abs(f.subs(x, axis)) <= 6
+    assert ("قوس" in problem.stem) == (sp.Poly(f, x).LC() < 0)
+
+
+def read_kick(problem):
+    """موضعا الركل والهبوط والنقطة من النص تعطي a، والكرة فوق الأرض بين الموضعين؛ قاعدة الجواب نفسها."""
+    p, q = numbers_in(r"من الأرض عند \$x=(-?\d+)\$ فهبطت إلى الأرض عند \$x=(-?\d+)\$", problem.stem)
+    s, t = numbers_in(r"عند النقطة \$\((-?\d+),(-?\d+)\)\$", problem.stem)
+    a = sp.Rational(t, (s - p) * (s - q))
+    assert p < s < q and t > 0 and a < 0
+    assert sp.expand(function_in(problem.answer) - a * (x - p) * (x - q)) == 0
+
+
+def read_square(problem):
+    """طول الضلع الجذر التربيعي للمساحة في النص، والجواب في أبسط صورة جذرية."""
+    (area,) = numbers_in(r"مساحتها \$(\d+)\$", problem.stem)
+    side = expression(problem.answer.strip("$").replace("\\sqrt{", "sqrt("))
+    assert sp.simplify(side - sp.sqrt(area)) == 0
+    (radicand,) = re.findall(r"\\sqrt\{(\d+)\}", problem.answer)
+    assert all(power == 1 for power in sp.factorint(int(radicand)).values())
+
+
+def read_lowest(problem):
+    """صيغة الرأس والرأس من القاعدة في النص، والرأس في الربع الأول والقطع يفتح إلى الأعلى."""
+    f = function_in(problem.stem)
+    a, h, k = (int(n) for n in turning_point(f))
+    assert a == 1 and h > 0 and k > 0
+    assert problem.answer == f"$f(x)={vertex_form(1, h, k)}$، والرأس $({h},{k})$"
+
+
+def read_crossings(problem):
+    """المميز من معاملات المعادلة في النص وعدد الحلول من إشارته، والدلفين يفتح مساره إلى الأسفل والطائر إلى الأعلى."""
+    f = function_in(problem.stem)
+    assert sp.expand(equation_in(problem.stem) - f) == 0
+    a, b, c = sp.Poly(f, x).all_coeffs()
+    disc = b * b - 4 * a * c
+    count = 0 if disc < 0 else (1 if disc == 0 else 2)
+    assert problem.answer == f"المميز ${disc}$، و{COUNT_PHRASES[count]}"
+    assert ("دلفين" in problem.stem) == (a < 0)
+
+
+def read_speeds(problem):
+    """السرعتان والمسافتان من النص تبنيان المعادلة نفسها، وحلها يجعل السرعتين موجبتين."""
+    first, second = re.findall(r"سرعة \S+ (?:الأول|الثاني) \$([^$]+)\$ كم/س", problem.stem)
+    a, c = numbers_in(
+        r"يقطع الأول \$(\d+)\$ كم في الزمن نفسه الذي يقطع فيه الثاني \$(\d+)\$ كم", problem.stem
+    )
+    assert f"\\dfrac{{{a}}}{{{first}}}=\\dfrac{{{c}}}{{{second}}}" in problem.stem
+    speed_1, speed_2 = expression(first), expression(second)
+    (value,) = sp.solve(a * speed_2 - c * speed_1, x)
+    assert problem.answer == f"$x={value}$"
+    assert speed_1.subs(x, value) > 0 and speed_2.subs(x, value) > 0
+
+
+def read_rope(problem):
+    """نقطتا تقاطع القطع والمستقيم من معادلتيهما في النص، فوق الأرض وإلى يمين العلامة، والقطع يفتح إلى الأسفل."""
+    parabola, line = (expression(text) for text in re.findall(r"للمعادلة \$y=([^$]+)\$", problem.stem))
+    assert sp.Poly(parabola, x).LC() < 0
+    found = {(r, line.subs(x, r)) for r in sp.solve(parabola - line, x)}
+    answered = {tuple(int(n) for n in pair) for pair in re.findall(r"\((-?\d+),(-?\d+)\)", problem.answer)}
+    assert answered == found and all(px >= 0 and py > 0 for px, py in found)
+
+
+def read_interval(problem):
+    """المتباينة من النص: مقطعاها جذرا الدالة، وحلها بين المقطعين بالرمز نفسه؛ الربح يفتح إلى الأسفل والطائر إلى الأعلى."""
+    f = function_in(problem.stem)
+    left, op = re.search(r"المتباينة \$(.+?)(\\le|\\ge|<|>) 0\$", problem.stem).groups()
+    assert sp.expand(expression(left) - f) == 0
+    r1, r2 = sorted(sp.solve(f, x))
+    assert numbers_in(r"المحور \$x\$ عند \$x=(-?\d+)\$ و\$x=(-?\d+)\$", problem.stem) == (r1, r2)
+    strict = op in ("<", ">")
+    sign = "< " if strict else "\\le "
+    assert problem.answer == f"${r1}{sign}x{sign}{r2}$"
+    lead = sp.Poly(f, x).LC()
+    assert r1 > 0 and (("الربح" in problem.stem) == (lead < 0 and op in (">", "\\ge")))
+    assert ("طائر" in problem.stem) == (lead > 0 and op in ("<", "\\le"))
+
+
+def read_reach(problem):
+    """المركز ونصف القطر من معادلة الدائرة في النص بإكمال المربع، ونصف القطر عدد صحيح."""
+    circle_text = re.search(r"الدائرة (\$[^$]+\$)", problem.stem).group(1)
+    poly = sp.Poly(equation(circle_text), x, y)
+    h, k = -poly.coeff_monomial(x) / 2, -poly.coeff_monomial(y) / 2
+    r = sp.sqrt(h * h + k * k - poly.coeff_monomial(1))
+    assert r.is_integer and r > 0
+    assert sp.expand(poly.as_expr() - ((x - h) ** 2 + (y - k) ** 2 - r**2)) == 0
+    assert problem.answer == f"المركز $({h},{k})$، وطول نصف القطر ${r}$"
+
+
+def read_roundabout(problem):
+    """مركز الدوّار والإشارة من النص يعطيان معادلة الجواب، والنص الموضوعي بالمعطيات نفسها."""
+    h, k = numbers_in(r"دوّار مروري عند النقطة \$\((-?\d+),(-?\d+)\)\$", problem.stem)
+    p, q = numbers_in(r"بإشارة مرور عند النقطة \$\((-?\d+),(-?\d+)\)\$", problem.stem)
+    r2 = (p - h) ** 2 + (q - k) ** 2
+    assert sp.expand(equation(problem.answer) - ((x - h) ** 2 + (y - k) ** 2 - r2)) == 0
+    assert problem.stem_for("mcq").startswith(problem.stem.split(" اكتب ")[0])
+
+
 CONTEXT_CHECKS = {
     "arch_through_point": read_arch,
     "span_rule_from_table": read_span,
@@ -201,6 +323,17 @@ CONTEXT_CHECKS = {
     "compare_peaks_in_context": read_compare,
     "service_circle": read_service_circle,
     "home_in_service_area": read_home_position,
+    "water_reaches_mark": read_water_level,
+    "feet_and_axis_in_context": read_feet,
+    "kicked_ball_rule": read_kick,
+    "square_side_as_radical": read_square,
+    "lowest_point_by_completing_square": read_lowest,
+    "water_surface_crossings": read_crossings,
+    "equal_times_at_two_speeds": read_speeds,
+    "rope_or_tunnel_crossing": read_rope,
+    "interval_in_context": read_interval,
+    "reach_center_and_radius": read_reach,
+    "roundabout_edge": read_roundabout,
 }
 
 
