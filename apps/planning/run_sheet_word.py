@@ -1,7 +1,9 @@
 """صفحة سير الحصة للمعلم البديل في Word بهوية «أوراق» (خطها المضمَّن وتذييلها)، من `domain.run_sheet.RunSheet`.
 
 العنوان ثم الهدفان مرقّمين، ثم جدول المراحل: المرحلة والزمن وما يُفعل وما يوزَّع، والأعمدة موسَّطة عدا عمود ما يُفعل
-(خطواته من بداية السطر)، ثم الواجب والملاحظات. صفحة واحدة لحصة الدرس بأحجام الخط هنا. حتمي لمدخله.
+(خطواته من بداية السطر)، ثم الواجب والملاحظات. ورسم كل سؤال في خلية مرحلته تحت نصها بإخراج ورقة التحضير نفسه
+(`prep_word._add_graphs`: يُصغَّر بعرض الخلية، والخيارات بحروفها). الأحجام هنا لصفحة واحدة لحصة الدرس، ولم تُقس
+بإخراج Word. محتوى الوثيقة حتمي لمدخله (والملف المضغوط يختم وقت الحفظ).
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from apps.papers.word import ooxml as x
 from apps.papers.word.builder import branded_document, document_bytes
 
 from .domain.run_sheet import TITLE, RunSheet, objectives_label
+from .prep_word import _add_graphs  # المصدر الواحد لرسم السؤال في خلية Word
 
 HEADER = ("المرحلة", "الزمن", "ما يُفعل", "ما يوزَّع")
 WIDTHS = (3.3, 1.5, 9.4, 3.6)  # سم، مجموعها عرض محتوى الصفحة
@@ -48,6 +51,7 @@ def _table(doc, run: RunSheet) -> None:
         x.add_text(x.new_paragraph(minutes, align="center", after=0), f"{row.minutes} د", size=SMALL_PT)
         for task in row.tasks or ("—",):
             x.add_text(x.new_paragraph(tasks, align="right", after=1), task, size=SMALL_PT)
+        _add_graphs(table, tasks._tc, row.graphs)
         x.add_text(
             x.new_paragraph(hand_outs, align="center", after=0),
             "، ".join(row.hand_outs) or "—",

@@ -11,6 +11,7 @@ from docx import Document
 
 from apps.assets.storage import get_storage
 from apps.core.models import AuditLog
+from apps.curriculum import selectors as curriculum_selectors
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers import pdf
 from apps.papers.access import ensure_teacher
@@ -168,16 +169,56 @@ def test_run_sheet_places_hand_outs_and_examples():
     assert run == run_sheet(sheet, [(CLASSWORK, TITLES[CLASSWORK]), (EXIT, TITLES[EXIT])])
 
 
-def test_run_sheet_word_is_one_branded_rtl_page():
+def _pictures(doc) -> int:
+    return doc.element.body.xml.count("<wp:docPr ")
+
+
+def test_run_sheet_word_is_branded_rtl_with_its_graphs():
     sheet = selectors.teacher_sheet(GRADE10_SLUG, LESSON, K, _teacher()).sheet
     run = run_sheet(sheet, [(CLASSWORK, TITLES[CLASSWORK]), (EXIT, TITLES[EXIT])])
-    data = run_sheet_docx(run)
-    assert data == run_sheet_docx(run)  # حتمي
-    doc = Document(io.BytesIO(data))
+    doc = Document(io.BytesIO(run_sheet_docx(run)))
+    # محتوى الوثيقة حتمي (الملف المضغوط وحده يختم وقت الحفظ)
+    assert doc.element.xml == Document(io.BytesIO(run_sheet_docx(run))).element.xml
     text = "\n".join(p.text for p in doc.paragraphs)
     assert TITLE in text and run.heading in text and f"الواجب: {sheet.homework}" in text
-    table = doc.tables[0]
-    assert len(table.rows) == len(run.rows) + 1
+    assert len(doc.tables[0].rows) == len(run.rows) + 1
     assert abs(sum(WIDTHS) - CONTENT_CM) < 0.01
     assert doc.sections[0]._sectPr.xml.count("w:bidi") == 1
-    assert "w:br" not in doc.element.body.xml or 'w:type="page"' not in doc.element.body.xml
+    # سؤال التهيئة في هذه الحصة برسم (`test_graph_gate.CHANGED`): الصورة في خلية مرحلته
+    graphs = [g for row in run.rows for g in row.graphs]
+    assert graphs and _pictures(doc) == len(graphs)
+
+
+def _course_sheets():
+    """ورقة كل حصة في كل مقرر له خطة: الدرس من صفوف خطته مرة واحدة (`teacher_sheet` يعيد بناء الخطة لكل حصة)."""
+    for course in curriculum_selectors.courses():
+        if not course.has_term_plan:
+            continue
+        for row in selectors.lesson_preps(course.slug):
+            yield course.slug, row.prep.lesson, row.prep.k, selectors._render(course.slug, row, row.prep)
+        for item in selectors.non_lesson_preps(course.slug):
+            prep = item.prep
+            yield (
+                course.slug,
+                prep.slug,
+                prep.k,
+                selectors.non_lesson_sheet_of(course.slug, prep.slug, prep.k),
+            )
+
+
+def test_every_period_of_every_planned_course_has_a_run_sheet():
+    sheets = list(_course_sheets())
+    assert len({course for course, *_ in sheets}) >= 2
+    rendered_kinds = set()
+    for course, lesson, k, sheet in sheets:
+        hand_outs = [(CLASSWORK, TITLES[CLASSWORK]), (EXIT, TITLES[EXIT])] if sheet.kind == "lesson" else []
+        run = run_sheet(sheet, hand_outs)
+        where = (course, lesson, k)
+        assert [row.minutes for row in run.rows] == [stage.minutes for stage in sheet.stages], where
+        assert run.objectives and all(row.tasks for row in run.rows), where
+        assert all("\n" not in task for row in run.rows for task in row.tasks), where
+        # ملف Word لكل حصة برسم ولأول حصة من كل نوع في كل مقرر (رسم الصور أبطأ ما في الحزمة)
+        graphs = sum(len(row.graphs) for row in run.rows)
+        if graphs or (course, sheet.kind) not in rendered_kinds:
+            rendered_kinds.add((course, sheet.kind))
+            assert _pictures(Document(io.BytesIO(run_sheet_docx(run)))) == graphs, where

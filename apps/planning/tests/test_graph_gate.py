@@ -17,6 +17,7 @@ from apps.planning import selectors
 from apps.planning.domain import check_items, package_print
 from apps.planning.domain import deck as deck_module
 from apps.planning.domain import prep_sheet as sheet_domain
+from apps.planning.domain import run_sheet as run_domain
 from apps.planning.domain.check_items import (
     OPTION_LETTERS,
     OpenQuestion,
@@ -235,10 +236,16 @@ def shown(prep) -> dict[str, list]:
 def sheet_graphs_by_text(prep, sheet) -> list[dict]:
     """رسوم ورقة التحضير المتوقعة من نصها: كل سؤال يظهر في خانة منها يحمل رسمه فيها (ورسوم خياراته بحروفها، ورسم
     إجابة «مثّل بيانيًا»). لا يعيد منطق اختيار الورقة لأسئلتها، فيبقى صحيحًا إن تغيّر."""
+    return graphs_by_text(
+        prep, [sheet.warmup, *(r.check_assessment for r in sheet.objectives), sheet.closing]
+    )
+
+
+def graphs_by_text(prep, fields: list[str]) -> list[dict]:
+    """رسوم الأسئلة التي تظهر نصوصها في خانات مخرج بترتيبها، وآخر خانة خانة الإغلاق."""
     items = check_items.period_items(prep)
     pool = [*items.warmup, *items.formative.values(), *([items.exit] if items.exit else [])]
     opened = [*items.open.values(), *([items.exit_open] if items.exit_open else [])]
-    fields = [sheet.warmup, *(r.check_assessment for r in sheet.objectives), sheet.closing]
     found = []
     for at, text in enumerate(fields):
         seen = set()  # بندان بنص واحد ورسمين (الرسم أولًا) يظهر أولهما في الخانة وحده: يقدَّم ما في التهيئة
@@ -276,6 +283,11 @@ def lost_graphs(row, teacher) -> list[str]:
     ]
     if on_sheet != sheet_graphs_by_text(prep, sheet):
         lost.append("sheet")
+
+    # صفحة سير الحصة (حزمة المعلم البديل): كل سؤال يظهر نصه في مرحلة يحمل رسمه فيها
+    run = run_domain.run_sheet(sheet, ())
+    if [g for r in run.rows for g in r.graphs] != graphs_by_text(prep, [" ".join(r.tasks) for r in run.rows]):
+        lost.append("run")
 
     entries = selectors.entry_items(teacher, course, lesson)["items"]
     if [f for e in entries if e["k"] == k and (f := figures(e["graph"], e["option_graphs"]))] != expected[
@@ -427,10 +439,12 @@ def drawn_exit_open(prep, items):
 
 # (التغيير، المسارات التي يدخلها رسمه)
 INJECTED = {
-    "given": (given_graph, ("slide", "sheet", "entry", "package")),
-    "options": (option_graphs, ("slide", "sheet", "entry", "package")),
-    "drawn": (drawn_exit_open, ("slide", "sheet", "package")),
+    "given": (given_graph, ("slide", "sheet", "run", "entry", "package")),
+    "options": (option_graphs, ("slide", "sheet", "run", "entry", "package")),
+    "drawn": (drawn_exit_open, ("slide", "sheet", "run", "package")),
 }
+# صفحة سير الحصة تأخذ رسومها من ورقة التحضير، فما يسقط من الورقة يسقط منها
+DOWNSTREAM = {"sheet": ("run",)}
 
 
 def _drop_slide(monkeypatch):
@@ -468,7 +482,17 @@ def _drop_package(monkeypatch):
     )
 
 
-DROPS = {"slide": _drop_slide, "sheet": _drop_sheet, "entry": _drop_entry, "package": _drop_package}
+def _drop_run(monkeypatch):
+    monkeypatch.setattr(run_domain, "stage_graphs", lambda sheet, name: ())
+
+
+DROPS = {
+    "slide": _drop_slide,
+    "sheet": _drop_sheet,
+    "run": _drop_run,
+    "entry": _drop_entry,
+    "package": _drop_package,
+}
 
 
 @pytest.mark.parametrize("name", INJECTED)
@@ -483,7 +507,7 @@ def test_injected_graph_passes_every_path(monkeypatch, teacher, name):
 def test_guard_fails_when_a_path_drops_the_graph(monkeypatch, teacher, name, path):
     row = _inject(monkeypatch, INJECTED[name][0])
     DROPS[path](monkeypatch)
-    assert lost_graphs(row, teacher) == [path]
+    assert lost_graphs(row, teacher) == [path, *DOWNSTREAM.get(path, ())]
 
 
 @pytest.mark.parametrize(("name", "per_page"), [("given", 2), ("options", 1), ("drawn", 2)])

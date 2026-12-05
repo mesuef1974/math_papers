@@ -2,16 +2,17 @@
 
 الهدفان، والمراحل بدقائقها وما يُفعل في كل منها (الأمثلة بأرقامها وصفحاتها كما في التحضير)، وما يوزَّع ومتى. نقي حتمي
 بلا قاعدة: المصدر الوحيد `PrepSheet` الذي يبني منه تحضير Word، فلا يُكتب نص الحصة مرتين. أول سطر من كل حقل هو
-النشاط، وما بعده أدوار المعلم والطالب التي لا تتسع لها الصفحة.
+النشاط، وما بعده أدوار المعلم والطالب التي لا تتسع لها الصفحة. وكل سؤال يظهر نصه يحمل رسمه من خانته في التحضير
+(`stage_graphs`، يحرسه `test_graph_gate.py`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .lesson_package import CLASSWORK, EXIT
-from .prep_sheet import PrepSheet
+from .prep_sheet import Graphs, PrepSheet
 
 HAND_OUT_STAGE = {CLASSWORK: "independent", EXIT: "closing"}
 OTHER_STAGE = "activity"  # أوراق حصة غير الدرس تُوزَّع في نشاطها
@@ -25,6 +26,7 @@ class RunRow:
     minutes: int
     tasks: tuple[str, ...]
     hand_outs: tuple[str, ...] = ()
+    graphs: Graphs = field(default=(), hash=False)  # رسوم الأسئلة التي في `tasks` بترتيبها
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,17 @@ def _tasks(sheet: PrepSheet, name: str, strategy: str) -> tuple[str, ...]:
     return (strategy,) if strategy else ()
 
 
+def stage_graphs(sheet: PrepSheet, name: str) -> Graphs:
+    """رسوم أسئلة المرحلة من خانتها في التحضير: التهيئة والخروج وتقييم التعليم، وغيرها بلا سؤال يُعرض نصه."""
+    if name == "warmup":
+        return sheet.warmup_graphs
+    if name == "guided":
+        return tuple(graph for o in sheet.objectives for graph in o.teach_assessment_graphs)
+    if name == "closing":
+        return sheet.closing_graphs
+    return ()
+
+
 def _hand_out_stage(sheet: PrepSheet, kind: str) -> str:
     """مرحلة توزيع الورقة: مرحلتها المعروفة إن كانت في الحصة، وإلا أطول مراحلها."""
     names = [stage.name for stage in sheet.stages]
@@ -101,6 +114,7 @@ def run_sheet(sheet: PrepSheet, hand_outs: Sequence[tuple[str, str]]) -> RunShee
             stage.minutes,
             _tasks(sheet, stage.name, stage.strategy),
             tuple(placed.get(stage.name, ())),
+            stage_graphs(sheet, stage.name),
         )
         for stage in sheet.stages
     )
