@@ -285,14 +285,96 @@ def card_commands(initiatives: list[Initiative]) -> list[str]:
     ]
 
 
+def summary(initiatives: list[Initiative]) -> dict:
+    """أرقام الخلاصة: مصدر واحد للوثيقة وصفحة «الخطة» في المنصة."""
+    milestones = [m for i in initiatives for m in i.milestones]
+    kpis = [k for i in initiatives for k in i.kpis]
+    return {
+        "milestones_done": sum(m.status == DONE for m in milestones),
+        "milestones_total": len(milestones),
+        "late": [m.id for m in milestones if m.late],
+        "kpis_met": sum(k.met is True for k in kpis),
+        "kpis_unmeasured": sum(k.met is None for k in kpis),
+        "kpis_total": len(kpis),
+        "open_decisions": sum(d.get("status") == "open" for i in initiatives for d in i.decisions),
+    }
+
+
+def wave_rows(plan: dict, initiatives: list[Initiative]) -> list[dict]:
+    rows = []
+    for w in plan["waves"]:
+        inside = [i for i in initiatives if i.wave == w["id"]]
+        rows.append(
+            {
+                "id": w["id"],
+                "title": w["title"],
+                "due": str(w["due"]),
+                "initiatives": [i.id for i in inside],
+                "done": sum(i.done_count for i in inside),
+                "total": sum(len(i.milestones) for i in inside),
+            }
+        )
+    return rows
+
+
+def as_view(plan: dict, initiatives: list[Initiative], today: date) -> dict:
+    """حالة الخطة كاملة كما في وثيقتها، لصفحة «الخطة» في المنصة (يرسلها المشغّل مع لقطة اللوحة)."""
+    return {
+        "title": plan["title"],
+        "date": today.isoformat(),
+        "summary": summary(initiatives),
+        "principles": list(plan["principles"]),
+        "waves": wave_rows(plan, initiatives),
+        "next": [m.id for _, m in next_up(initiatives)],
+        "initiatives": [
+            {
+                "id": i.id,
+                "title": i.title,
+                "wave": i.wave,
+                "goal": i.goal,
+                "status": i.status,
+                "ready": i.ready,
+                "waiting_on": i.waiting_on,
+                "milestones": [
+                    {
+                        "id": m.id,
+                        "title": m.title,
+                        "done_when": m.done_when,
+                        "status": m.status,
+                        "late": m.late,
+                        "probes_ok": sum(ok for _, ok in m.probes),
+                        "probes_total": len(m.probes),
+                        "cards": [{"id": c, "state": s} for c, s in m.cards],
+                    }
+                    for m in i.milestones
+                ],
+                "kpis": [
+                    {
+                        "key": k.key,
+                        "title": k.title,
+                        "unit": k.unit,
+                        "baseline": k.baseline,
+                        "target": k.target,
+                        "value": k.value,
+                        "met": k.met,
+                    }
+                    for k in i.kpis
+                ],
+                "decisions": [{"text": d["text"], "status": d.get("status", "open")} for d in i.decisions],
+                "risks": list(i.risks),
+            }
+            for i in initiatives
+        ],
+    }
+
+
 def as_json(plan: dict, initiatives: list[Initiative], today: date) -> dict:
-    total = sum(len(i.milestones) for i in initiatives)
-    done = sum(i.done_count for i in initiatives)
+    counts = summary(initiatives)
     return {
         "date": today.isoformat(),
-        "milestones_done": done,
-        "milestones_total": total,
-        "late": [m.id for i in initiatives for m in i.milestones if m.late],
+        "milestones_done": counts["milestones_done"],
+        "milestones_total": counts["milestones_total"],
+        "late": counts["late"],
         "next": [m.id for _, m in next_up(initiatives)],
         "initiatives": [
             {
@@ -315,11 +397,9 @@ def num(value: float | None) -> str:
 
 def render(plan: dict, initiatives: list[Initiative], today: date) -> str:
     waves = {w["id"]: w for w in plan["waves"]}
-    total = sum(len(i.milestones) for i in initiatives)
-    done = sum(i.done_count for i in initiatives)
-    late = [m for i in initiatives for m in i.milestones if m.late]
+    counts = summary(initiatives)
+    total, done, late = counts["milestones_total"], counts["milestones_done"], counts["late"]
     open_decisions = [(i, d) for i in initiatives for d in i.decisions if d.get("status") == "open"]
-    kpis = [k for i in initiatives for k in i.kpis]
     lines = [
         f"# {plan['title']}",
         "",
@@ -329,11 +409,10 @@ def render(plan: dict, initiatives: list[Initiative], today: date) -> str:
         "## الخلاصة",
         "",
         f"- المعالم المنجزة: {done} من {total} ({round(100 * done / total)}%).",
-        f"- المعالم المتأخرة عن موعد موجتها: {len(late)}"
-        + (f" ({'، '.join(m.id for m in late)})." if late else "."),
-        f"- مؤشرات الأثر المحققة: {sum(k.met is True for k in kpis)} من {len(kpis)}،"
-        f" وغير المقيسة {sum(k.met is None for k in kpis)}.",
-        f"- قرارات تنتظر المالك: {len(open_decisions)}.",
+        f"- المعالم المتأخرة عن موعد موجتها: {len(late)}" + (f" ({'، '.join(late)})." if late else "."),
+        f"- مؤشرات الأثر المحققة: {counts['kpis_met']} من {counts['kpis_total']}،"
+        f" وغير المقيسة {counts['kpis_unmeasured']}.",
+        f"- قرارات تنتظر المالك: {counts['open_decisions']}.",
         "",
         "## المبادئ",
         "",
@@ -344,11 +423,9 @@ def render(plan: dict, initiatives: list[Initiative], today: date) -> str:
         "| الموجة | العنوان | الموعد | المبادرات | المعالم المنجزة |",
         "| :-: | :-: | :-: | :-: | :-: |",
     ]
-    for w in plan["waves"]:
-        inside = [i for i in initiatives if i.wave == w["id"]]
+    for w in wave_rows(plan, initiatives):
         lines.append(
-            f"| {w['id']} | {w['title']} | {w['due']} | {'، '.join(i.id for i in inside)} | "
-            f"{sum(i.done_count for i in inside)} من {sum(len(i.milestones) for i in inside)} |"
+            f"| {w['id']} | {w['title']} | {w['due']} | {'، '.join(w['initiatives'])} | {w['done']} من {w['total']} |"
         )
     lines += ["", "## ما يُفتح له بطاقة الآن", ""]
     upcoming = next_up(initiatives)
@@ -414,6 +491,32 @@ def stable(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.startswith(DATE_LINE))
 
 
+def measure(
+    tree: Tree | None = None,
+    today: date | None = None,
+    card_state=card_state,
+    local: Path = ROOT,
+) -> tuple[dict, list[Initiative], date]:
+    """الخطة والمجسّات كما في main، والمؤشرات من `local`: قياس واحد للوثيقة وصفحة المنصة.
+
+    المؤشرات قياس محلي كالدفتر (يكتبها plan_metrics على جهاز المالك)، فتُقرأ من `local` لا من main.
+    """
+    tree = tree or main_tree()
+    text = tree.read(PLAN_PATH)
+    if text is None:
+        raise PlanError(f"{PLAN_PATH} غائب")
+    plan = parse_plan(text)
+    today = today or date.today()
+    return plan, evaluate(plan, tree, today, card_state, read_metrics(plan, local)), today
+
+
+def view(
+    tree: Tree | None = None, today: date | None = None, card_state=card_state, local: Path = ROOT
+) -> dict:
+    """حالة الخطة لصفحة «الخطة» في المنصة، من قياس الوثيقة نفسه (`automation/publish.py` يرسلها)."""
+    return as_view(*measure(tree, today, card_state, local))
+
+
 def refresh(
     tree: Tree | None = None,
     doc: Path = DOC,
@@ -424,16 +527,8 @@ def refresh(
     """يكتب الوثيقة من الخطة والمجسّات في main حين تتغير حالتها، ويعيد هل كتب.
 
     المشغّل يستدعيه بعد كل مزامنة للدفتر كل خمس دقائق، فلا يكتب لتغيّر التاريخ وحده (idempotent).
-    المؤشرات قياس محلي كالدفتر (يكتبها plan_metrics على جهاز المالك)، فتُقرأ من `local` لا من main.
     """
-    tree = tree or main_tree()
-    text = tree.read(PLAN_PATH)
-    if text is None:
-        raise PlanError(f"{PLAN_PATH} غائب")
-    plan = parse_plan(text)
-    today = today or date.today()
-    metrics = read_metrics(plan, local)
-    new = render(plan, evaluate(plan, tree, today, card_state, metrics), today)
+    new = render(*measure(tree, today, card_state, local))
     if doc.is_file() and stable(doc.read_text(encoding="utf-8")) == stable(new):
         return False
     doc.write_text(new, encoding="utf-8", newline="\n")

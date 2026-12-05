@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import hmac
-from typing import Literal
+from typing import Annotated, Literal
 
 from django.conf import settings
 from django.contrib.admin.views.decorators import staff_member_required
@@ -136,15 +136,105 @@ class BoardPulse(Schema):
     warn: bool
 
 
-class BoardIn(Schema):
+class BoardView(Schema):
     stages: list[str] = Field(max_length=10)
     cards: list[BoardRow] = Field(max_length=500)
     pulse: BoardPulse
 
 
+# حالة خطة المبادرات كما يقيسها scripts/plan_status.py على جهاز المالك (as_view): الدفتر محلي فلا تُحسب هنا.
+PlanStatus = Literal["done", "active", "blocked", "todo"]
+PlanId = Annotated[str, Field(max_length=20)]
+PlanText = Annotated[str, Field(max_length=600)]
+IsoDate = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+
+
+class PlanCard(Schema):
+    id: str = Field(max_length=40)
+    state: str = Field(max_length=40)
+
+
+class PlanMilestone(Schema):
+    id: PlanId
+    title: PlanText
+    done_when: PlanText
+    status: PlanStatus
+    late: bool
+    probes_ok: int = Field(ge=0, le=50)
+    probes_total: int = Field(ge=0, le=50)
+    cards: list[PlanCard] = Field(max_length=20)
+
+
+class PlanKpi(Schema):
+    key: str = Field(max_length=80)
+    title: PlanText
+    unit: str = Field(max_length=20)
+    baseline: float | None
+    target: float
+    value: float | None
+    met: bool | None
+
+
+class PlanDecision(Schema):
+    text: PlanText
+    status: str = Field(max_length=20)
+
+
+class PlanInitiative(Schema):
+    id: PlanId
+    title: PlanText
+    wave: PlanId
+    goal: PlanText
+    status: PlanStatus
+    ready: bool
+    waiting_on: list[PlanId] = Field(max_length=30)
+    milestones: list[PlanMilestone] = Field(max_length=30)
+    kpis: list[PlanKpi] = Field(max_length=20)
+    decisions: list[PlanDecision] = Field(max_length=30)
+    risks: list[PlanText] = Field(max_length=20)
+
+
+class PlanWave(Schema):
+    id: PlanId
+    title: PlanText
+    due: IsoDate
+    initiatives: list[PlanId] = Field(max_length=40)
+    done: int = Field(ge=0)
+    total: int = Field(ge=0)
+
+
+class PlanSummary(Schema):
+    milestones_done: int = Field(ge=0)
+    milestones_total: int = Field(ge=0)
+    late: list[PlanId] = Field(max_length=200)
+    kpis_met: int = Field(ge=0)
+    kpis_unmeasured: int = Field(ge=0)
+    kpis_total: int = Field(ge=0)
+    open_decisions: int = Field(ge=0)
+
+
+class PlanView(Schema):
+    title: PlanText
+    date: IsoDate
+    summary: PlanSummary
+    principles: list[PlanText] = Field(max_length=30)
+    waves: list[PlanWave] = Field(max_length=20)
+    next: list[PlanId] = Field(max_length=200)
+    initiatives: list[PlanInitiative] = Field(max_length=40)
+
+
+class BoardIn(BoardView):
+    plan: PlanView | None = None  # تعذّر قياس الخطة على الجهاز لا يمنع وصول اللوحة
+
+
 class BoardOut(Schema):
     received_at: str | None
-    board: BoardIn | None
+    board: BoardView | None
+
+
+class PlanOut(Schema):
+    received_at: str | None
+    plan: PlanView | None
 
 
 @api.post("/automation/snapshot", response={204: None}, auth=BoardPushAuth())
@@ -161,3 +251,14 @@ def automation_board(request: HttpRequest):
     if row is None:
         return {"received_at": None, "board": None}
     return {"received_at": row.updated_at.isoformat(), "board": row.payload}
+
+
+@api.get("/automation/plan", response=PlanOut, auth=django_auth)
+def automation_plan(request: HttpRequest):
+    """صفحة «الخطة»: فيها الترخيص وقرارات المالك، فللمشرف العام وحده."""
+    if not request.user.is_superuser:
+        raise HttpError(403, "للمشرف العام فقط")
+    row = selectors.board_snapshot()
+    if row is None:
+        return {"received_at": None, "plan": None}
+    return {"received_at": row.updated_at.isoformat(), "plan": row.payload.get("plan")}

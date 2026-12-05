@@ -38,7 +38,7 @@ python automation/schedule.py remove
 - النشر: `sync.py` يكتب `deployed` حين يعلن Railway نجاح نشر إيداع الدمج على GitHub، و`blocked` مع إشعار حين يفشل (خلال 24 ساعة من الدمج).
 - اللوحة: `pythonw scripts/board.py --open` (محلية على 8791، للقراءة فقط).
 - زر «اعتمد» في اللوحة المحلية (`scripts/board.py`): اضبط عبارة المرور مرة بيدك: `.venv\Scripts\python.exe scripts\board_approve.py set`. كل اعتماد يطلبها، وتُقفل بعد 5 محاولات (احذف `~/.math_papers/approve.json` ثم اضبطها). صفحة الإنتاج للقراءة فقط.
-- البث إلى المنصة (`publish.py`، صفحة `/automation` للمشرف العام): اضبط `BOARD_PUSH_TOKEN` (سر عشوائي طويل) في متغيرات Railway، وعلى الجهاز متغيّرَي المستخدم `BOARD_PUSH_TOKEN` بالقيمة نفسها و`BOARD_PUSH_URL=https://<النطاق>/api/v1/automation/snapshot`. دونهما لا يُرسل شيء.
+- البث إلى المنصة (`publish.py`، صفحتا `/automation` و`/plan` للمشرف العام؛ الثانية حالة خطة المبادرات من `plan_status.view`، تُقاس مرة في الدقيقة على الأكثر وتعذّرها لا يمنع اللوحة): اضبط `BOARD_PUSH_TOKEN` (سر عشوائي طويل) في متغيرات Railway، وعلى الجهاز متغيّرَي المستخدم `BOARD_PUSH_TOKEN` بالقيمة نفسها و`BOARD_PUSH_URL=https://<النطاق>/api/v1/automation/snapshot`. دونهما لا يُرسل شيء.
 - الصمود: قفل صاحبه ميت يُحرَّر وتُعاد بطاقته مرة؛ وفشل النموذج قبل أي إيداع يُعاد مرة (`MAX_RETRIES`)، وفشل الفحص لا يُعاد.
   الجلسة التي نفدت أدوارها (`error_max_turns`) بلا شيء قابل للدفع تُعاد مرتها بحد البطاقة الكبيرة (`LARGE_CARD_TURNS` = 80، أو حدها إن كان أعلى).
   إخفاقان متتاليان (`HALT_AFTER`) يوقفان التقاط البطاقات حتى `python automation/runner.py --resume` (العدّاد في `automation/.health`).

@@ -48,5 +48,28 @@ def test_send_failure_never_leaks_the_key(monkeypatch):
     monkeypatch.setenv("BOARD_PUSH_TOKEN", "k-secret")
     monkeypatch.setattr(publish.board, "snapshot", lambda **k: snap())
     monkeypatch.setattr(publish, "open_prs", lambda: None)
+    monkeypatch.setattr(publish, "plan_view", lambda: None)
     monkeypatch.setattr(publish.urllib.request, "urlopen", boom)
     assert publish.send() == "تعذّر إرسال اللوحة (OSError)"
+
+
+def test_payload_carries_the_plan():
+    assert publish.payload(snap(), {"title": "خطة"})["plan"] == {"title": "خطة"}
+    assert publish.payload(snap())["plan"] is None
+
+
+def test_plan_failure_never_blocks_the_board(monkeypatch):
+    """ملف خطة تالف لا يمنع اللوحة، ولا يُعاد قياسه قبل مهلته."""
+    from scripts import plan_status
+
+    calls = []
+
+    def broken():
+        calls.append(1)
+        raise plan_status.PlanError("خطة تالفة")
+
+    monkeypatch.setattr(publish, "PLAN_CACHE", {"at": 0.0, "view": None})
+    monkeypatch.setattr(plan_status, "view", broken)
+    assert publish.plan_view() is None
+    assert publish.plan_view() is None
+    assert calls == [1]

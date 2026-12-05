@@ -34,6 +34,12 @@ export const router = createRouter({
       meta: { title: "البث الحي للأتمتة" },
     },
     {
+      path: "/plan",
+      name: "plan",
+      component: () => import("@/pages/PlanPage.vue"),
+      meta: { title: "خطة المبادرات" },
+    },
+    {
       path: "/copilot",
       name: "copilot-automation",
       component: () => import("@/pages/CopilotAutomationPage.vue"),

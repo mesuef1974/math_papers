@@ -1,7 +1,7 @@
-"""إرسال لقطة لوحة المشغّل إلى المنصة المنشورة (صفحة /automation).
+"""إرسال لقطة لوحة المشغّل إلى المنصة المنشورة (صفحتا /automation و/plan).
 
 يعمل حين يُضبط على الجهاز BOARD_PUSH_URL (https) وBOARD_PUSH_TOKEN، وإلا لا يفعل شيئًا.
-خدمة جانبية: تعذّرها لا يوقف بطاقة.
+خدمة جانبية: تعذّرها لا يوقف بطاقة. ومعها حالة خطة المبادرات من قياس وثيقتها نفسه (`plan_status.view`).
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ from scripts import board  # noqa: E402
 INTERVAL = 15
 TIMEOUT = 10
 PR_CACHE = {"at": 0.0, "urls": None}
+PLAN_SECONDS = 60  # الخطة تتغير بالدمج والمزامنة لا بالثواني، وقياسها يقرأ main بعشرات أوامر git
+PLAN_CACHE = {"at": 0.0, "view": None}
 FIELDS = ("id", "title", "group", "at_stage", "age", "url", "note")
 
 
@@ -32,7 +34,20 @@ def open_prs() -> set[str] | None:
     return PR_CACHE["urls"]
 
 
-def payload(snap: dict) -> dict:
+def plan_view() -> dict | None:
+    """حالة الخطة، أو None إن تعذّر قياسها (ملف خطة تالف مثلًا): لا تمنع اللوحة من الوصول."""
+    if not PLAN_CACHE["at"] or time.monotonic() - PLAN_CACHE["at"] >= PLAN_SECONDS:
+        try:
+            from scripts import plan_status
+
+            view = plan_status.view()
+        except Exception:
+            view = None
+        PLAN_CACHE.update(at=time.monotonic(), view=view)
+    return PLAN_CACHE["view"]
+
+
+def payload(snap: dict, plan: dict | None = None) -> dict:
     groups = snap["groups"]
     done = sorted(groups["done"], key=lambda row: row["since"])
     rows = [row for key in groups if key != "done" for row in groups[key]] + done
@@ -40,6 +55,7 @@ def payload(snap: dict) -> dict:
         "stages": [label for _, label in board.STAGES],
         "cards": [{key: row[key] for key in FIELDS} | {"title": row["title"][:300]} for row in rows[:500]],
         "pulse": {"text": snap["pulse"]["text"][:500], "warn": snap["pulse"]["warn"]},
+        "plan": plan,
     }
 
 
@@ -51,7 +67,9 @@ def send() -> str:
     if not url.startswith("https://"):
         return "تعذّر إرسال اللوحة (العنوان ليس https)"
     try:
-        body = json.dumps(payload(board.snapshot(open_prs=open_prs())), ensure_ascii=False).encode()
+        body = json.dumps(
+            payload(board.snapshot(open_prs=open_prs()), plan_view()), ensure_ascii=False
+        ).encode()
         request = urllib.request.Request(
             url,
             data=body,
