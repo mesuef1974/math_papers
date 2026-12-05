@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/client";
+import type { Paper } from "@/stores/papers";
 
 const get = vi.fn();
 const post = vi.fn();
@@ -9,7 +10,7 @@ vi.mock("@/api/client", async (importOriginal) => {
   return { ...actual, api: { ...actual.api, get: (...a: unknown[]) => get(...a), post: (...a: unknown[]) => post(...a) } };
 });
 
-const { usePdfStore, requestKey, POLL_MS, POLL_LIMIT, PREVIEW_MAX_AGE_MS } = await import("@/stores/pdf");
+const { usePdfStore, paperRequest, requestKey, POLL_MS, POLL_LIMIT, PREVIEW_MAX_AGE_MS } = await import("@/stores/pdf");
 
 const request = {
   papers: [],
@@ -167,5 +168,32 @@ describe("pdf store: معاينة «صفحات PDF»", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await Promise.all([download, first]);
     expect(store.previewStatus).toBe("done");
+  });
+});
+
+describe("paperRequest: طلب ملف الخادم المشترك بين صفحة التوليد وصفحة الجاهزية", () => {
+  const print = { profile: request.profile, date: "08/11/2026", section: "12/3", showKey: true, bubble: true };
+  const paperOf = (kinds: string[]) => ({ questions: kinds.map((kind) => ({ kind })) }) as unknown as Paper;
+
+  it("ينقل حقول الطباعة كما هي، وورقة التظليل للورقة ذات الأسئلة الموضوعية", () => {
+    const mcq = paperOf(["essay", "mcq"]);
+    expect(paperRequest([mcq], print)).toEqual({
+      papers: [mcq],
+      profile: request.profile,
+      date: "08/11/2026",
+      section: "12/3",
+      show_key: true,
+      bubble: true,
+      bundle: null,
+    });
+    expect(paperRequest([mcq], { ...print, bubble: false }).bubble).toBe(false);
+  });
+
+  it("لا تظليل لورقة بلا سؤال موضوعي ولا لحزمة أوراق العمل", () => {
+    expect(paperRequest([paperOf(["essay"])], print).bubble).toBe(false);
+    const bundle = { plan: [], seed: 7 };
+    const request = paperRequest([paperOf(["mcq"])], print, bundle);
+    expect(request.bubble).toBe(false);
+    expect(request.bundle).toEqual(bundle);
   });
 });

@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from .feedback import mastery_level
+
 
 @dataclass(frozen=True)
 class Cell:
@@ -44,6 +46,12 @@ class Reading:
     @property
     def rate(self) -> float | None:
         return self.correct / self.total if self.total else None
+
+    @property
+    def mastery(self) -> str | None:
+        """فئة الإتقان بعتبتي حلقة ما بعد الحصة (`feedback.mastery_level`)، أو `None` حين لم تُقَس."""
+        rate = self.rate
+        return None if rate is None else mastery_level(rate)
 
 
 @dataclass(frozen=True)

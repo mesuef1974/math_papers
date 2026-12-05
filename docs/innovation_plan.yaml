@@ -177,7 +177,7 @@ initiatives:
         done_when: المعلم يرى الخريطة وينزّل اختبارًا بأوزان الجدول ومستوياته من الصفحة نفسها.
         probes:
           - {path: frontend/src/pages/ReadinessPage.vue}
-        cards: []
+        cards: ["20261205-725f8d"]
     kpis:
       - {key: blueprint_cells_measured_pct, title: خانات الجدول المقيسة قبل الاختبار بأسبوعين, unit: "%", baseline: 0, target: 90}
     decisions:
