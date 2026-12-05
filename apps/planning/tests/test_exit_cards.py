@@ -229,6 +229,19 @@ def test_teacher_downloads_word_cards(teacher_client, teacher, roster, period):
     assert not any(value in written for value in PRIVATE)
 
 
+def test_repeated_request_reuses_the_running_job(teacher, period):
+    """تكرار الضغط أثناء البناء يعيد المهمة الجارية ولا يملأ طابور العامل؛ وشعبة أخرى أو مهمة انتهت مهمةٌ جديدة."""
+    lesson, k, _ = period
+    first, new = exit_cards.start(teacher, GRADE10_SLUG, lesson, k, SECTION, "docx")
+    again, repeated = exit_cards.start(teacher, GRADE10_SLUG, lesson, k, SECTION, "docx")
+    assert new and not repeated and again["id"] == first["id"]
+    other, other_new = exit_cards.start(teacher, GRADE10_SLUG, lesson, k, "10/4", "docx")
+    assert other_new and other["id"] != first["id"]
+    pdf.fail_job(first["id"])
+    after, fresh = exit_cards.start(teacher, GRADE10_SLUG, lesson, k, SECTION, "docx")
+    assert fresh and after["id"] != first["id"]
+
+
 def test_print_page_payload_carries_the_codes(teacher_client, teacher, roster, period, monkeypatch):
     """PDF: صفحة الطباعة تقرأ الحمولة برمزها الموقَّع ومنها الرموز، ثم تُحذف الحمولة بعد الطباعة (فيها أسماء)."""
     lesson, k, _ = period

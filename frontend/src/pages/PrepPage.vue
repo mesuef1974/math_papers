@@ -477,13 +477,6 @@ watch(selected, (value, previous) => {
       :section="preps.section"
       :decision="warmup.decision"
     />
-    <ExitCardsPanel
-      v-if="isLesson && preps.section"
-      :course="sheet.course"
-      :lesson="sheet.lesson"
-      :k="sheet.k"
-      :section="preps.section"
-    />
 
     <CoverPackPanel
       :course="sheet.course"
@@ -492,6 +485,14 @@ watch(selected, (value, previous) => {
       :version="sheet"
       :section="preps.section"
       :decision="warmup.decision"
+    />
+
+    <ExitCardsPanel
+      v-if="isLesson && preps.section"
+      :course="sheet.course"
+      :lesson="sheet.lesson"
+      :k="sheet.k"
+      :section="preps.section"
     />
 
     <PrepOverridePanel
