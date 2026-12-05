@@ -29,6 +29,7 @@ from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import Item
 from apps.papers.domain.remedial import StudentError, original_fingerprints
 from apps.papers.selectors import print_profile
+from apps.papers.sheet_code import InvalidSheetCodeError, SheetRecipe, decode
 
 from .domain.adaptive_prep import (
     ExampleTally,
@@ -171,7 +172,7 @@ def owned_sections(owner: AbstractBaseUser) -> list[str]:
     return list(rows.values_list("section", flat=True).distinct())
 
 
-def _owned_roster(owner: AbstractBaseUser, section: str) -> tuple[str, QuerySet[SectionStudent]]:
+def owned_roster(owner: AbstractBaseUser, section: str) -> tuple[str, QuerySet[SectionStudent]]:
     """شعبة المعلم وطلابها: `SectionNotOwnedError` لشعبة ليست له (لا طالب له فيها)."""
     section = section.strip()
     roster = SectionStudent.objects.filter(owner=owner, section=section)
@@ -180,11 +181,20 @@ def _owned_roster(owner: AbstractBaseUser, section: str) -> tuple[str, QuerySet[
     return section, roster
 
 
+def read_sheet_code(owner: AbstractBaseUser, code: str) -> SheetRecipe:
+    """وصفة رمز ورقة مطبوعة لمعلمها (M7.1): التوقيع ثم أن الطالب من طلاب المعلم نفسه، فالشعبة شعبته. رمز طالب معلم آخر
+    أو صف حُذف يُرفض كالمختلق بـ `InvalidSheetCodeError` نفسها، فلا يكشف الرفض وجود الطالب."""
+    recipe = decode(code)
+    if not SectionStudent.objects.filter(pk=recipe.student, owner=owner).exists():
+        raise InvalidSheetCodeError
+    return recipe
+
+
 def _owned_lesson(
     owner: AbstractBaseUser, course: str, lesson: str, section: str
 ) -> tuple[str, QuerySet[SectionStudent], Lesson]:
     """شعبة المعلم ودرسها: `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى، و`ResultsNotFoundError` لدرس مجهول."""
-    section, roster = _owned_roster(owner, section)
+    section, roster = owned_roster(owner, section)
     record = Lesson.objects.filter(course__slug=course, code=lesson).first()
     if record is None:
         raise ResultsNotFoundError(f"الدرس {lesson} غير موجود في المقرر {course}")
@@ -466,7 +476,7 @@ def student_errors(
 
     `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، و`StudentNotFoundError` لرقم قيد ليس فيها. الطالب بلا
     أخطاء قائمة فارغة."""
-    section, roster = _owned_roster(owner, section)
+    section, roster = owned_roster(owner, section)
     student = roster.filter(enrollment_no=enrollment_no.strip()).first()
     if student is None:
         raise StudentNotFoundError(f"لا طالب بهذا رقم القيد في الشعبة {section}")
@@ -586,7 +596,7 @@ def section_pins(
 ) -> tuple[PinnedTarget, ...]:
     """أهداف تهيئة الشعبة المعتمدة لباقة الحصة (M5.2): `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، وفارغة
     بلا قرار معتمد أو لحصة غير الدرس (لا درس برمزها) فتبقى الباقة كما هي، لا 404 كـ `warmup_pins`."""
-    section, _ = _owned_roster(owner, section)
+    section, _ = owned_roster(owner, section)
     record = Lesson.objects.filter(course__slug=course, code=lesson).first()
     return decision_pins(_decision_row(owner, section, record, k)) if record is not None else ()
 
@@ -1207,7 +1217,7 @@ def teacher_sheet(
     كما هي؛ `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى. `preps`: حصص المعلم نفسه (`owner_preps`) إن
     بُنيت في الطلب."""
     if section:
-        section, _ = _owned_roster(owner, section)
+        section, _ = owned_roster(owner, section)
     other = non_lesson_sheet_of(course, lesson, k)
     if other is not None:
         return TeacherSheet(other, {}, None)

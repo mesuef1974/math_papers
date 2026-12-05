@@ -13,6 +13,8 @@
 - POST /preps/<مقرر>/<درس>/<k>/package[?section=]  يطلب بناء ملفها المضغوط (مهمة خلفية)؛ 503 بلا وسيط في الإنتاج
 - GET  /preps/<مقرر>/<درس>/<k>/package/download[?section=]  الملف المضغوط؛ مع شعبة المعلم بعرضها وتحضيرها بتهيئتها
   المعتمدة (403 لشعبة ليست له)
+- POST /preps/<مقرر>/<درس>/<k>/exit-cards  بطاقات الخروج بأسماء شعبة المعلم ورموزها الموقَّعة (M7.1) PDF أو Word: مهمة
+  ملف تُستطلع بمسارات /pdf نفسها؛ 403 لشعبة ليست له و503 بلا وسيط في الإنتاج
 - PUT  /preps/<مقرر>/<درس>/<k>/objectives/<مثال>  نسخة المعلم من شرط الهدف ومعياره، واقتراحها اختياريًا
 - DELETE /preps/<مقرر>/<درس>/<k>/objectives/<مثال>  استرجاع النص المعتمد
 - POST /preps/<مقرر>/<درس>/<k>/review  علامة «راجعتُ أهداف الحصة»
@@ -38,11 +40,12 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
+from typing import Literal
 
 from django.contrib.auth.models import AbstractBaseUser
 from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
-from ninja import Field, Query, Router, Schema
+from ninja import Field, Query, Router, Schema, Status
 from ninja.errors import HttpError
 from ninja.throttling import UserRateThrottle
 
@@ -50,12 +53,13 @@ from apps.assets.storage import StorageError, get_storage
 from apps.core.middleware import request_id_of
 from apps.core.services import record_audit
 from apps.curriculum.models import AssessmentSlot
+from apps.papers import pdf
 from apps.papers import services as paper_services
 from apps.papers.access import TeacherAuth
-from apps.papers.api import GraphOut
+from apps.papers.api import GraphOut, PdfJobOut
 from apps.papers.domain.item_bank import OPTION_COUNT
 
-from . import cover_pack, package_build, selectors, services
+from . import cover_pack, exit_cards, package_build, selectors, services
 from .domain.calendar_engine import PlanningError
 from .domain.deck import DeckError
 from .domain.item_results import MAX_ENTRIES, MAX_EXAMPLE, MAX_SEED, Entry, ResultsError
@@ -65,6 +69,7 @@ from .prep_word import DOCX_CONTENT_TYPE, prep_docx, prep_filename
 from .tasks import (
     build_class_pack_task,
     build_cover_pack_task,
+    build_exit_cards_task,
     build_lesson_package_task,
     build_period_deck_task,
 )
@@ -1218,3 +1223,43 @@ def download_cover_pack(request: HttpRequest, course: str, lesson: str, k: int, 
         action="cover.download", actor=request.user, target=target, request_id=request_id_of(request)
     )
     return _zip_response(data, f"cover-{course}-{lesson}-k{k}.zip")
+
+
+# ───── بطاقات الخروج بأسماء الشعبة ورموزها (M7.1، قرار المالك 2026-12-05) ─────
+
+EXIT_CARDS_UNAVAILABLE = (
+    "بطاقات الخروج بالأسماء غير متاحة الآن: خدمة المهام الخلفية (Redis) غير مفعّلة على الخادم"
+)
+
+
+class ExitCardsIn(Schema):
+    section: str = Field(max_length=40)
+    format: Literal["pdf", "docx"] = "pdf"
+
+
+@router.post("preps/{course}/{lesson}/{k}/exit-cards", response={202: PdfJobOut})
+def request_exit_cards(request: HttpRequest, course: str, lesson: str, k: int, payload: ExitCardsIn):
+    """بطاقة خروج لكل طالب في شعبة المعلم باسمه ورمز ورقته: مهمة ملف يبنيها العامل ويستطلعها المعلم بمسارات /pdf نفسها
+    (المالك وحده يرى مهمته). 403 لشعبة ليست له قبل أي قراءة أخرى، وسبب تعذّر البناء (حصة مجهولة أو بلا بند موضوعي)
+    رسالة المهمة نفسها. سجل التدقيق الصيغة وعدد البطاقات بلا اسم."""
+    target = exit_cards.target(course, lesson, k, payload.section.strip())
+    with _section_errors(request, "exit_cards", target):
+        section, _ = selectors.owned_roster(request.user, payload.section)
+    _require_package_worker(EXIT_CARDS_UNAVAILABLE)
+    try:
+        meta = pdf.register_job(request.user.pk, exit_cards.title(lesson, k, section), payload.format)
+    except pdf.UnavailableError as error:
+        raise HttpError(503, str(error)) from error
+    record_audit(
+        action="exit_cards.request",
+        actor=request.user,
+        target=target,
+        payload={"format": payload.format},
+        request_id=request_id_of(request),
+    )
+    try:
+        build_exit_cards_task.delay(meta["id"], request.user.pk, course, lesson, k, section)
+    except Exception as error:  # noqa: BLE001 — الوسيط لا يُبلغ: النوع وحده، والمهمة تُعلَّم فاشلة
+        logger.error("تعذّر طلب بطاقات الخروج: %s", type(error).__name__)
+        pdf.fail_job(meta["id"])
+    return Status(202, pdf.job_status(request.user.pk, meta["id"]) or meta)

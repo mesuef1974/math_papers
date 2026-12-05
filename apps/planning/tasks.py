@@ -5,7 +5,7 @@ from __future__ import annotations
 from celery import shared_task
 from django.contrib.auth import get_user_model
 
-from . import cover_pack, package_build
+from . import cover_pack, exit_cards, package_build
 from .services import build_period_deck_file, run_class_pack
 
 
@@ -42,3 +42,10 @@ def build_cover_pack_task(owner_id: int, course: str, lesson: str, k: int, secti
     (M6.2) نطاقها بتهيئة الشعبة المعتمدة كالباقة؛ آخر المعاملات فتبقى المهام المصطفّة قبله صالحة."""
     scope = package_build.task_scope(owner_id, course, lesson, k, section, kind=cover_pack.CoverScope)
     return cover_pack.run(scope)
+
+
+@shared_task(name="planning.build_exit_cards")
+def build_exit_cards_task(job_id: str, owner_id: int, course: str, lesson: str, k: int, section: str) -> str:
+    """يبني بطاقات الخروج بأسماء شعبة المعلم ورموزها (M7.1) في مهمة الملف `job_id` (يستدعيها مسار
+    `preps/…/exit-cards`). إعدادات العامل كالحزمة العلاجية؛ الملف في الكاش المشترك مهلته وحدها."""
+    return exit_cards.run(job_id, owner_id, course, lesson, k, section)

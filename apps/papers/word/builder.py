@@ -1286,7 +1286,12 @@ SCHOOL_KINDS = ("exam", "worksheet")
 
 
 def build_docx(payload: dict[str, Any]) -> bytes:
-    """الحمولة هي PdfIn.dict(): papers وprofile وdate وsection وshow_key وbubble، وbundle لحزمة أوراق العمل."""
+    """الحمولة هي PdfIn.dict(): papers وprofile وdate وsection وshow_key وbubble، وbundle لحزمة أوراق العمل. وحمولة
+    بطاقات الطلاب بأسمائهم (`package` ببطاقاته، M7.1) يبنيها الخادم وحده ولها بانيها."""
+    if payload.get("package"):
+        from .exit_cards import cards_docx  # محليًّا: exit_cards يستورد مساعدات هذه الوحدة
+
+        return cards_docx(payload)
     papers = payload["papers"]
     profile = payload["profile"]
     bundle = payload.get("bundle")

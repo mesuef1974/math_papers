@@ -8,6 +8,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import LetteredGraph from "@/components/LetteredGraph.vue";
 import ObjectiveEditor from "@/components/ObjectiveEditor.vue";
 import PrepOverridePanel from "@/components/PrepOverridePanel.vue";
+import ExitCardsPanel from "@/components/ExitCardsPanel.vue";
 import LessonPackagePanel from "@/components/LessonPackagePanel.vue";
 import SectionSelect from "@/components/SectionSelect.vue";
 import WarmupPanel from "@/components/WarmupPanel.vue";
@@ -475,6 +476,13 @@ watch(selected, (value, previous) => {
       :version="sheet"
       :section="preps.section"
       :decision="warmup.decision"
+    />
+    <ExitCardsPanel
+      v-if="isLesson && preps.section"
+      :course="sheet.course"
+      :lesson="sheet.lesson"
+      :k="sheet.k"
+      :section="preps.section"
     />
 
     <CoverPackPanel

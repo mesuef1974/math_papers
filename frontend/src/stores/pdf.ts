@@ -96,7 +96,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 class PollTimeout extends Error {}
 
 // رسالة الخادم (503 غير مفعّل، 429 مشغول) أولى من رسالتنا العامة.
-function failureText(error: unknown): string {
+export function failureText(error: unknown): string {
   if (error instanceof PollTimeout) return "طال انتظار الملف. حاول مرة أخرى أو اطبع من المتصفح.";
   const access = accessMessage(error);
   if (access) return access;
@@ -104,13 +104,13 @@ function failureText(error: unknown): string {
   return "تعذر طلب الملف من الخادم. اطبع من المتصفح.";
 }
 
-/** ينشئ المهمة ويستطلعها حتى تنتهي (done أو error)، ويبلّغ كل حالة وسيطة. */
-async function runJob(
-  request: PdfRequest,
-  format: "pdf" | "docx",
+/** ينشئ المهمة (`start`) ويستطلعها بمسارات /pdf حتى تنتهي (done أو error)، ويبلّغ كل حالة وسيطة. المصدر الواحد
+ * لمهام الملفات: أوراق المعلم، وبطاقات الخروج بالأسماء التي يبنيها العامل (`stores/exitCards.ts`). */
+export async function pollJob(
+  start: () => Promise<PdfJob>,
   onStatus: (status: "queued" | "running", id: string) => void,
 ): Promise<PdfJob> {
-  let job = await api.post<PdfJob>(`/${format}`, request);
+  let job = await start();
   for (let tick = 0; job.status === "queued" || job.status === "running"; tick += 1) {
     if (tick >= POLL_LIMIT) throw new PollTimeout();
     onStatus(job.status, job.id);
@@ -118,6 +118,14 @@ async function runJob(
     job = await api.get<PdfJob>(`/pdf/${job.id}`);
   }
   return job;
+}
+
+function runJob(
+  request: PdfRequest,
+  format: "pdf" | "docx",
+  onStatus: (status: "queued" | "running", id: string) => void,
+): Promise<PdfJob> {
+  return pollJob(() => api.post<PdfJob>(`/${format}`, request), onStatus);
 }
 
 export const usePdfStore = defineStore("pdf", {

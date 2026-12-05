@@ -1,0 +1,105 @@
+"""رمز الورقة الموقَّع (M7.1): الوصفة تعود كما هي من رمزها، والرمز المعدَّل أو المختلق أو المخالف للشكل يُرفض بالتوقيع.
+
+قراءته من نص Word ومن حمولة صفحة الطباعة، وخلوّه من الاسم ورقم القيد، ورفض طالب معلم آخر: `apps/planning/tests/test_exit_cards.py`.
+"""
+
+from dataclasses import replace
+
+import pytest
+import segno
+
+from apps.papers import sheet_code
+from apps.papers.sheet_code import InvalidSheetCodeError, SheetRecipe
+
+RECIPE = SheetRecipe("exit", "g10-s1", "3.1", 2, 3, 123456, 987, "a1b2c3d4e5f6", "vertex_from_graph")
+
+
+def test_code_round_trips_the_recipe():
+    code = sheet_code.encode(RECIPE)
+    assert sheet_code.decode(code) == RECIPE
+    assert sheet_code.decode(f"  {code}\n") == RECIPE  # كما يُقرأ من سطر نص
+    assert sheet_code.encode(RECIPE) == code  # حتمي: الوصفة نفسها رمز واحد في PDF وWord وكل إعادة بناء
+    assert sheet_code.find_codes(f"الاسم: سالم\n{code}\nالشعبة") == [code]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda code: code.replace("/987/", "/988/", 1),  # طالب آخر
+        lambda code: code.replace("/123456/", "/123457/", 1),  # بذرة أخرى
+        lambda code: code.replace("/3.1/", "/3.2/", 1),  # درس آخر
+        lambda code: code[:-1] + ("A" if code[-1] != "A" else "B"),  # توقيع معدَّل
+        lambda code: code.rsplit(":", 1)[0] + ":" + "A" * sheet_code.SIGNATURE_CHARS,  # توقيع مختلق
+    ],
+)
+def test_tampered_code_is_rejected(change):
+    code = sheet_code.encode(RECIPE)
+    tampered = change(code)
+    assert tampered != code
+    with pytest.raises(InvalidSheetCodeError):
+        sheet_code.decode(tampered)
+
+
+def test_code_signed_with_another_key_is_rejected(settings):
+    settings.SECRET_KEY = "another-key-" + "x" * 40  # pragma: allowlist secret
+    forged = sheet_code.encode(replace(RECIPE, student=1))
+    settings.SECRET_KEY = "the-real-key-" + "y" * 40  # pragma: allowlist secret
+    with pytest.raises(InvalidSheetCodeError):
+        sheet_code.decode(forged)
+
+
+def test_printed_code_survives_key_rotation(settings):
+    settings.SECRET_KEY = "old-key-" + "x" * 40  # pragma: allowlist secret
+    printed = sheet_code.encode(RECIPE)
+    settings.SECRET_KEY = "new-key-" + "y" * 40  # pragma: allowlist secret
+    settings.SECRET_KEY_FALLBACKS = ["old-key-" + "x" * 40]  # pragma: allowlist secret
+    assert sheet_code.decode(printed) == RECIPE
+
+
+def test_code_is_signed_under_its_own_salt(settings):
+    """توقيع Django لغرض آخر بالمفتاح نفسه (رمز صفحة الطباعة مثلًا) لا يصلح رمز ورقة."""
+    from django.core import signing
+
+    value = sheet_code.encode(RECIPE).rsplit(":", 1)[0]
+    other = signing.Signer(salt="papers.pdf.print", algorithm="sha256").sign(value)
+    with pytest.raises(InvalidSheetCodeError):
+        sheet_code.decode(other[: len(value) + 1 + sheet_code.SIGNATURE_CHARS])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "1/X/g10-s1/3.1/02/3/123456/987/a1b2c3d4e5f6/v",  # صفر بادئ: الرقم بصيغته الوحيدة
+        "1/Z/g10-s1/3.1/2/3/123456/987/a1b2c3d4e5f6/v",  # نوع بلا ورقة
+        "2/X/g10-s1/3.1/2/3/123456/987/a1b2c3d4e5f6/v",  # إصدار شكل آخر
+        "1/X/g10-s1/3.1/2/3/123456/987/A1B2/v",  # بصمة مولّد خارج شكلها
+    ],
+)
+def test_signed_but_malformed_code_is_rejected(body):
+    signed = sheet_code._signer().sign(body)
+    with pytest.raises(InvalidSheetCodeError):
+        sheet_code.decode(signed)
+
+
+@pytest.mark.parametrize("text", ["", "1/X:abc", "سالم المري", "1/X/g10-s1/3.1/2/3/1/9/a1b2c3d4e5f6/v"])
+def test_garbage_is_rejected(text):
+    with pytest.raises(InvalidSheetCodeError):
+        sheet_code.decode(text)
+
+
+def test_recipe_outside_the_code_shape_is_not_encoded():
+    with pytest.raises(ValueError, match="شكل الرمز"):
+        sheet_code.encode(replace(RECIPE, variant="اسم عربي"))
+    with pytest.raises(ValueError, match="نوع ورقة"):
+        sheet_code.encode(replace(RECIPE, kind="quiz"))
+
+
+def test_qr_rows_are_segnos_matrix_of_the_code():
+    code = sheet_code.encode(RECIPE)
+    rows = sheet_code.qr_rows(code)
+    expected = segno.make(code, error=sheet_code.QR_ERROR, micro=False)
+    assert len(rows) == expected.symbol_size(border=0)[0] and {len(row) for row in rows} == {len(rows)}
+    assert rows == tuple("".join(str(int(bool(m))) for m in row) for row in expected.matrix_iter(border=0))
+    assert len(rows) <= 41  # الإصدار 6 فأقل: وحدات تقرؤها الكاميرا في QR بعرض 2.8 سم
+    png = sheet_code.qr_png(code)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
