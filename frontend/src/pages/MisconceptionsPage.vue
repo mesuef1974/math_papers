@@ -167,6 +167,14 @@ const examplesText = (examples: number[]) => examples.join("، ");
               download
               >نزّل الحزمة (PDF)</a
             >
+            <a
+              v-if="remedial.wordUrl"
+              class="btn btn-secondary"
+              data-test="remedial-word"
+              :href="remedial.wordUrl"
+              download
+              >نزّل الحزمة (Word)</a
+            >
             <p
               v-if="remedial.unavailable"
               id="remedial-reason"

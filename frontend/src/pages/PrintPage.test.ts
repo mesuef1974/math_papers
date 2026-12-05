@@ -128,6 +128,22 @@ describe("PrintPage: صفحة الطباعة للمتصفح الخادمي", () 
     students.forEach((name, i) => expect(keys[i].text()).toContain(name));
     expect(wrapper.text()).not.toContain("النموذج:");
     expect(wrapper.findAll(".paper-header dt").map((dt) => dt.text())).not.toContain("النموذج");
+    expect(wrapper.findAll("[data-test='sheet-code']")).toHaveLength(0); // حمولة بلا رموز كما كانت
+  });
+
+  it("رمز ورقة كل طالب من الحمولة على ورقته (M7.1 ب)", async () => {
+    const sheet: Paper = { ...paper, kind: "worksheet", title: "ورقة علاجية: مفهوم النهاية" };
+    const students = ["طالب أول (1001)", "طالب ثان (1002)"];
+    const codes = [
+      { code: "2/R/g10-s1/1.1/7/a1b2c3d4e5f6:AAAAAAAAAAAAAAAAAAAAAA", qr: ["101", "010", "101"] },
+      { code: "2/R/g10-s1/1.1/8/a1b2c3d4e5f6:BBBBBBBBBBBBBBBBBBBBBB", qr: ["110", "011", "101"] },
+    ];
+    get.mockResolvedValue({ ...payload, papers: [sheet, sheet], students, codes, bubble: false });
+    const wrapper = mount(PrintPage, { global: { stubs: { MathText: true, GraphPlot: true } } });
+    await flushPromises();
+    expect(wrapper.findAll("[data-test='sheet-code'] figcaption").map((c) => c.text())).toEqual(
+      codes.map((c) => c.code),
+    );
   });
 
   it("ملف تقارير الأسبوع: لكل طالب تقريره ثم ورقته ثم مفتاحها، وطالب بلا ورقة تقريره وحده", async () => {

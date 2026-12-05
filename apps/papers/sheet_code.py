@@ -5,6 +5,9 @@
 صاحب الورقة عند معلمه وحده، بلا جدول جديد. التوقيع لا يُخفي الوصفة، فلا يدخلها بيان شخصي (PDPPL).
 
 الشكل `1/X/<مقرر>/<درس>/<حصة>/<مثال>/<بذرة>/<طالب>/<مولّد>/<صيغة>:<توقيع>`: نص قصير يصلح لـ QR صغير تقرؤه الكاميرا.
+ولكل تخطيط إصداره وحقوله (M7.1 ب، قرار المالك 2026-12-05): الورقة العلاجية `2/R/<مقرر>/<درس>/<طالب>/<مولّد>` تعرّف
+صاحبها ودرسها وحدهما (`StudentSheet`)، فأجزاؤها مقالية بلا درجات تُختار من أخطاء وقت البناء، وبذرتها تجزئة فيها رقم القيد.
+رموز `1/X` المطبوعة تبقى بايتًا بايتًا وتُقرأ كما هي.
 التوقيع HMAC-SHA256 من `SECRET_KEY` بملح خاص عبر `signing.Signer` بلا ختم زمني (فالوصفة نفسها رمز واحد في PDF وWord
 وكل إعادة بناء، والورقة المطبوعة لا تنتهي)، مقصوصًا إلى 22 محرفًا (132 بتًا)، ومفاتيح `SECRET_KEY_FALLBACKS` تقبل
 الرمز القديم بعد تدوير المفتاح. الرمز المعدَّل أو المختلق أو المخالف للشكل `InvalidSheetCodeError` واحد بلا تفصيل.
@@ -19,12 +22,13 @@ from dataclasses import dataclass, fields
 import segno
 from django.core import signing
 
-FORMAT = "1"  # إصدار الشكل: حقل جديد أو ترتيب آخر إصدار جديد، والرموز المطبوعة بالقديم تبقى تُقرأ به
 SALT = "papers.sheet-code"
 SIGNATURE_CHARS = 22
 FIELD_SEP = "/"
 EXIT = "exit"
-KIND_CODES = {EXIT: "X"}  # الورقة العلاجية والاختبار القصير والتجريبي تُضاف هنا (M7.1 ب) بالحقول نفسها
+REMEDIAL = "remedial"
+# الاختبار القصير والتجريبي (M7.1 ب) يضيفان نوعيهما وتخطيطهما (رقم الورقة المحفوظة والنموذج والطالب)
+KIND_CODES = {EXIT: "X", REMEDIAL: "R"}
 KINDS = {code: kind for kind, code in KIND_CODES.items()}
 QR_ERROR = "m"  # تصحيح 15%: ثنية الورقة أو بقعة حبر لا تُفسد القراءة، والرمز يبقى صغيرًا
 QR_QUIET = 4  # المنطقة الهادئة حول الرمز بالوحدات (معيار QR)
@@ -33,8 +37,10 @@ _NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 _NUMBER = re.compile(r"0|[1-9][0-9]{0,9}")
 _GENERATOR = re.compile(r"[0-9a-f]{12}")
 _VARIANT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}")
-# الرمز كما يُطبع: يلتقطه قارئ نص Word أو صورة النص تحت QR
-CODE_PATTERN = re.compile(rf"{FORMAT}/[A-Z](?:/[A-Za-z0-9_.-]+){{8}}:[A-Za-z0-9_-]{{{SIGNATURE_CHARS}}}")
+# شكل كل حقل باسمه في أي تخطيط؛ الحقل العددي (`int`) بـ `_NUMBER`
+_FIELD_PATTERNS = {"course": _NAME, "lesson": _NAME, "generator": _GENERATOR, "variant": _VARIANT}
+# الرمز كما يُطبع بأي تخطيط: يلتقطه قارئ نص Word أو صورة النص تحت QR، وعدد الحقول يفحصه تخطيط النوع
+CODE_PATTERN = re.compile(rf"[1-9]/[A-Z](?:/[A-Za-z0-9_.-]+){{3,8}}:[A-Za-z0-9_-]{{{SIGNATURE_CHARS}}}")
 
 
 class InvalidSheetCodeError(ValueError):
@@ -57,6 +63,26 @@ class SheetRecipe:
     variant: str  # اسم دالة صيغة البند كما تحفظه النتيجة (`ItemResult.variant`)
 
 
+@dataclass(frozen=True)
+class StudentSheet:
+    """ورقة طالب لا بند فيها تقرؤه الكاميرا (الورقة العلاجية): صاحبها ودرسها وحدهما، بلا بذرة ولا أجزاء."""
+
+    kind: str
+    course: str
+    lesson: str
+    student: int  # رقم صف `SectionStudent` الداخلي: لا اسم ولا رقم قيد
+    generator: str  # `generator_version(course)` عند الطباعة
+
+
+Recipe = SheetRecipe | StudentSheet
+# إصدار كل تخطيط وأنواعه: حقل جديد أو ترتيب آخر تخطيط جديد بإصدار جديد، والرموز المطبوعة بالقديم تبقى تُقرأ به
+LAYOUTS: dict[str, tuple[type[SheetRecipe] | type[StudentSheet], frozenset[str]]] = {
+    "1": (SheetRecipe, frozenset({EXIT})),
+    "2": (StudentSheet, frozenset({REMEDIAL})),
+}
+_VERSION_OF = {layout: version for version, (layout, _) in LAYOUTS.items()}
+
+
 class _Signer(signing.Signer):
     """توقيع Django نفسه (المفتاح والملح والمفاتيح السابقة والمقارنة الثابتة الزمن) مقصوصًا ليبقى QR صغيرًا."""
 
@@ -68,29 +94,30 @@ def _signer() -> _Signer:
     return _Signer(salt=SALT, algorithm="sha256")  # يُبنى عند كل استدعاء: يقرأ المفاتيح الحالية من الإعدادات
 
 
-def _fields(recipe: SheetRecipe) -> list[str]:
-    values = [getattr(recipe, f.name) for f in fields(SheetRecipe)]
-    if recipe.kind not in KIND_CODES:
-        raise ValueError(f"نوع ورقة بلا رمز: {recipe.kind}")
-    checks = (
-        (_NAME, recipe.course),
-        (_NAME, recipe.lesson),
-        (_GENERATOR, recipe.generator),
-        (_VARIANT, recipe.variant),
-        *((_NUMBER, str(n)) for n in (recipe.k, recipe.example, recipe.seed, recipe.student)),
-    )
-    if any(not pattern.fullmatch(value) for pattern, value in checks):
-        raise ValueError("وصفة الورقة خارج شكل الرمز")
-    return [KIND_CODES[recipe.kind], *(str(v) for v in values[1:])]
+def _fields(recipe: Recipe) -> list[str]:
+    """حقول الرمز بعد إصداره: رمز النوع ثم قيم تخطيطه بترتيبها، وكل حقل بشكله (`_FIELD_PATTERNS` أو العدد)."""
+    version = _VERSION_OF.get(type(recipe))
+    if version is None or recipe.kind not in LAYOUTS[version][1]:
+        raise ValueError(f"نوع ورقة بلا رمز في هذا التخطيط: {recipe.kind}")
+    values = []
+    for field in fields(recipe)[1:]:
+        value = str(getattr(recipe, field.name))
+        pattern = _NUMBER if field.type == "int" else _FIELD_PATTERNS[field.name]
+        if not pattern.fullmatch(value):
+            raise ValueError("وصفة الورقة خارج شكل الرمز")
+        values.append(value)
+    return [KIND_CODES[recipe.kind], *values]
 
 
-def encode(recipe: SheetRecipe) -> str:
-    """الرمز الموقَّع للوصفة: حتمي، فالوصفة نفسها رمز واحد في كل إخراج."""
-    return _signer().sign(FIELD_SEP.join([FORMAT, *_fields(recipe)]))
+def encode(recipe: Recipe) -> str:
+    """الرمز الموقَّع للوصفة بإصدار تخطيطها: حتمي، فالوصفة نفسها رمز واحد في كل إخراج."""
+    values = _fields(recipe)
+    return _signer().sign(FIELD_SEP.join([_VERSION_OF[type(recipe)], *values]))
 
 
-def decode(code: str) -> SheetRecipe:
-    """الوصفة من رمز موقَّع؛ التوقيع أولًا ثم الشكل. `InvalidSheetCodeError` لكل رمز لا يُقبل."""
+def decode(code: str) -> Recipe:
+    """الوصفة من رمز موقَّع؛ التوقيع أولًا ثم التخطيط بإصداره ونوعه وعدد حقوله وشكلها. `InvalidSheetCodeError` لكل رمز
+    لا يُقبل."""
     code = code.strip()
     if not CODE_PATTERN.fullmatch(code):
         raise InvalidSheetCodeError
@@ -98,17 +125,21 @@ def decode(code: str) -> SheetRecipe:
         value = _signer().unsign(code)
     except signing.BadSignature as error:
         raise InvalidSheetCodeError from error
-    version, kind, course, lesson, k, example, seed, student, generator, variant = value.split(FIELD_SEP)
-    if version != FORMAT or kind not in KINDS:
+    version, kind, *values = value.split(FIELD_SEP)
+    layout = LAYOUTS.get(version)
+    if layout is None or KINDS.get(kind) not in layout[1]:
+        raise InvalidSheetCodeError
+    names = fields(layout[0])[1:]
+    if len(values) != len(names):
         raise InvalidSheetCodeError
     try:
-        recipe = SheetRecipe(
-            KINDS[kind], course, lesson, int(k), int(example), int(seed), int(student), generator, variant
+        recipe = layout[0](
+            KINDS[kind], *(int(v) if f.type == "int" else v for f, v in zip(names, values, strict=True))
         )
         canonical = _fields(recipe)
     except ValueError as error:
         raise InvalidSheetCodeError from error
-    if canonical != [kind, course, lesson, k, example, seed, student, generator, variant]:
+    if canonical != [kind, *values]:
         raise InvalidSheetCodeError  # الأرقام بصيغتها الوحيدة: لا أصفار بادئة ولا إشارة
     return recipe
 

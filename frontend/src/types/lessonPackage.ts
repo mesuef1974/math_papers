@@ -17,11 +17,15 @@ export interface PackageEntry {
   steps: string[];
 }
 
-// بطاقة طالب باسمه ورمز ورقته الموقَّع ومصفوفة QR من الخادم (بطاقات الخروج بأسماء الشعبة، M7.1).
-export interface SheetCard {
-  student: string;
+// رمز ورقة طالب الموقَّع ومصفوفة QR من الخادم (M7.1): على بطاقة الخروج وورقة الحزمة العلاجية.
+export interface SheetCodeData {
   code: string;
   qr: string[];
+}
+
+// بطاقة طالب باسمه ورمز ورقته (بطاقات الخروج بأسماء الشعبة، M7.1).
+export interface SheetCard extends SheetCodeData {
+  student: string;
 }
 
 export interface PackageSheet {
