@@ -14,7 +14,9 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from functools import cache as memoize
 from typing import Any
 
@@ -59,8 +61,10 @@ def available() -> bool:
     return True
 
 
-def render_pdf(url: str) -> bytes:
-    """يفتح صفحة الطباعة في Chromium وينتظر إشارة جاهزيتها (الخطوط والرياضيات) ثم يطبع A4 بخلفياتها."""
+@contextmanager
+def _printer() -> Iterator[Callable[[str], bytes]]:
+    """متصفح واحد بصفحة واحدة يطبع عنوانًا بعد عنوان: يفتح صفحة الطباعة وينتظر إشارة جاهزيتها (الخطوط والرياضيات)
+    ثم يطبع A4 بخلفياتها."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
@@ -71,30 +75,57 @@ def render_pdf(url: str) -> bytes:
             context = browser.new_context(extra_http_headers={"X-Forwarded-Proto": "https"}, locale="ar-QA")
             page = context.new_page()
             page.emulate_media(media="print")
-            page.goto(url, wait_until="networkidle", timeout=RENDER_TIMEOUT_MS)
-            # بمحدِّد لا بنص JavaScript: `wait_for_function` يستعمل eval فتمنعه سياسة CSP وتفشل الطباعة
-            page.wait_for_selector(
-                'html[data-print-ready="1"], html[data-print-ready="error"]',
-                state="attached",
-                timeout=RENDER_TIMEOUT_MS,
-            )
-            if page.get_attribute("html", "data-print-ready") == "error":
-                raise RuntimeError("print page reported an error")
-            return page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
+
+            def print_url(url: str) -> bytes:
+                page.goto(url, wait_until="networkidle", timeout=RENDER_TIMEOUT_MS)
+                # بمحدِّد لا بنص JavaScript: `wait_for_function` يستعمل eval فتمنعه سياسة CSP وتفشل الطباعة
+                page.wait_for_selector(
+                    'html[data-print-ready="1"], html[data-print-ready="error"]',
+                    state="attached",
+                    timeout=RENDER_TIMEOUT_MS,
+                )
+                if page.get_attribute("html", "data-print-ready") == "error":
+                    raise RuntimeError("print page reported an error")
+                return page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
+
+            yield print_url
         finally:
             browser.close()
 
 
-def render_payload(payload: dict[str, Any]) -> bytes:
-    """PDF من حمولة طباعة داخل العملية المستدعية (مهمة Celery): الحمولة في الكاش المشترك مدة الطباعة وحدها، وصفحة
-    الطباعة تقرؤها من خادم الويب. في خدمة العامل يلزم `PDF_RENDER_BASE_URL` بعنوان الويب وكاش Redis نفسه."""
+def render_pdf(url: str) -> bytes:
+    """صفحة الطباعة بعنوانها في متصفح خاص بها."""
+    with _printer() as print_url:
+        return print_url(url)
+
+
+@contextmanager
+def _payload_url(payload: dict[str, Any]) -> Iterator[str]:
+    """عنوان صفحة الطباعة لحمولة: الحمولة في الكاش المشترك مدة الطباعة وحدها برمز موقّع قصير العمر."""
     job_id = uuid.uuid4().hex
     cache.set(_key(job_id, "payload"), payload, TTL)
     try:
         token = signing.dumps({"job": job_id}, salt=TOKEN_SALT)
-        return render_pdf(f"{base_url()}/print/{token}")
+        yield f"{base_url()}/print/{token}"
     finally:
         cache.delete(_key(job_id, "payload"))
+
+
+def render_payload(payload: dict[str, Any]) -> bytes:
+    """PDF من حمولة طباعة داخل العملية المستدعية (مهمة Celery): صفحة الطباعة تقرأ الحمولة من خادم الويب. في خدمة
+    العامل يلزم `PDF_RENDER_BASE_URL` بعنوان الويب وكاش Redis نفسه."""
+    with _payload_url(payload) as url:
+        return render_pdf(url)
+
+
+def render_payloads(payloads: Iterable[dict[str, Any]]) -> list[bytes]:
+    """ملف لكل حمولة بترتيبها في متصفح واحد: أرخص من `render_payload` لكل حمولة حين تكثر (عدّ صفحات أجزاء ملف)."""
+    with _printer() as print_url:
+        out = []
+        for payload in payloads:
+            with _payload_url(payload) as url:
+                out.append(print_url(url))
+        return out
 
 
 _PAGE_OBJECT = re.compile(rb"/Type\s*/Page(?![A-Za-z])")

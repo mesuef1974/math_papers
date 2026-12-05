@@ -22,6 +22,7 @@ from apps.curriculum.models import Course, Lesson
 from apps.papers import pdf
 from apps.papers.access import ensure_teacher
 from apps.papers.api import MAX_BUNDLE_PAPERS
+from apps.papers.models import PrintProfile
 from apps.planning import services, weekly_report
 from apps.planning.domain.calendar_engine import PlanningError
 from apps.planning.domain.guardian_report import (
@@ -44,16 +45,27 @@ PASSWORD = "Rasm-Bayani-2026"  # pragma: allowlist secret
 STUDENTS = {"1001": ("سالم", "المري"), "1002": ("عبد الله", "آل ثاني"), "1003": ("محمد", "الكواري")}
 
 
+def fake_pdf(payload: dict) -> bytes:
+    """ملف بعدد صفحات الحمولة في نموذج ثابت: التقرير صفحة، والورقة ومفتاحها أربع، والفارغة صفحة."""
+    pages = sum(
+        1 + 4 * bool(report["paper"]) + report.get("blank_after", False)
+        for report in payload["guardian"]["reports"]
+    )
+    return b"%PDF-1.7 guardian" + b" /Type /Page" * pages
+
+
 @pytest.fixture(autouse=True)
 def rendered(monkeypatch):
+    """طباعة الملف الكامل تُسجَّل حمولتها، وطباعة كل طالب منفردًا (عدّ الصفحات) لا تُسجَّل."""
     cache.clear()
     calls: list[dict] = []
 
     def render(payload):
         calls.append(payload)
-        return b"%PDF-1.7 guardian"
+        return fake_pdf(payload)
 
     monkeypatch.setattr(pdf, "render_payload", render)
+    monkeypatch.setattr(pdf, "render_payloads", lambda payloads: [fake_pdf(one) for one in payloads])
     yield calls
     cache.clear()
 
@@ -178,6 +190,33 @@ def test_print_page_receives_the_reports_through_its_schema(teacher, roster, yea
     assert weekly_report.MAX_REPORT_STUDENTS <= MAX_BUNDLE_PAPERS
 
 
+def test_each_student_starts_a_new_sheet_when_printed_double_sided(teacher, roster, year, week, rendered):
+    """قرار المالك: صفحة فارغة بعد كل طالب صفحاته فردية عدا الأخير، فيبدأ كل تقرير صفحة فردية على الوجهين."""
+    for number in ("1001", "1002", "1003"):
+        consent(roster[number], year)
+        answer(roster[number], "1.1", 1, 0, wrong="sign")
+
+    build(teacher, week)
+
+    (payload,) = rendered
+    assert [report["blank_after"] for report in payload["guardian"]["reports"]] == [True, True, False]
+    starts, page = [], 1
+    for report in payload["guardian"]["reports"]:
+        starts.append(page)
+        page += 5 + report["blank_after"]
+    assert all(start % 2 for start in starts)
+
+
+def test_a_file_whose_pages_do_not_match_is_not_saved(teacher, roster, year, week, monkeypatch):
+    """الملف الكامل بعدد صفحات غير المنتظر (طالب لم يبدأ صفحة فردية) يُرفض ولا يُحفظ."""
+    consent(roster["1001"], year)
+    answer(roster["1001"], "1.1", 1, 0, wrong="sign")
+    monkeypatch.setattr(pdf, "render_payload", lambda payload: fake_pdf(payload) + b" /Type /Page")
+    with pytest.raises(PlanningError, match="للطباعة على الوجهين"):
+        build(teacher, week)
+    assert not get_storage().exists(report_file(teacher))
+
+
 def test_lesson_levels_and_common_error_are_stable():
     rows = [
         Answer("1.10", 1, 0, None, False, "swap"),
@@ -243,7 +282,7 @@ def test_withdrawal_during_the_build_deletes_the_file_after_writing(teacher, ros
     def render_then_withdraw(payload):
         # السحب يلتزم بين قراءة البناء للموافقات وكتابته الملف: حذف السحب لم يجد ملفًا بعد
         GuardianConsent.objects.update(withdrawn_on=timezone.localdate(), withdrawn_by=teacher)
-        return b"%PDF-1.7 guardian"
+        return fake_pdf(payload)
 
     monkeypatch.setattr(pdf, "render_payload", render_then_withdraw)
     with pytest.raises(PlanningError, match="سُحبت موافقة أثناء البناء"):
@@ -288,6 +327,19 @@ def test_changed_results_make_the_file_stale_and_undownloadable(teacher, roster,
     assert weekly_report.file(stale) is None
 
 
+def test_changed_header_or_name_makes_the_file_stale(teacher, roster, year, week):
+    """ما يُطبع كله في البصمة: ترويسة المعلم واسم الطالب يجعلان الملف قديمًا فيُعاد بناؤه لا يُعاد كما هو."""
+    consent(roster["1001"], year)
+    answer(roster["1001"], "1.1", 1, 0, wrong="sign")
+    build(teacher, week)
+    PrintProfile.objects.update_or_create(user=teacher, defaults={"school": "مدرسة أخرى"})
+    assert weekly_report.state(current(teacher, week))[0] == "stale"
+    build(teacher, week)
+    assert weekly_report.state(current(teacher, week))[0] == "ready"
+    SectionStudent.objects.filter(pk=roster["1001"].pk).update(last_name="الكعبي")
+    assert weekly_report.state(current(teacher, week))[0] == "stale"
+
+
 def test_week_must_be_a_sunday_that_has_started():
     today = date(2026, 12, 9)  # أربعاء
     assert check_week(date(2026, 12, 6), today) == date(2026, 12, 6)
@@ -313,7 +365,7 @@ def test_api_requests_and_downloads_the_week_file(teacher_client, teacher, roste
 
     response = teacher_client.get(f"{URL}/download{params}")
     assert response.status_code == 200
-    assert response.content == b"%PDF-1.7 guardian"
+    assert response.content.startswith(b"%PDF-1.7 guardian")
     assert response["Cache-Control"] == "private, no-store"
     logs = AuditLog.objects.filter(action__startswith="guardian.")
     assert {log.action for log in logs} == {"guardian.request", "guardian.build", "guardian.download"}

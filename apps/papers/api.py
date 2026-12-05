@@ -784,6 +784,7 @@ class GuardianPrintReport(Schema):
     enrollment_no: str = Field(max_length=40)
     lessons: list[GuardianLessonOut]
     paper: PaperOut | None = None  # ورقة التدريب الخمسية بمفتاحها، أو لا ورقة
+    blank_after: bool = False  # صفحة فارغة عمدًا بعده فيبدأ التالي ورقة جديدة على الوجهين
 
 
 class GuardianPrintOut(Schema):

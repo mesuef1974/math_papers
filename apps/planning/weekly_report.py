@@ -5,6 +5,10 @@
 عند البناء). الملف ثابت المفتاح للنطاق (المعلم، المقرر، الشعبة)، وكل أسبوع جديد يستبدله؛ وختمه الأسبوع وبصمة المدخلات
 (الموافقون وصفوف أسبوعهم بتاريخ تعديلها) فالحالة ready لأسبوع لا تقدّم ملف أسبوع آخر، وتغيّر المدخلات يجعله stale.
 القفل والحالة الجارية والتشغيل من `package_build`، والمجلد والحذف من `services` (يحذفه سحب الموافقة والمحو السنوي).
+
+كل طالب يبدأ ورقة جديدة إذا طُبع الملف على الوجهين (قرار المالك 2026-12-05)، فلا تقع صفحة طالب خلف صفحة غيره فتذهب
+إلى بيت آخر: Chromium لا يدرج صفحة فارغة بـ `break-before: recto`، فيُطبع كل طالب منفردًا أولًا لعدّ صفحاته
+(`paginate`) وتُضاف صفحة «فارغة عمدًا» بعد كل طالب صفحاته فردية، ويُرفض الملف الذي لا يطابق عدد صفحاته المنتظر.
 """
 
 from __future__ import annotations
@@ -23,19 +27,21 @@ from apps.curriculum.courses import grade_label
 from apps.curriculum.selectors import course_by_slug
 from apps.papers import pdf
 from apps.papers import services as papers
+from apps.papers.domain.generators import generator_version
 from apps.papers.selectors import print_profile
 
 from . import package_build, selectors, services
 from .domain.calendar_engine import PlanningError
 from .domain.guardian_report import check_week, lesson_lines, week_end, week_recipe
 
-MAX_REPORT_STUDENTS = 40  # خمس صفحات لكل طالب غالبًا؛ 40 طالبًا 200 صفحة في 7 ثوانٍ محليًا (مقيس 2026-12-05)
+MAX_REPORT_STUDENTS = 40  # 40 طالبًا 235 صفحة في 35 ثانية محليًا مع عدّ صفحات كل طالب (مقيس 2026-12-05)
 REPORT_LAYOUT = 1  # يُرفع حين يتغير شكل الملف فيصير المبني قبله «قديمًا»
 BUSY = "تقارير الأسبوع قيد البناء"
 FAILED = "تعذّر بناء تقارير الأسبوع"
 NO_REPORTS = "لا تقرير يُبنى: لا نتائج في هذا الأسبوع لطالب له موافقة سارية"
 WITHDRAWN = "سُحبت موافقة أثناء البناء فحُذف الملف: أعد الطلب"
 WEEK_TITLE = "تدريب الأسبوع"
+PAGINATION = "تعذّر ترتيب صفحات الطلاب للطباعة على الوجهين: أعد الطلب"
 
 
 @dataclass(frozen=True)
@@ -74,12 +80,26 @@ class ReportView:
 
     scope: ReportScope
     results: selectors.WeekResults
+    profile: dict  # ترويسة المعلم كما تُطبع
 
     @property
     def stamp(self) -> dict:
+        """الأسبوع وبصمة كل ما يُطبع: النتائج والموافقون، وأسماؤهم، وترويسة المعلم، وإصدار المولّدات وشكل الملف."""
+        names = [
+            [row.student.enrollment_no, row.student.first_name, row.student.last_name]
+            for row in self.results.students
+        ]
         return {
             "week": self.scope.week.isoformat(),
-            "signature": services._digest([REPORT_LAYOUT, self.results.signature]),
+            "signature": services._digest(
+                [
+                    REPORT_LAYOUT,
+                    self.results.signature,
+                    names,
+                    self.profile,
+                    generator_version(self.scope.course),
+                ]
+            ),
         }
 
     @property
@@ -94,7 +114,7 @@ def view(
     و`ResultsNotFoundError` لمقرر مجهول."""
     check_week(week, today or timezone.localdate())
     results = selectors.week_results(owner, course, section, week)
-    return ReportView(ReportScope(owner.pk, course, results.section, week), results)
+    return ReportView(ReportScope(owner.pk, course, results.section, week), results, print_profile(owner))
 
 
 def _stamp(storage: Storage, scope: ReportScope) -> dict:
@@ -128,7 +148,7 @@ def _seed(course: str, section: str, enrollment_no: str, week: date) -> int:
     )
 
 
-def payload(owner: AbstractBaseUser, current: ReportView, date_text: str = "") -> dict:
+def payload(current: ReportView, date_text: str = "") -> dict:
     """حمولة الطباعة: لكل طالب سطور دروسه وورقته الخمسية (أو لا ورقة إن لم تصلح مسألة)، بترتيب رقم القيد. الحارس الواحد
     `ensure_consent` قبل كل تقرير. حتمية من مدخلاتها."""
     scope, results = current.scope, current.results
@@ -170,12 +190,31 @@ def payload(owner: AbstractBaseUser, current: ReportView, date_text: str = "") -
             "reports": reports,
         },
         "papers": [],
-        "profile": print_profile(owner),
+        "profile": current.profile,
         "date": date_text,
         "section": scope.section,
         "show_key": True,
         "bubble": False,
     }
+
+
+def paginate(data: dict) -> int:
+    """يضع `blank_after` لكل تقرير في الحمولة: بعد كل طالب صفحاته فردية عدا الأخير، فيبدأ كل طالب صفحة فردية. الصفحات
+    من طباعة كل طالب منفردًا في متصفح واحد (`pdf.render_payloads`)، وكل طالب يبدأ صفحة جديدة فعدده منفردًا عدده في
+    الملف. يعيد عدد صفحات الملف الكامل المنتظر."""
+    guardian = data["guardian"]
+    reports = guardian["reports"]
+    singles = pdf.render_payloads(
+        [{**data, "guardian": {**guardian, "reports": [report]}} for report in reports]
+    )
+    total = 0
+    for index, (report, single) in enumerate(zip(reports, singles, strict=True)):
+        pages = pdf.count_pages(single)
+        if not pages:
+            raise PlanningError(PAGINATION)
+        report["blank_after"] = bool(pages % 2) and index < len(reports) - 1
+        total += pages + report["blank_after"]
+    return total
 
 
 def build(scope: ReportScope, *, storage: Storage | None = None) -> str:
@@ -193,8 +232,13 @@ def build(scope: ReportScope, *, storage: Storage | None = None) -> str:
         stamp = f"{scope.folder}/{services.GUARDIAN_STAMP}"
         if _stamp(storage, scope) == current.stamp and storage.exists(key):
             return key
+        with package_build.stage("عدّ صفحات كل طالب"):
+            printable = payload(current)
+            expected = paginate(printable)
         with package_build.stage("طباعة التقارير"):
-            data = pdf.render_payload(payload(owner, current))
+            data = pdf.render_payload(printable)
+        if pdf.count_pages(data) != expected:
+            raise PlanningError(PAGINATION)
         with package_build.stage("حفظ الملف"):
             # الختم يُزال قبل الملف ويُكتب بعده: موت العامل بينهما يعيد البناء ولا يُقدَّم ملف بلا ختم
             storage.delete(stamp)

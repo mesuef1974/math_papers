@@ -16,6 +16,7 @@ export interface GuardianReport {
   enrollment_no: string;
   lessons: GuardianLesson[];
   paper: Paper | null; // ورقة التدريب الخمسية، أو لا ورقة إن لم تصلح مسألة
+  blank_after?: boolean; // صفحة فارغة عمدًا بعده فيبدأ التالي ورقة جديدة على الوجهين
 }
 
 export interface GuardianReports {

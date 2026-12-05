@@ -130,6 +130,14 @@ describe("GuardianReportSet", () => {
     expect(wrapper.findAllComponents(PaperSheet).map((sheet) => sheet.props("runningFooter"))).toEqual([false, false]);
   });
 
+  it("صفحة فارغة عمدًا بعد الطالب الذي يطلبها الخادم وحده، داخل كتلته", () => {
+    const wrapper = render([{ ...report("طالب أول", "1001", true), blank_after: true }, report("طالب ثان", "1002", true)]);
+    const students = wrapper.findAll(".student-block");
+    expect(students.map((block) => block.findAll(".blank-page").length)).toEqual([1, 0]);
+    expect(students[0].findAll(".form-block")).toHaveLength(4);
+    expect(students[0].find(".blank-page").text()).toBe("هذه الصفحة فارغة عمدًا.");
+  });
+
   it("صف المقرر في ترويسة التقرير لا صف ملف الطباعة", () => {
     const wrapper = render([report("طالب أول", "1001", false)]);
     expect((wrapper.getComponent(PaperHeader).props("header") as PaperHeaderData).grade).toBe("الصف 12");

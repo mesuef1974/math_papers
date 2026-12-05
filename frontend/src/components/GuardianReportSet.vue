@@ -20,6 +20,7 @@ const TITLE = "تقرير الأسبوع لولي الأمر";
 const FILE_TITLE = "تقارير الأسبوع لأولياء الأمور";
 const NO_ERROR = "—";
 const NO_PAPER = "لا تدريب إضافي هذا الأسبوع.";
+const BLANK = "هذه الصفحة فارغة عمدًا.";
 
 function owner(report: GuardianReport): string {
   return `${report.student} (${report.enrollment_no})`;
@@ -59,7 +60,9 @@ watchEffect(() => {
 
 <template>
   <PrintFrame>
-    <template v-for="(report, index) in reports.reports" :key="`${report.enrollment_no}-${index}`">
+    <!-- كل طالب يبدأ صفحة جديدة، والخادم يضع صفحة فارغة بعد من صفحاته فردية (blank_after) فيبدأ التالي ورقة جديدة على
+         الوجهين: لا تقع صفحة طالب خلف صفحة غيره فتذهب إلى بيت آخر -->
+    <section v-for="(report, index) in reports.reports" :key="`${report.enrollment_no}-${index}`" class="student-block">
       <div class="form-block report-block">
         <article class="sheet guardian-report">
           <PaperHeader :header="reportHeader(report)" />
@@ -92,7 +95,12 @@ watchEffect(() => {
           <PaperSheet :paper="report.paper" :header="paperHeader(report, report.paper)" show-key hide-sheet :running-footer="false" />
         </div>
       </template>
-    </template>
+      <div v-if="report.blank_after" class="form-block">
+        <article class="sheet blank-page">
+          <p class="note">{{ BLANK }}</p>
+        </article>
+      </div>
+    </section>
   </PrintFrame>
 </template>
 
@@ -125,6 +133,12 @@ watchEffect(() => {
   font-size: var(--print-small);
 }
 @media print {
+  .student-block {
+    break-before: page;
+  }
+  .student-block:first-child {
+    break-before: auto;
+  }
   .form-block {
     break-before: page;
   }
