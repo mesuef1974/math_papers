@@ -503,8 +503,9 @@ def adaptive_warmup(
     نافذة القرار (قرار المالك 2026-12-05): نتائج الشعبة في أمثلة الحصص التي قبل `k` من الدرس بتوزيع المعلم، ولأول حصة في
     الدرس نتائج الدرس السابق كلها؛ أول درس في الخطة بلا نافذة. أعداد لكل مثال وبصمات ما رآه الطلاب، باستعلام واحد للنتائج
     بلا أسماء ولا أرقام قيد. `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، و`ResultsNotFoundError` لدرس
-    مجهول، و`PrepNotFoundError` لحصة ليست في خطته."""
+    مجهول، و`PrepNotFoundError` لمقرر بلا خطة فصلية أو حصة ليست في خطته."""
     section, roster, record = _owned_lesson(owner, course, lesson, section)
+    _plan_course(course)
     preps = [p.prep for p in owner_preps(course, owner) if p.prep.lesson == lesson]
     prep = next((p for p in preps if p.k == k), None)
     if prep is None:

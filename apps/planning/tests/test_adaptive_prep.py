@@ -15,10 +15,13 @@ from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import exit_ticket_named
 from apps.planning import selectors
 from apps.planning.domain.adaptive_prep import (
+    COVERED,
     MASTERED,
+    NO_ITEM,
     NO_RESULTS,
     ExampleTally,
     adaptive_seed,
+    suggest_warmup,
     target_item,
     weak_examples,
 )
@@ -136,6 +139,17 @@ def test_first_period_reads_previous_lesson(teacher, roster):
     assert (suggestion.warmup[0].lesson, suggestion.warmup[0].example) == (LESSON, weak[0])
 
 
+def test_default_already_asks_the_weakest(teacher, roster):
+    """الحصة 2: أضعف الأمثلة بطاقة خروج الأمس، وسؤال التهيئة الافتراضي الأول هو سؤالها بصيغتها: لا اقتراح."""
+    weak = enter(teacher, roster, LESSON, 1, ["direction"] * 3 + ["", ""])
+    default = period_items(prep_of(teacher, LESSON, 2)).warmup
+    assert (default[0].lesson, default[0].example, default[0].variant) == (LESSON, weak[0], weak[2])
+
+    suggestion = selectors.adaptive_warmup(teacher, GRADE10_SLUG, LESSON, 2, SECTION)
+
+    assert (suggestion.targets, suggestion.reason, suggestion.warmup) == ((), COVERED, default)
+
+
 def test_window_stops_before_the_period(teacher, roster):
     enter(teacher, roster, LESSON, 1, ["", "", "", "", "direction"])  # 4 من 5
     enter(teacher, roster, LESSON, 2, ["sign"] * 5)  # بطاقة خروج الحصة 2 نفسها: بعد بدايتها
@@ -177,6 +191,29 @@ def test_weak_examples_order_and_threshold():
     tied = ExampleTally(LESSON, 1, 0, 4, {"swap": 2, "sign": 2})
     assert tied.top_kind == min(("swap", "sign"), key=list(ERROR_KINDS).index)
     assert ExampleTally(LESSON, 1, 4, 4).top_kind is None
+
+
+def test_item_avoids_what_students_saw(teacher):
+    prep = prep_of(teacher, NEXT_LESSON, 3)
+    first, _ = target_item(prep, NEXT_LESSON, 2, None, 0)
+    other, _ = target_item(prep, NEXT_LESSON, 2, None, 0, avoid={first.fingerprint})
+    assert other.fingerprint != first.fingerprint and other.example == first.example
+
+
+def test_suggestion_skips_seen_items(teacher):
+    prep = prep_of(teacher, LESSON, 3)
+    tallies = [ExampleTally(LESSON, 2, 1, 5, {"direction": 4})]
+    plain = suggest_warmup(prep, tallies, section=SECTION).warmup[0]
+    seen = {(LESSON, 2): {plain.fingerprint}}
+    again = suggest_warmup(prep, tallies, section=SECTION, seen=seen).warmup[0]
+    assert again.example == plain.example and again.fingerprint != plain.fingerprint
+
+
+def test_weak_example_without_item(teacher):
+    prep = prep_of(teacher, LESSON, 3)
+    suggestion = suggest_warmup(prep, [ExampleTally(LESSON, 99, 0, 5, {"sign": 5})], section=SECTION)
+    assert (suggestion.targets, suggestion.reason) == ((), NO_ITEM)
+    assert suggestion.warmup == period_items(prep).warmup
 
 
 @pytest.mark.parametrize("kind", ["swap", "formula"])

@@ -5,6 +5,7 @@
 القرار: الدرس الجاري حتى الحصة السابقة، ولأول حصة في الدرس الدرس السابق. المثال الضعيف نسبة صوابه دون عتبة الإتقان
 (`feedback.mastery_level` بقراءة `readiness.Reading`، فلا رقم جديد)، والأضعف أولًا ثم الأكثر نتائج خاطئة ثم رقم المثال.
 السؤال الأول للأضعف، والثاني لثانيها إن كان ضعيفًا أيضًا، وإلا يبقى سؤال التهيئة الافتراضي الثاني (الاسترجاع المتباعد).
+والموضع الذي سؤاله الافتراضي هو سؤال المثال نفسه بصيغته (كبطاقة خروج الأمس حين تكون الأضعف) يبقى كما هو ولا يُعدّ اقتراحًا.
 
 بند المثال بصيغة بين مشتتاتها نوع الخطأ الأشيع للشعبة فيه، وإلا الرسم أولًا كالمعتاد، بأعداد تخالف ما رآه الطلاب وما في
 الحصة، ببذرة من المقرر والدرس والحصة والشعبة. الاقتراح واحد للحصة ولا يغيّر `period_items`: اعتماده وعرضه في M5.2، وكل هدف
@@ -28,6 +29,7 @@ from .readiness import Reading
 NO_RESULTS = "no_results"  # لا نتيجة للشعبة في نافذة القرار
 MASTERED = "mastered"  # كل مثال مقيس بلغ عتبة الإتقان
 NO_ITEM = "no_item"  # أمثلة ضعيفة لا بند موضوعي يصلح للشريحة منها
+COVERED = "covered"  # سؤالا التهيئة الافتراضيان هما سؤالا الأمثلة الضعيفة (المثال والصيغة) بأعداد أخرى
 
 Target = tuple[str, int]  # (رمز الدرس، رقم المثال)
 
@@ -155,19 +157,24 @@ def suggest_warmup(
         for item in (*base.formative.values(), *base.warmup, *([base.exit] if base.exit else []))
     }
     seen = seen or {}
-    targets: list[WarmupTarget] = []
-    items: list[Item] = []
+    chosen: list[tuple[ExampleTally, Item, int]] = []
     for tally in weak:
-        if len(targets) == WARMUP_QUESTIONS:
+        if len(chosen) == WARMUP_QUESTIONS:
             break
-        avoid = shown | set(seen.get((tally.lesson, tally.example), ())) | {i.fingerprint for i in items}
+        avoid = shown | set(seen.get((tally.lesson, tally.example), ())) | {c[1].fingerprint for c in chosen}
         found = target_item(prep, tally.lesson, tally.example, tally.top_kind, seed, avoid)
-        if found is None:
-            continue
-        item, used = found
+        if found is not None:
+            chosen.append((tally, *found))
+    if not chosen:
+        return WarmupSuggestion(seed, (), base.warmup, NO_ITEM)
+    warmup = list(base.warmup)
+    targets: list[WarmupTarget] = []
+    for position, (tally, item, used) in enumerate(chosen):
+        if position < len(warmup) and _same_question(warmup[position], item):
+            continue  # سؤال الموضع الافتراضي هو هذا السؤال بأعداد أخرى: لا تعديل فيه
         targets.append(
             WarmupTarget(
-                position=len(targets),
+                position=position,
                 lesson=tally.lesson,
                 example=tally.example,
                 kind=tally.top_kind,
@@ -177,7 +184,12 @@ def suggest_warmup(
                 seed=used,
             )
         )
-        items.append(item)
+        warmup[position : position + 1] = [item]
     if not targets:
-        return WarmupSuggestion(seed, (), base.warmup, NO_ITEM)
-    return WarmupSuggestion(seed, tuple(targets), (*items, *base.warmup[len(items) :]))
+        return WarmupSuggestion(seed, (), base.warmup, COVERED)
+    return WarmupSuggestion(seed, tuple(targets), tuple(warmup))
+
+
+def _same_question(default: Item, item: Item) -> bool:
+    """البندان سؤال واحد: الدرس والمثال والصيغة نفسها (والأعداد وحدها تختلف)."""
+    return (default.lesson, default.example, default.variant) == (item.lesson, item.example, item.variant)
