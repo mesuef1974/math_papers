@@ -9,18 +9,20 @@ from apps.planning.selectors import lesson_preps
 pytestmark = pytest.mark.usefixtures("loaded_courses")
 
 COURSE = "g12-sci-s2"
-APPROVED_UNITS = {4, 5}  # الوحدتان 4 و5 اعتمدهما المالك في 2026-12-05
-# أمثلة كل درس في الوحدتين، كلها غير إثرائية
+APPROVED_UNITS = {4, 5, 6}  # الوحدات 4 و5 و6 اعتمدها المالك في 2026-12-05
+# أمثلة كل درس في الوحدات الموزعة على حصصه؛ المثال 6.3/5 إثرائي فلا يوزَّع
 EXAMPLES = {
     **dict.fromkeys(("4.1", "4.2", "4.3", "4.4", "4.5"), 5),
     **{"5.1": 6, "5.2": 5, "5.3": 5, "5.4": 4, "5.5": 5, "5.6": 5},
+    **{"6.1": 6, "6.2": 5, "6.3": 4, "6.4": 5},
 }
 
 
 def test_approved_units_pass_objectives_and_approval():
-    """عدد الحصص من الخطة المؤقتة (2025-2026 مزاحة): 20 للوحدة 4 و25 للوحدة 5، والأخيرة لتدريبات الدرس بلا مثال."""
+    """عدد الحصص من الخطة المؤقتة (2025-2026 مزاحة): 20 للوحدة 4 و25 للوحدة 5 و20 للوحدة 6، والأخيرة لتدريبات
+    الدرس بلا مثال."""
     preps = [row for row in lesson_preps(COURSE) if row.prep.unit in APPROVED_UNITS]
-    assert len(preps) == 45
+    assert len(preps) == 65
     for row in preps:
         by = {r.code: r for r in row.checks}
         assert by["T2"].status == PASS, (row.prep.lesson, row.prep.k, by["T2"])
@@ -34,5 +36,6 @@ def test_approved_units_pass_objectives_and_approval():
 def test_standards_of_the_approved_units_appear():
     unit4 = {"12A.5.1", "12A.5.2", "12A.5.4", "12A.5.5", "12A.5.6", "12A.5.7"}
     unit5 = {"12A.5.3", "12A.6.1", "12A.6.2", "12A.4.4", "12A.6.3", "12A.6.4", "12A.6.5", "12A.6.6"}
-    codes = unit4 | unit5
+    unit6 = {"12A.7.1", "12A.7.2", "12A.7.5", "12A.7.4", "12A.7.8", "12A.7.6", "12A.7.7"}
+    codes = unit4 | unit5 | unit6
     assert set(approved_standards(COURSE)) == codes
