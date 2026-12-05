@@ -1240,16 +1240,18 @@ class ExitCardsIn(Schema):
 @router.post("preps/{course}/{lesson}/{k}/exit-cards", response={202: PdfJobOut})
 def request_exit_cards(request: HttpRequest, course: str, lesson: str, k: int, payload: ExitCardsIn):
     """بطاقة خروج لكل طالب في شعبة المعلم باسمه ورمز ورقته: مهمة ملف يبنيها العامل ويستطلعها المعلم بمسارات /pdf نفسها
-    (المالك وحده يرى مهمته). 403 لشعبة ليست له قبل أي قراءة أخرى، وسبب تعذّر البناء (حصة مجهولة أو بلا بند موضوعي)
-    رسالة المهمة نفسها. سجل التدقيق الصيغة وعدد البطاقات بلا اسم."""
+    (المالك وحده يرى مهمته، والجارية للطلب نفسه تُعاد). 403 لشعبة ليست له قبل أي قراءة أخرى، وسبب تعذّر البناء (حصة
+    مجهولة أو بلا بند موضوعي) رسالة المهمة نفسها. سجل التدقيق الصيغة وعدد البطاقات بلا اسم."""
     target = exit_cards.target(course, lesson, k, payload.section.strip())
     with _section_errors(request, "exit_cards", target):
         section, _ = selectors.owned_roster(request.user, payload.section)
     _require_package_worker(EXIT_CARDS_UNAVAILABLE)
     try:
-        meta = pdf.register_job(request.user.pk, exit_cards.title(lesson, k, section), payload.format)
+        meta, new = exit_cards.start(request.user, course, lesson, k, section, payload.format)
     except pdf.UnavailableError as error:
         raise HttpError(503, str(error)) from error
+    if not new:  # مهمة الحصة والشعبة والصيغة نفسها جارية: تُستطلع هي
+        return Status(202, meta)
     record_audit(
         action="exit_cards.request",
         actor=request.user,

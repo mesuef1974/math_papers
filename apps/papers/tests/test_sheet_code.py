@@ -11,7 +11,8 @@ import segno
 from apps.papers import sheet_code
 from apps.papers.sheet_code import InvalidSheetCodeError, SheetRecipe
 
-RECIPE = SheetRecipe("exit", "g10-s1", "3.1", 2, 3, 123456, 987, "a1b2c3d4e5f6", "vertex_from_graph")
+GENERATOR = "a1b2c3d4e5f6"  # pragma: allowlist secret — بصمة مولّد مختلقة للاختبار لا سرّ
+RECIPE = SheetRecipe("exit", "g10-s1", "3.1", 2, 3, 123456, 987, GENERATOR, "vertex_from_graph")
 
 
 def test_code_round_trips_the_recipe():

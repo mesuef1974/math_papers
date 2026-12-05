@@ -35,7 +35,7 @@ OPTION_GRAPH_CM = 3.4
 
 
 def _options(cell, entry: dict[str, Any]) -> None:
-    """البدائل صفّان من اليمين (أ ثم ب): خلية الحرف ثم خلية القيمة باتجاه محتواها (`option_value`)."""
+    """البدائل صفّان من اليمين (أ ثم ب): خلية الحرف ثم خلية القيمة باتجاه محتواها (`option_value`) عند يمينها."""
     options = entry["options"]
     width = (CONTENT_COLUMN_CM - 2 * CARD_PAD_CM) / 2
     rows = (len(options) + 1) // 2
@@ -70,6 +70,7 @@ def _options(cell, entry: dict[str, Any]) -> None:
                 graph_cm=OPTION_GRAPH_CM,
                 room_cm=width - OPTION_MARK_CM - 2 * OPTION_MARGIN_CM,
                 after=2,
+                align="right",  # القيمة تلاصق حرفها عن يمينها لا حرف البديل الذي يليها
             )
 
 
@@ -92,7 +93,10 @@ def _card(doc, head: str, section: str, entries: list[dict[str, Any]], card: dic
     who = x.new_paragraph(content, after=3)
     x.add_text(who, "الاسم: ", size=10, bold=True, color=x.BRAND_STRONG)
     x.add_text(who, card["student"], size=10)
-    x.add_text(who, "\tالشعبة: ", size=10, bold=True, color=x.BRAND_STRONG)
+    # فاصل ثابت لا جدولة: مسافة الجدولة تضيق حتى تكاد تختفي حين يقترب الاسم الطويل من موقفها. مسافات عادية في
+    # جريها وحدها: المسافة الواسعة (U+2003) ليست في خط الورقة فيُبدَّل خط جريها كله ومعه «الشعبة»
+    x.add_text(who, " " * 6, size=10)
+    x.add_text(who, "الشعبة: ", size=10, bold=True, color=x.BRAND_STRONG)
     x.add_text(who, section, size=10)
     room = CONTENT_COLUMN_CM - 2 * CARD_PAD_CM
     for entry in entries:

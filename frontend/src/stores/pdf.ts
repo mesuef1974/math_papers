@@ -109,10 +109,11 @@ export function failureText(error: unknown): string {
 export async function pollJob(
   start: () => Promise<PdfJob>,
   onStatus: (status: "queued" | "running", id: string) => void,
+  limit = POLL_LIMIT,
 ): Promise<PdfJob> {
   let job = await start();
   for (let tick = 0; job.status === "queued" || job.status === "running"; tick += 1) {
-    if (tick >= POLL_LIMIT) throw new PollTimeout();
+    if (tick >= limit) throw new PollTimeout();
     onStatus(job.status, job.id);
     await sleep(POLL_MS);
     job = await api.get<PdfJob>(`/pdf/${job.id}`);

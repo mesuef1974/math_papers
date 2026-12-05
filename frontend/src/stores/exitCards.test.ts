@@ -48,4 +48,17 @@ describe("exitCards store: بطاقات الخروج بأسماء الشعبة",
     expect(store.error).toContain("ليست من شعبك");
     expect(open).not.toHaveBeenCalled();
   });
+
+  it("مهمة طلب سابق لا تُنزَّل بعد تغيير الحصة أو الشعبة", async () => {
+    post.mockResolvedValue({ id: "e3", status: "queued", error: "", filename: "x.pdf" });
+    get.mockResolvedValue({ id: "e3", status: "done", error: "", filename: "x.pdf" });
+    const open = vi.fn();
+    const store = useExitCardsStore();
+    const run = store.download("g10-s1", "3.1", 2, "10/3", "pdf", open);
+    store.reset();
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await run;
+    expect(open).not.toHaveBeenCalled();
+    expect(store.status).toBe("idle");
+  });
 });

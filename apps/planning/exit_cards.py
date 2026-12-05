@@ -8,11 +8,14 @@ QR لكل طالب وحده يتجاوز زمن الطلب."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from dataclasses import replace
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractBaseUser
+from django.core.cache import cache
 
 from apps.core.services import record_audit
 from apps.papers import pdf, sheet_code
@@ -40,6 +43,25 @@ def target(course: str, lesson: str, k: int, section: str) -> str:
 def title(lesson: str, k: int, section: str) -> str:
     """اسم الملف: الدرس والحصة والشعبة، بلا اسم طالب."""
     return f"بطاقات الخروج {lesson} الحصة {k} الشعبة {section}"
+
+
+def _inflight_key(owner_id: int, course: str, lesson: str, k: int, section: str, fmt: str) -> str:
+    raw = json.dumps([owner_id, course, lesson, k, section, fmt], ensure_ascii=False)
+    return f"exit-cards:{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]}"
+
+
+def start(
+    owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str, fmt: str
+) -> tuple[dict, bool]:
+    """مهمة ملف البطاقات للحصة والشعبة والصيغة: الجارية منها تُعاد ولا تُسجَّل ثانية (تكرار الضغط لا يملأ طابور العامل)،
+    وإلا مهمة جديدة. (المهمة، أهي جديدة؟)؛ UnavailableError من `pdf.register_job`."""
+    key = _inflight_key(owner.pk, course, lesson, k, section, fmt)
+    current = pdf.job_status(owner.pk, cache.get(key) or "")
+    if current and current["status"] in ("queued", "running"):
+        return current, False
+    meta = pdf.register_job(owner.pk, title(lesson, k, section), fmt)
+    cache.set(key, meta["id"], pdf.TTL)
+    return meta, True
 
 
 def exit_recipe(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> tuple[SheetRecipe, Item]:

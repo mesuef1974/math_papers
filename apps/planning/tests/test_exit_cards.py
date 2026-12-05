@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import Client
 from docx import Document
+from docx.oxml.ns import qn
 
 from apps.core.models import AuditLog
 from apps.curriculum.courses import GRADE10_SLUG
@@ -19,6 +20,7 @@ from apps.papers.domain.generators import generator_version
 from apps.papers.domain.item_bank import exit_ticket_named
 from apps.papers.sheet_code import InvalidSheetCodeError
 from apps.papers.word.builder import build_docx
+from apps.papers.word.ooxml import SWAPPED
 from apps.planning import exit_cards, selectors, services
 from apps.planning.domain.check_items import PeriodItems, period_items
 from apps.planning.domain.lesson_package import EXIT
@@ -29,8 +31,9 @@ pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses")]
 
 SECTION = "10/3"
 PASSWORD = "Rasm-Bayani-2026"  # pragma: allowlist secret
-STUDENTS = (("1002", "مريم", "الكواري"), ("1001", "سالم", "المري"))
-PRIVATE = ("مريم", "الكواري", "سالم", "المري", "1001", "1002")
+# أرقام قيد من ثمانية أرقام: لا تقع مصادفةً في بذرة (ستة أرقام فأقل) ولا رقم صف ولا بصمة مولّد
+STUDENTS = (("20269918", "مريم", "الكواري"), ("20269917", "سالم", "المري"))
+PRIVATE = ("مريم", "الكواري", "سالم", "المري", "20269917", "20269918")
 
 
 @pytest.fixture(autouse=True)
@@ -40,11 +43,33 @@ def clean_cache():
     cache.clear()
 
 
+def shape_of(prep) -> str | None:
+    """شكل بند الخروج: نص، أو برسم معطى، أو برسوم البدائل؛ None لحصة سؤالها مقالي."""
+    item = period_items(prep).exit
+    if item is None:
+        return None
+    return "option_graphs" if item.option_graphs else "graph" if item.graph else "text"
+
+
+def first_period(shape: str | None = None):
+    """أول حصة في خطة العاشر لبطاقة خروجها بند موضوعي (بالشكل المطلوب إن ذُكر): (الدرس، الحصة، تحضيرها)."""
+    prep = next(
+        row.prep
+        for row in lesson_preps(GRADE10_SLUG)
+        if (found := shape_of(row.prep)) and (shape is None or found == shape)
+    )
+    return prep.lesson, prep.k, prep
+
+
 @pytest.fixture
 def period():
-    """أول حصة في خطة العاشر لبطاقة خروجها بند موضوعي: (الدرس، الحصة، تحضيرها)."""
-    prep = next(row.prep for row in lesson_preps(GRADE10_SLUG) if period_items(row.prep).exit is not None)
-    return prep.lesson, prep.k, prep
+    return first_period()
+
+
+@pytest.fixture(params=["text", "graph", "option_graphs"])
+def shaped(request):
+    """الأشكال الثلاثة لبند الخروج: الرسم المعطى ورسوم البدائل تغيّر البطاقة في الطباعة وWord."""
+    return first_period(request.param)
 
 
 @pytest.fixture
@@ -88,8 +113,15 @@ def docx_codes(data: bytes) -> list[str]:
     return sheet_code.find_codes("\n".join(lines))
 
 
-def test_card_per_student_carries_its_signed_recipe(teacher, roster, period):
-    lesson, k, prep = period
+def physical_align(paragraph) -> str:
+    """طرف الفقرة الحقيقي: Word يقرأ left/right في الفقرة العربية (bidi) معكوسين."""
+    ppr = paragraph._p.pPr
+    jc = ppr.find(qn("w:jc")).get(qn("w:val"))
+    return SWAPPED.get(jc, jc) if ppr.find(qn("w:bidi")) is not None else jc
+
+
+def test_card_per_student_carries_its_signed_recipe(teacher, roster, shaped):
+    lesson, k, prep = shaped
     payload = exit_cards.payload(teacher, GRADE10_SLUG, lesson, k, SECTION)
     parsed = PrintPayload.model_validate(payload)  # الحقول الجديدة لا تسقط في مخطط صفحة الطباعة
     package = parsed.package
@@ -127,14 +159,15 @@ def test_code_carries_no_name_or_enrollment(teacher, roster, period):
     payload = exit_cards.payload(teacher, GRADE10_SLUG, lesson, k, SECTION)
     for card in payload["package"]["sheets"][0]["cards"]:
         recipe = sheet_code.decode(card["code"])
+        assert card["code"].isascii()  # لا اسم عربي فيه أصلًا
         assert not any(value in card["code"] or value in repr(recipe) for value in PRIVATE)
     # الأسماء في حمولة الطباعة وحدها: لا تدخل لقطة الباقة المحفوظة
     stored = services.lesson_package_payload(teacher, GRADE10_SLUG, lesson, k)
     assert not any(value in json.dumps(stored, ensure_ascii=False) for value in PRIVATE[:4])
 
 
-def test_word_text_reads_back_the_same_codes(teacher, roster, period):
-    lesson, k, _ = period
+def test_word_text_reads_back_the_same_codes(teacher, roster, shaped):
+    lesson, k, _ = shaped
     payload = exit_cards.payload(teacher, GRADE10_SLUG, lesson, k, SECTION)
     cards = payload["package"]["sheets"][0]["cards"]
     data = build_docx(payload)
@@ -146,6 +179,13 @@ def test_word_text_reads_back_the_same_codes(teacher, roster, period):
         p.text for t in Document(io.BytesIO(data)).tables for c in t._cells for p in c.paragraphs
     )
     assert "سالم المري" in text and "مريم الكواري" in text
+    # البدائل من اليمين: القيمة (نصًّا أو رسمًا) عند يمين خليتها تلاصق حرفها، لا عند يسارها بجانب حرف البديل الذي يليها
+    cards_tables = Document(io.BytesIO(data)).tables
+    assert len(cards_tables) == len(cards)
+    for table in cards_tables:
+        [options] = table.cell(0, 0).tables
+        values = [row.cells[c].paragraphs[0] for row in options.rows for c in (1, 3)]
+        assert {physical_align(value) for value in values} == {"right"}
 
 
 def test_code_reads_only_for_its_teacher(teacher, roster, period):
