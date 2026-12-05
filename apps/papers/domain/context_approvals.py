@@ -17,6 +17,7 @@ class Approval:
 
 
 _BATCH_1 = "المالك 2026-12-05، الدفعة 1 (الوحدة 1 والقالبان القائمان في 2.10)"
+_BATCH_2 = "المالك 2026-12-05، الدفعة 2 (الوحدة 2)"
 
 APPROVALS: dict[str, Approval] = {
     # 1.1
@@ -30,7 +31,26 @@ APPROVALS: dict[str, Approval] = {
     "compare_peaks_in_context": Approval("520dd058ed6deeb4", _BATCH_1),
     "peak_from_standard_form": Approval("0ae8c652feb745c8", _BATCH_1),
     "turning_point_in_context": Approval("8e666b34e58c40a1", _BATCH_1),
+    # 2.1
+    "water_reaches_mark": Approval("6fff1d3d6d562d68", _BATCH_2),
+    # 2.2
+    "feet_and_axis_in_context": Approval("5dd9f127f3108919", _BATCH_2),
+    "kicked_ball_rule": Approval("603c3cb5c00c9c52", _BATCH_2),
+    # 2.3
+    "square_side_as_radical": Approval("f6944315299d2a20", _BATCH_2),
+    # 2.5
+    "lowest_point_by_completing_square": Approval("b68e1dab36f5bee1", _BATCH_2),
+    # 2.6
+    "water_surface_crossings": Approval("dbd584427e06e8d6", _BATCH_2),
+    # 2.7
+    "equal_times_at_two_speeds": Approval("82e95b0461cdcde3", _BATCH_2),
+    # 2.8
+    "rope_or_tunnel_crossing": Approval("0e67859ff32ac6cb", _BATCH_2),
+    # 2.9
+    "interval_in_context": Approval("288d3ed1fb54b006", _BATCH_2),
     # 2.10
     "home_in_service_area": Approval("33f039af2d5762e9", _BATCH_1),
+    "reach_center_and_radius": Approval("2b0c5c5c62ee13e5", _BATCH_2),
+    "roundabout_edge": Approval("d796f1cb808333fd", _BATCH_2),
     "service_circle": Approval("6badfca008ae15c5", _BATCH_1),
 }
