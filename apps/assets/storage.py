@@ -24,6 +24,10 @@ class StorageError(RuntimeError):
     pass
 
 
+class StorageNotFoundError(StorageError):
+    """لا ملف بالمفتاح: سبب دائم حتى يُكتب الملف، بخلاف أخطاء الاتصال والخادم التي تزول بالإعادة."""
+
+
 class Storage(Protocol):
     def put(self, key: str, data: bytes, content_type: str) -> None: ...
     def get(self, key: str) -> bytes: ...
@@ -59,7 +63,7 @@ class LocalStorage:
         try:
             return self._path(key).read_bytes()
         except FileNotFoundError as error:
-            raise StorageError(f"لا ملف بالمفتاح {key}") from error
+            raise StorageNotFoundError(f"لا ملف بالمفتاح {key}") from error
 
     def exists(self, key: str) -> bool:
         return self._path(key).is_file()
@@ -125,7 +129,9 @@ class S3Storage:
         try:
             return self._request("GET", key)
         except urllib.error.HTTPError as error:
-            raise StorageError(f"لا ملف بالمفتاح {key} ({error.code})") from error
+            if error.code == 404:  # كما في `exists`
+                raise StorageNotFoundError(f"لا ملف بالمفتاح {key} ({error.code})") from error
+            raise StorageError(f"فشل قراءة {key} ({error.code})") from error
         except urllib.error.URLError as error:
             raise StorageError(f"فشل قراءة {key}: {error}") from error
 

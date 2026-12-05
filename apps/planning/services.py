@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -522,13 +522,20 @@ def _deck_failure(results: Iterable[CheckResult]) -> str:
 
 
 def _prepared(
-    course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None, section: str = ""
+    course: str,
+    lesson: str,
+    k: int,
+    owner: AbstractBaseUser | None = None,
+    section: str = "",
+    *,
+    preps: Sequence[selectors.PreparedPeriod] | None = None,
 ) -> tuple[selectors.PreparedPeriod, list[Asset], str, tuple[PinnedTarget, ...]]:
     """الحصة (بتحضير المعلم إن أُعطي) وأصولها ومفتاح ملفها وأهداف تهيئة الشعبة المعتمدة؛ `PrepNotFoundError` لحصة مجهولة
     و`DeckError` برسالة عربية لما يمنع البناء. `section` شعبة المعلم: `SectionNotOwnedError` لغيرها قبل أي قراءة أخرى،
-    ومع قرار معتمد لاحقة `warmup_key`؛ بلا شعبة أو بلا قرار معتمد المفتاح كما هو. لا يكتب شيئًا."""
+    ومع قرار معتمد لاحقة `warmup_key`؛ بلا شعبة أو بلا قرار معتمد المفتاح كما هو. `preps`: حصص المعلم
+    (`selectors.owner_preps`) إن بُنيت في الطلب. لا يكتب شيئًا."""
     pins = selectors.warmup_pins(owner, course, lesson, k, section) if section else ()
-    item = selectors.period_item(course, lesson, k, owner)
+    item = selectors.period_item(course, lesson, k, owner, preps=preps)
     if blocking_failures(item.checks):
         raise DeckError(f"تحضير الحصة لم يجتز معاييره الحاجبة: {_deck_failure(item.checks)}")
     numbers = [e.n for e in item.prep.examples]
@@ -541,10 +548,16 @@ def _prepared(
 
 
 def prepare_deck(
-    course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None, section: str = ""
+    course: str,
+    lesson: str,
+    k: int,
+    owner: AbstractBaseUser | None = None,
+    section: str = "",
+    *,
+    preps: Sequence[selectors.PreparedPeriod] | None = None,
 ) -> str:
     """يتحقق من طلب عرض الحصة (لشعبة المعلم إن أُعطيت) ويعيد مفتاح ملفه في التخزين."""
-    return _prepared(course, lesson, k, owner, section)[2]
+    return _prepared(course, lesson, k, owner, section, preps=preps)[2]
 
 
 def record_deck_build(

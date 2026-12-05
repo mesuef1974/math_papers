@@ -986,10 +986,19 @@ def deck_periods(course: str, owner: AbstractBaseUser | None = None) -> list[dic
     return out
 
 
-def period_item(course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None) -> PreparedPeriod:
-    """حصة واحدة (الدرس ورقمها فيه) بتحضيرها ومعاييره: المشترك، أو تحضير المعلم بتعديله إن أُعطي."""
+def period_item(
+    course: str,
+    lesson: str,
+    k: int,
+    owner: AbstractBaseUser | None = None,
+    *,
+    preps: Sequence[PreparedPeriod] | None = None,
+) -> PreparedPeriod:
+    """حصة واحدة (الدرس ورقمها فيه) بتحضيرها ومعاييره: المشترك، أو تحضير المعلم بتعديله إن أُعطي. `preps`: حصص
+    المعلم نفسه (`owner_preps`) إن بُنيت في الطلب فلا تُبنى الخطة ثانية."""
     _plan_course(course)
-    item = next((p for p in owner_preps(course, owner) if p.prep.lesson == lesson and p.prep.k == k), None)
+    preps = owner_preps(course, owner) if preps is None else preps
+    item = next((p for p in preps if p.prep.lesson == lesson and p.prep.k == k), None)
     if item is None:
         raise PrepNotFoundError(f"لا حصة {k} للدرس {lesson} في خطة {course}")
     return item
@@ -1172,13 +1181,20 @@ def _suggestion_view(row: ObjectiveSuggestion, shared: tuple[str | None, str | N
 
 
 def teacher_sheet(
-    course: str, lesson: str, k: int, owner: AbstractBaseUser, section: str = ""
+    course: str,
+    lesson: str,
+    k: int,
+    owner: AbstractBaseUser,
+    section: str = "",
+    *,
+    preps: Sequence[PreparedPeriod] | None = None,
 ) -> TeacherSheet:
     """ورقة الحصة بنسخة المعلم: الشرط والمعيار من نسخته حين تختلف عن المعتمد، والمعايير T1 إلى T13 كما هي
     (السلوك وفعله وعمقه لا تتغير). الوحدة غير المعتمدة لا تُعدَّل فتظهر كما هي. حصة غير الدرس مشتركة بلا تعديل.
 
     `section` شعبة من شعب المعلم (M5.2): سؤالا التهيئة من تهيئتها المعتمدة (`effective_warmup`، كعرضها)، وبلا قرار معتمد
-    كما هي؛ `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى."""
+    كما هي؛ `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى. `preps`: حصص المعلم نفسه (`owner_preps`) إن
+    بُنيت في الطلب."""
     if section:
         section, _ = _owned_roster(owner, section)
     other = non_lesson_sheet_of(course, lesson, k)
@@ -1186,7 +1202,8 @@ def teacher_sheet(
         return TeacherSheet(other, {}, None)
     stored = prep_overrides(course, owner)
     _plan_course(course)
-    item = next((p for p in lesson_preps(course, stored) if p.prep.lesson == lesson and p.prep.k == k), None)
+    preps = lesson_preps(course, stored) if preps is None else preps
+    item = next((p for p in preps if p.prep.lesson == lesson and p.prep.k == k), None)
     if item is None:
         raise PrepNotFoundError(f"لا حصة {k} للدرس {lesson} في خطة {course}")
     prep = item.prep

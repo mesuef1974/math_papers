@@ -8,7 +8,7 @@ import io
 import json
 import re
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 
@@ -16,7 +16,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractBaseUser
 from django.core.cache import cache
 
-from apps.assets.storage import Storage, StorageError, get_storage
+from apps.assets.storage import Storage, StorageNotFoundError, get_storage
 from apps.core.services import record_audit
 from apps.papers import pdf
 from apps.papers.domain.generators import generator_version
@@ -41,7 +41,7 @@ _NET_CODE = re.compile(r"net::ERR_[A-Z_]+")
 
 
 @contextmanager
-def _stage(name: str) -> Iterator[None]:
+def stage(name: str) -> Iterator[None]:
     """يَسِم الاستثناء بمرحلة البناء التي وقع فيها (الأعمق تغلب)."""
     try:
         yield
@@ -51,13 +51,13 @@ def _stage(name: str) -> Iterator[None]:
         raise
 
 
-def failure_detail(error: Exception) -> str:
+def failure_detail(error: Exception, failed: str = FAILED) -> str:
     """المرحلة ونوع الخطأ ورمز الشبكة وحدها: نص الاستثناء قد يحمل رابط الطباعة برمزه الموقّع."""
     cause = type(error).__name__
     code = _NET_CODE.search(str(error))
     if code:
         cause = f"{cause} {code.group()}"
-    return f"{FAILED} في مرحلة {getattr(error, 'package_stage', 'التجهيز')} ({cause})"
+    return f"{failed} في مرحلة {getattr(error, 'package_stage', 'التجهيز')} ({cause})"
 
 
 class PackageBusyError(PlanningError):
@@ -94,15 +94,33 @@ class Scope:
     def state_key(self) -> str:
         return f"lesson-package-state:{self.folder}"
 
+    @property
+    def busy(self) -> str:
+        """رسالة البناء الجاري لملف هذا النطاق (والفشل بعدها): الباقة هنا، والحزمة في `cover_pack.CoverScope`."""
+        return BUSY
 
-def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> PackageView:
-    """باقة الحصة دون كتابة: من تحضير المعلم، أو من أوراق حصة غير الدرس. `PrepNotFoundError` لمجهولة."""
+    @property
+    def failed(self) -> str:
+        return FAILED
+
+
+def view(
+    owner: AbstractBaseUser,
+    course: str,
+    lesson: str,
+    k: int,
+    *,
+    preps: Sequence[selectors.PreparedPeriod] | None = None,
+) -> PackageView:
+    """باقة الحصة دون كتابة: من تحضير المعلم، أو من أوراق حصة غير الدرس. `PrepNotFoundError` لمجهولة. حصص المعلم
+    (`preps`، أو تُبنى هنا) تُبنى مرة واحدة للحصة وأخواتها والعرض."""
     if selectors.non_lesson_sheet_of(course, lesson, k) is not None:
         return _non_lesson_view(owner, course, lesson, k)
-    item = selectors.period_item(course, lesson, k, owner)
-    siblings = [p for p in selectors.owner_preps(course, owner) if p.prep.lesson == lesson]
+    preps = selectors.owner_preps(course, owner) if preps is None else preps
+    item = selectors.period_item(course, lesson, k, owner, preps=preps)
+    siblings = [p for p in preps if p.prep.lesson == lesson]
     try:
-        deck = services.prepare_deck(course, lesson, k, owner)
+        deck = services.prepare_deck(course, lesson, k, owner, preps=preps)
     except PlanningError:
         deck = ""  # العرض لا يُبنى بعد (مقاطع غير منشورة): نشرها لاحقًا يجعل الباقة قديمة
     package = selectors.period_package(item, siblings)
@@ -117,7 +135,7 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> PackageVi
     )
 
 
-def _entry_name(name: str) -> str:
+def entry_name(name: str) -> str:
     """اسم ملف داخل المضغوط يقبله ويندوز: عناوين الأوراق فيها «:» فيتعذر فكها."""
     stem, _, extension = name.rpartition(".")
     return pdf.safe_filename(stem, extension)
@@ -143,17 +161,19 @@ def _non_lesson_view(owner: AbstractBaseUser, course: str, slug: str, k: int) ->
     )
 
 
-def _deck_file(owner: AbstractBaseUser, scope: Scope, storage: Storage) -> tuple[bytes | None, str]:
-    """ملف العرض أو سبب غيابه: الباقة تُسلَّم دونه ويذكر الفهرس السبب."""
+def deck_file(owner: AbstractBaseUser, scope: Scope, storage: Storage) -> tuple[bytes | None, str]:
+    """ملف العرض أو سبب غيابه الدائم: الملف يُسلَّم دونه ويذكر الفهرس السبب. الدائم `PlanningError` (كمقاطع غير
+    منشورة) و`StorageNotFoundError` (مقطع منشور بلا ملف). وغيرهما من أخطاء التخزين عابر يُفشل البناء في مرحلة «العرض»
+    فلا يُحفظ ملف بلا عرض تحت بصمة مدخلاته فيبقى جاهزًا، ويعيده طلب المعلم."""
     try:
         key = services.build_period_deck_file(scope.course, scope.lesson, scope.k, storage, owner)
         return storage.get(key), ""
-    except (PlanningError, StorageError) as error:
+    except (PlanningError, StorageNotFoundError) as error:
         reason = str(error) if isinstance(error, PlanningError) else "تعذّرت قراءته من التخزين"
         return None, f"العرض غير مرفق: {reason}"
 
 
-def _pdfs(payload: dict) -> list[tuple[str, bytes]]:
+def sheet_pdfs(payload: dict) -> list[tuple[str, bytes]]:
     """ملف PDF لكل ورقة ثم ملف المفتاح، بمحرك الطباعة القائم."""
     package = payload["package"]
     out = []
@@ -165,58 +185,83 @@ def _pdfs(payload: dict) -> list[tuple[str, bytes]]:
     return out
 
 
-def _lesson_files(
-    owner: AbstractBaseUser, scope: Scope, storage: Storage
+def lesson_files(
+    owner: AbstractBaseUser, scope: Scope, storage: Storage, kinds: Collection[str] | None = None
 ) -> tuple[list[tuple[str, bytes]], list[str]]:
-    """عرض حصة الدرس وأوراقها ومفتاحها، وسبب غياب العرض إن غاب."""
-    with _stage("تجهيز الأوراق"):
-        payload = services.lesson_package_payload(owner, scope.course, scope.lesson, scope.k)
-    with _stage("العرض"):
-        deck, missing = _deck_file(owner, scope, storage)
+    """عرض حصة الدرس وأوراقها ومفتاحها، وسبب غياب العرض إن غاب. `kinds`: أنواع الأوراق وحدها من لقطة الباقة نفسها
+    (حزمة المعلم البديل)، والمفتاح لها وحدها؛ والفارغة عرض بلا أوراق ولا مفتاح."""
+    payload = None
+    if kinds is None or kinds:
+        with stage("تجهيز الأوراق"):
+            payload = services.lesson_package_payload(owner, scope.course, scope.lesson, scope.k)
+            if kinds is not None:
+                package = payload["package"]
+                chosen = [sheet for sheet in package["sheets"] if sheet["kind"] in kinds]
+                payload = {**payload, "package": {**package, "sheets": chosen}}
+    with stage("العرض"):
+        deck, missing = deck_file(owner, scope, storage)
     files = [] if deck is None else [(f"العرض {scope.lesson} الحصة {scope.k}.pptx", deck)]
-    with _stage("طباعة PDF"):
-        return files + _pdfs(payload), [missing] if missing else []
+    with stage("طباعة PDF"):
+        pdfs = sheet_pdfs(payload) if payload and payload["package"]["sheets"] else []
+    return files + pdfs, [missing] if missing else []
+
+
+def other_files(other: NonLessonPrep, owner: AbstractBaseUser) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """أوراق حصة غير الدرس المربوطة PDF (لا عرض لها)، وما غاب منها."""
+    with stage("تجهيز الأوراق"):
+        payloads, missing = non_lesson_package.print_payloads(other, print_profile(owner))
+    with stage("طباعة PDF"):
+        return [(f"{name}.pdf", pdf.render_payload(payload)) for name, payload in payloads], list(missing)
 
 
 def build(scope: Scope, *, storage: Storage | None = None) -> str:
     """يبني الملف المضغوط ويضعه في التخزين ويعيد مفتاحه. idempotent: البصمة نفسها لا تعيد بناءه."""
     storage = storage or get_storage()
-    lock = f"lesson-package:{scope.folder}"
-    if not cache.add(lock, 1, LOCK_SECONDS):
-        raise PackageBusyError(BUSY)
-    try:
+    with locked(f"lesson-package:{scope.folder}"):
         owner = get_user_model().objects.get(pk=scope.owner_id)
         current = view(owner, scope.course, scope.lesson, scope.k)
         key, stamp = f"{scope.folder}/{ZIP_FILE}", f"{scope.folder}/{ZIP_STAMP}"
         if _stamp(storage, scope) == current.signature and storage.exists(key):
             return key
-        with _stage("ملف التحضير"):
+        with stage("ملف التحضير"):
             sheet = selectors.teacher_sheet(scope.course, scope.lesson, scope.k, owner).sheet
             teacher = owner.get_full_name() or owner.get_username()
             files = [(prep_filename(sheet), prep_docx(sheet, teacher=teacher))]
         if current.other is None:
-            more, missing = _lesson_files(owner, scope, storage)
-        else:  # لا عرض لحصة غير الدرس
-            with _stage("تجهيز الأوراق"):
-                payloads, missing = non_lesson_package.print_payloads(current.other, print_profile(owner))
-            with _stage("طباعة PDF"):
-                more = [(f"{name}.pdf", pdf.render_payload(payload)) for name, payload in payloads]
-        files = [(_entry_name(name), data) for name, data in files + more]
-        index = [name for name, _ in files] + list(current.notes) + missing
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-            for name, data in files:
-                archive.writestr(name, data)
-            archive.writestr(INDEX_NAME, "\r\n".join(index).encode("utf-8-sig"))
+            more, missing = lesson_files(owner, scope, storage)
+        else:
+            more, missing = other_files(current.other, owner)
+        files = [(entry_name(name), data) for name, data in files + more]
+        data = zip_bytes(files, list(current.notes) + missing)
         # البصمة تُزال قبل الملف وتُكتب بعده: موت العامل بينهما يعيد البناء
-        with _stage("حفظ الملف"):
+        with stage("حفظ الملف"):
             storage.delete(stamp)
-            storage.put(key, buffer.getvalue(), ZIP_CONTENT_TYPE)
+            storage.put(key, data, ZIP_CONTENT_TYPE)
             storage.put(stamp, current.signature.encode("ascii"), "text/plain")
-    finally:
-        cache.delete(lock)
     record_audit(action="package.build", actor=owner, target=scope.target, payload={"files": len(files)})
     return key
+
+
+@contextmanager
+def locked(name: str, busy: str = BUSY) -> Iterator[None]:
+    """قفل بناء ملف واحد في الكاش المشترك: بناء ثانٍ للملف نفسه يرفع `PackageBusyError` برسالة `busy`."""
+    if not cache.add(name, 1, LOCK_SECONDS):
+        raise PackageBusyError(busy)
+    try:
+        yield
+    finally:
+        cache.delete(name)
+
+
+def zip_bytes(files: list[tuple[str, bytes]], notes: list[str], index_name: str = INDEX_NAME) -> bytes:
+    """الملف المضغوط: الملفات بأسمائها ثم الفهرس (أسماؤها ثم الملاحظات) بترميز يفتحه المفكرة."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files:
+            archive.writestr(name, data)
+        index = [name for name, _ in files] + notes
+        archive.writestr(index_name, "\r\n".join(index).encode("utf-8-sig"))
+    return buffer.getvalue()
 
 
 def _stamp(storage: Storage, scope: Scope) -> str:
@@ -226,16 +271,24 @@ def _stamp(storage: Storage, scope: Scope) -> str:
 
 def state(scope: Scope, signature: str, storage: Storage | None = None) -> tuple[str, str]:
     """(idle | pending | ready | stale | failed، السبب): الجاهز والقديم من التخزين، والجاري والفاشل من الكاش المشترك."""
-    status, detail = cache.get(scope.state_key, ("", ""))
-    if status == "pending":
-        return "pending", BUSY
-    if status == "failed":
-        return "failed", detail
+    running = cached_state(scope)
+    if running is not None:
+        return running
     storage = storage or get_storage()
     stamp = _stamp(storage, scope)
     if not stamp or not storage.exists(f"{scope.folder}/{ZIP_FILE}"):
         return "idle", ""
     return ("ready" if stamp == signature else "stale"), ""
+
+
+def cached_state(scope: Scope) -> tuple[str, str] | None:
+    """البناء الجاري أو الفاشل من الكاش المشترك؛ None حين لا هذا ولا ذاك فالحالة من التخزين."""
+    status, detail = cache.get(scope.state_key, ("", ""))
+    if status == "pending":
+        return "pending", scope.busy
+    if status == "failed":
+        return "failed", detail
+    return None
 
 
 def start(scope: Scope) -> bool:
@@ -248,21 +301,23 @@ def clear_failure(scope: Scope) -> None:
         cache.delete(scope.state_key)
 
 
-def fail(scope: Scope, detail: str = FAILED) -> None:
-    cache.set(scope.state_key, ("failed", detail), STATE_SECONDS)
+def fail(scope: Scope, detail: str | None = None) -> None:
+    """يسجّل فشل البناء برسالته، أو برسالة فشل ملف النطاق (`Scope.failed`) حين لا سبب أدق."""
+    cache.set(scope.state_key, ("failed", scope.failed if detail is None else detail), STATE_SECONDS)
 
 
-def run(scope: Scope) -> str:
-    """`build` وتسجيل نتيجته: رسالة `PlanningError` تصل المعلم كما هي، وغيرها مرحلتها ونوعها."""
+def run(scope: Scope, build_with: Callable[[Scope], str] | None = None) -> str:
+    """`build` (أو `build_with` لملف آخر بحالته في الكاش كحزمة المعلم البديل) وتسجيل نتيجته: رسالة `PlanningError`
+    تصل المعلم كما هي، وغيرها مرحلتها ونوعها."""
     try:
-        key = build(scope)
+        key = (build_with or build)(scope)
     except PackageBusyError:
         raise
     except PlanningError as error:
         fail(scope, str(error))
         raise
     except Exception as error:
-        fail(scope, failure_detail(error))
+        fail(scope, failure_detail(error, scope.failed))
         raise
     cache.delete(scope.state_key)
     return key
