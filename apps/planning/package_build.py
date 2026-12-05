@@ -112,13 +112,25 @@ class Scope:
         return FAILED
 
 
-def scope_of(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str = "") -> Scope:
-    """نطاق باقة المعلم للحصة، المصدر الواحد لمسارها ومهمتها: مع شعبة من شعبه اعتمد تهيئتها في الحصة الشعبة وبصمة أهدافها
-    المعتمدة، وبلا شعبة أو بلا قرار معتمد (أو المرفوض، أو حصة غير الدرس) النطاق كما كان. `SectionNotOwnedError` لشعبة
-    ليست للمعلم قبل أي قراءة أخرى. البصمة وحدها تفرّق المجلد: تغيّر التحضير أو العرض يغيّر بصمة الملف كما كان."""
+def scope_of[S: Scope](
+    owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str = "", *, kind: type[S] = Scope
+) -> S:
+    """نطاق ملف المعلم للحصة (`kind`: الباقة، أو `cover_pack.CoverScope` لحزمة المعلم البديل)، المصدر الواحد لمسارها
+    ومهمتها: مع شعبة من شعبه اعتمد تهيئتها في الحصة الشعبة وبصمة أهدافها المعتمدة، وبلا شعبة أو بلا قرار معتمد (أو
+    المرفوض، أو حصة غير الدرس) النطاق كما كان. `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى. البصمة وحدها
+    تفرّق المجلد: تغيّر التحضير أو العرض يغيّر بصمة الملف كما كان."""
     section = section.strip()[:40]
     digest = pins_digest(selectors.section_pins(owner, course, lesson, k, section)) if section else ""
-    return Scope(owner.pk, course, lesson, k, section if digest else "", digest)
+    return kind(owner.pk, course, lesson, k, section if digest else "", digest)
+
+
+def task_scope[S: Scope](
+    owner_id: int, course: str, lesson: str, k: int, section: str = "", *, kind: type[S] = Scope
+) -> S:
+    """نطاق مهمة البناء: بلا شعبة من المعرّف وحده كما كان، ومع شعبة من `scope_of` كالمسار الذي أرسلها."""
+    if not section:
+        return kind(owner_id, course, lesson, k)
+    return scope_of(get_user_model().objects.get(pk=owner_id), course, lesson, k, section, kind=kind)
 
 
 def view(

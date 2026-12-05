@@ -1046,7 +1046,7 @@ def _period_view[V](
     lesson: str,
     k: int,
 ) -> V:
-    """ملف حصة المعلم بنسخته من التحضير (`package_build.view` أو `cover_pack.view`): 404 لحصة مجهولة."""
+    """ملف حصة المعلم بنسخته من التحضير (`package_build.view`): 404 لحصة مجهولة."""
     try:
         return view(request.user, course, lesson, k)
     except selectors.PrepNotFoundError as error:
@@ -1259,42 +1259,49 @@ def decide_warmup(
 COVER_UNAVAILABLE = "حزمة المعلم البديل غير متاحة الآن: خدمة المهام الخلفية (Redis) غير مفعّلة على الخادم"
 
 
-def _cover_view(request: HttpRequest, course: str, lesson: str, k: int) -> cover_pack.CoverView:
-    return _period_view(cover_pack.view, request, course, lesson, k)
+def _cover_view(request: HttpRequest, course: str, lesson: str, k: int, section: str) -> cover_pack.CoverView:
+    """حزمة المعلم بنسخته من التحضير، ولشعبته بتهيئتها المعتمدة (M6.2): 403 لشعبة ليست له قبل أي قراءة أخرى (ويُسجَّل
+    `cover.denied`)، و404 لحصة مجهولة؛ وبلا شعبة أو بلا قرار معتمد كما كانت."""
+    section = section.strip()[:40]
+    target = f"{course}/{lesson}/{k}" + (f"/{section}" if section else "")
+    with _section_errors(request, "cover", target):
+        return cover_pack.view(request.user, course, lesson, k, section)
 
 
-def _cover_out(scope: cover_pack.CoverScope, current: cover_pack.CoverView) -> dict:
-    status, detail = cover_pack.state(scope, current)
+def _cover_out(current: cover_pack.CoverView) -> dict:
+    status, detail = cover_pack.state(current.scope, current)
     return {"status": status, "detail": detail, "sheets": list(current.sheets), "notes": list(current.notes)}
 
 
 @router.get("preps/{course}/{lesson}/{k}/cover-pack", response=LessonPackageOut)
-def cover_pack_status(request: HttpRequest, course: str, lesson: str, k: int):
-    current = _cover_view(request, course, lesson, k)
+def cover_pack_status(request: HttpRequest, course: str, lesson: str, k: int, section: str = ""):
+    current = _cover_view(request, course, lesson, k, section)
     _require_package_worker(COVER_UNAVAILABLE)
-    return _cover_out(cover_pack.CoverScope(request.user.pk, course, lesson, k), current)
+    return _cover_out(current)
 
 
 @router.post("preps/{course}/{lesson}/{k}/cover-pack", response=LessonPackageOut)
-def request_cover_pack(request: HttpRequest, course: str, lesson: str, k: int):
-    current = _cover_view(request, course, lesson, k)
+def request_cover_pack(request: HttpRequest, course: str, lesson: str, k: int, section: str = ""):
+    current = _cover_view(request, course, lesson, k, section)
     _require_package_worker(COVER_UNAVAILABLE)
-    scope = cover_pack.CoverScope(request.user.pk, course, lesson, k)
+    scope = current.scope
     record_audit(
         action="cover.request", actor=request.user, target=scope.target, request_id=request_id_of(request)
     )
     _enqueue_build(
         scope,
         lambda: cover_pack.state(scope, current)[0] == "ready",
-        lambda: build_cover_pack_task.delay(scope.owner_id, course, lesson, k),
+        lambda: build_cover_pack_task.delay(
+            scope.owner_id, course, lesson, k, *((scope.section,) if scope.section else ())
+        ),
     )
-    return _cover_out(scope, current)
+    return _cover_out(current)
 
 
 @router.get("preps/{course}/{lesson}/{k}/cover-pack/download")
-def download_cover_pack(request: HttpRequest, course: str, lesson: str, k: int):
-    current = _cover_view(request, course, lesson, k)
-    target = cover_pack.CoverScope(request.user.pk, course, lesson, k).target
+def download_cover_pack(request: HttpRequest, course: str, lesson: str, k: int, section: str = ""):
+    current = _cover_view(request, course, lesson, k, section)
+    target = current.scope.target
     try:
         data = cover_pack.file(current)
     except StorageError as error:

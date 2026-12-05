@@ -2,6 +2,7 @@
 
 فيه صفحة سير الحصة (Word، `domain.run_sheet`)، والعرض إن بُني، والورقة الصفية وبطاقة الخروج ومفتاحهما (PDF) من لقطة
 باقة الحصة نفسها؛ ولحصة غير الدرس أوراقها المربوطة بلا عرض. يطلبها المعلم لحصصه بنسخته من التحضير، ويرسلها لمن يغطّي.
+ومع شعبة من شعبه اعتمد تهيئتها (M6.2، قرار المالك 2026-12-05) عرضها وسير حصتها بتهيئتها المعتمدة كباقتها.
 
 مفتاح الملف مشتق من مدخلاته: بصمة باقة الحصة (التحضير وملف الطباعة والعرض وتأشير الخطة) وصفحة السير والمعلم والحصة.
 فإعادة الطلب تجد الملف نفسه بلا بناء، وتغيّر أي مدخل مفتاح جديد لا يُقدَّم قبله ملف قديم؛ ومؤشر الحصة قائمة مفاتيحها
@@ -65,15 +66,19 @@ class CoverView:
     key: str
     run: RunSheet
     package: package_build.PackageView
+    scope: CoverScope
 
 
-def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> CoverView:
-    """الحزمة دون كتابة. `PrepNotFoundError` لحصة مجهولة. حصص المعلم تُبنى مرة واحدة للباقة وورقة الحصة."""
+def view(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str = "") -> CoverView:
+    """الحزمة دون كتابة، ونطاقها المصدر الواحد لمفتاحها ومؤشرها وحالتها. `SectionNotOwnedError` لشعبة ليست للمعلم قبل
+    أي قراءة أخرى، و`PrepNotFoundError` لحصة مجهولة. مع شعبة اعتمد تهيئتها (M6.2) عرضها وسير حصتها بتهيئتها المعتمدة
+    ومجلدها ببصمة أهدافها كالباقة، وبلا شعبة أو بلا اعتماد كما كانت. حصص المعلم تُبنى مرة واحدة للباقة وورقة الحصة."""
+    scope = package_build.scope_of(owner, course, lesson, k, section, kind=CoverScope)
     other = selectors.non_lesson_sheet_of(course, lesson, k)
     preps = None if other is not None else selectors.owner_preps(course, owner)
     package = package_build.view(owner, course, lesson, k, preps=preps)
     if other is None:
-        sheet = selectors.teacher_sheet(course, lesson, k, owner, preps=preps).sheet
+        sheet = selectors.teacher_sheet(course, lesson, k, owner, scope.section, preps=preps).sheet
     else:
         sheet = other
     if package.other is None:
@@ -89,7 +94,6 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> CoverView
     run = run_sheet(sheet, hand_outs)
     left_out = left_out_note(sheet, hand_outs)
     notes = notes + ((left_out,) if left_out else ())
-    scope = CoverScope(owner.pk, course, lesson, k)
     raw = json.dumps(
         [COVER_LAYOUT, scope.folder, package.signature, asdict(run)],
         sort_keys=True,
@@ -98,7 +102,12 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> CoverView
     )
     signature = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     return CoverView(
-        tuple(title for _, title in hand_outs), notes, f"{scope.folder}/{signature[:40]}.zip", run, package
+        tuple(title for _, title in hand_outs),
+        notes,
+        f"{scope.folder}/{signature[:40]}.zip",
+        run,
+        package,
+        scope,
     )
 
 
@@ -133,33 +142,35 @@ def _settle(storage: Storage, scope: CoverScope, key: str) -> None:
 
 
 def build(scope: CoverScope, *, storage: Storage | None = None) -> str:
-    """يبني الملف المضغوط ويضعه في التخزين ويعيد مفتاحه. idempotent: المفتاح الموجود لا يُبنى ثانية."""
+    """يبني الملف المضغوط ويضعه في التخزين ويعيد مفتاحه. idempotent: المفتاح الموجود لا يُبنى ثانية. النطاق يُشتق
+    ثانية من شعبته (`view`)، والمؤشر والعرض والمفتاح من المشتق وحده فلا يفترق مجلد الملف عن مجلد مؤشره."""
     storage = storage or get_storage()
     started = time.monotonic()
     with package_build.locked(f"cover-pack:{scope.folder}", scope.busy):
         owner = get_user_model().objects.get(pk=scope.owner_id)
-        current = view(owner, scope.course, scope.lesson, scope.k)
+        current = view(owner, scope.course, scope.lesson, scope.k, scope.section)
+        here = current.scope
         if storage.exists(current.key):
-            _settle(storage, scope, current.key)
+            _settle(storage, here, current.key)
             return current.key
         with package_build.stage("صفحة سير الحصة"):
             files = [(run_sheet_filename(current.run), run_sheet_docx(current.run))]
         if current.package.other is None:
             kinds = [kind for kind in KINDS if TITLES[kind] in current.sheets]
-            more, missing = package_build.lesson_files(owner, scope, storage, kinds)
+            more, missing = package_build.lesson_files(owner, here, storage, kinds)
         else:
             more, missing = package_build.other_files(current.package.other, owner)
         files = [(package_build.entry_name(name), data) for name, data in files + more]
         data = package_build.zip_bytes(files, list(current.notes) + missing, INDEX_NAME)
         with package_build.stage("حفظ الملف"):
-            _remember(storage, scope, current.key)
+            _remember(storage, here, current.key)
             storage.put(current.key, data, package_build.ZIP_CONTENT_TYPE)
-            _settle(storage, scope, current.key)
+            _settle(storage, here, current.key)
     seconds = round(time.monotonic() - started, 1)
     record_audit(
         action="cover.build",
         actor=owner,
-        target=scope.target,
+        target=here.target,
         payload={"files": len(files), "seconds": seconds},
     )
     return current.key
