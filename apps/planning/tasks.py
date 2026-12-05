@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from celery import shared_task
 from django.contrib.auth import get_user_model
 
-from . import cover_pack, exit_cards, package_build
+from . import cover_pack, exit_cards, package_build, weekly_report
 from .services import build_period_deck_file, run_class_pack
 
 
@@ -49,3 +51,11 @@ def build_exit_cards_task(job_id: str, owner_id: int, course: str, lesson: str, 
     """يبني بطاقات الخروج بأسماء شعبة المعلم ورموزها (M7.1) في مهمة الملف `job_id` (يستدعيها مسار
     `preps/…/exit-cards`). إعدادات العامل كالحزمة العلاجية؛ الملف في الكاش المشترك مهلته وحدها."""
     return exit_cards.run(job_id, owner_id, course, lesson, k, section)
+
+
+@shared_task(name="planning.build_guardian_report")
+def build_guardian_report_task(owner_id: int, course: str, section: str, week: str) -> str:
+    """يبني ملف تقارير الأسبوع لأولياء أمور شعبة المعلم (يستدعيها مسار `guardian-reports`، M9.2). إعدادات العامل
+    كالحزمة العلاجية؛ رسائل الفشل في الحالة مرحلة ونوع بلا بيان طالب."""
+    scope = weekly_report.ReportScope(owner_id, course, section, date.fromisoformat(week))
+    return weekly_report.run(scope)

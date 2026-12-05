@@ -115,14 +115,21 @@ def allocation(misses: Counter[Target], max_parts: int) -> dict[Target, int]:
 
 
 def _fresh_problem(
-    course: str, target: Target, fns: list[Generator], position: int, seed: int, avoid: set[str]
+    course: str,
+    target: Target,
+    fns: list[Generator],
+    position: int,
+    seed: int,
+    avoid: set[str],
+    tag: str = "remedial",
 ) -> Problem | None:
-    """مسألة للجزء `position` من المثال ببصمة ليست في `avoid`: تدور على صيغ المثال بدءًا من دور الجزء."""
+    """مسألة للجزء `position` من المثال ببصمة ليست في `avoid`: تدور على صيغ المثال بدءًا من دور الجزء. `tag` يفرّق
+    بذور مسار المراجعة عن العلاج فلا يتغير ناتج العلاج القائم."""
     lesson, example = target
     for turn in range(len(fns)):
         fn = fns[(position + turn) % len(fns)]
         rng = random.Random(  # noqa: S311 — بذرة قابلة للإعادة، لا استعمال أمني
-            f"{course}|{lesson}|{example}|{fn.__name__}|remedial|{seed}|{position}"
+            f"{course}|{lesson}|{example}|{fn.__name__}|{tag}|{seed}|{position}"
         )
         for _ in range(MAX_ATTEMPTS):
             problem = replace(fn(rng), variant=fn.__name__)
@@ -170,3 +177,43 @@ def remedial_recipe(
         if not built:
             left_out.append(target)
     return RemedialRecipe(course=course, seed=seed, parts=tuple(parts), left_out=tuple(left_out))
+
+
+def review_fill(
+    course: str,
+    recipe: RemedialRecipe,
+    seen: Iterable[StudentError],
+    targets: Iterable[Target],
+    total: int,
+) -> RemedialRecipe:
+    """يكمل الوصفة إلى `total` جزءًا بمسائل مراجعة (`misses == 0`) بعد أجزاء العلاج: جولات على `targets` بترتيبها، جزء
+    للمثال في الجولة، من صيغ المثال نفسه ببصمة لم يرها الطالب (`seen`، بنوده كلها) ولا تكررت في الورقة. المثال بلا صيغة
+    أو بلا مسألة جديدة يُترك فيقلّ العدد ولا يفشل. حتمي من (المقرر، الوصفة، البنود، الأمثلة)؛ لا يمسّ `remedial_recipe`.
+    """
+    targets = list(dict.fromkeys(targets))
+    originals = original_fingerprints(course, seen)
+    used = {part.fingerprint for part in recipe.parts}
+    parts = list(recipe.parts)
+    generators = {target: example_generators(course, *target) for target in targets}
+    live = [target for target in targets if generators[target]]
+    position = 0
+    while len(parts) < total and live:
+        for target in list(live):
+            if len(parts) >= total:
+                break
+            problem = _fresh_problem(
+                course,
+                target,
+                generators[target],
+                position,
+                recipe.seed,
+                originals.get(target, set()) | used,
+                tag="review",
+            )
+            if problem is None:
+                live.remove(target)
+                continue
+            used.add(problem.fingerprint)
+            parts.append(RemedialPart(target[0], target[1], 0, (), problem))
+        position += 1
+    return replace(recipe, parts=tuple(parts))

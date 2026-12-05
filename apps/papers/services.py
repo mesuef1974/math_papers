@@ -895,22 +895,38 @@ def build_bundle_item(slug: str, lesson_code: str, bundle_seed: int) -> dict:
     return paper
 
 
-def remedial_paper(recipe: RemedialRecipe, lesson_code: str) -> dict:
-    """ورقة الطباعة من وصفة علاجية لطالب في درس: سؤال لكل جزء بلا درجات، حتمية من الوصفة، وبلا أي بيان للطالب."""
+def remedial_paper(recipe: RemedialRecipe, lesson_code: str | None = None, *, title: str = "") -> dict:
+    """ورقة الطباعة من وصفة علاجية لطالب: سؤال لكل جزء بلا درجات، حتمية من الوصفة، وبلا أي بيان للطالب. مع `lesson_code`
+    ورقة درس واحد (الحزمة العلاجية)، وبدونه كل جزء من درسه (ورقة تقرير الأسبوع، M9.2) بعنوان `title`."""
     course_row = _resolve_course(recipe.course)
-    lesson = selectors.lessons(course_row).filter(code=lesson_code).first()
-    if lesson is None:
-        raise UnknownLessonError(lesson_code)
+    codes = (
+        [lesson_code]
+        if lesson_code is not None
+        else list(dict.fromkeys(part.lesson for part in recipe.parts))
+    )
+    lessons = {row.code: row for row in selectors.lessons(course_row).filter(code__in=codes)}
+    missing = [code for code in codes if code not in lessons]
+    if missing:
+        raise UnknownLessonError(missing[0])
     rng = random.Random(f"remedial-paper-{recipe.seed}")  # noqa: S311 — حتمية لا أمنية
     kind = BlueprintItem.Kind.ESSAY
-    slot = PartSlot("", lesson.code, lesson.title, kind, 0, course=course_row.slug)
+
+    def slot(code: str) -> PartSlot:
+        return PartSlot("", code, lessons[code].title, kind, 0, course=course_row.slug)
+
     questions = [
-        {"number": number, "kind": kind, "marks": 0, "parts": [render_part(part.problem, slot, rng)]}
+        {
+            "number": number,
+            "kind": kind,
+            "marks": 0,
+            "parts": [render_part(part.problem, slot(lesson_code or part.lesson), rng)],
+        }
         for number, part in enumerate(recipe.parts, start=1)
     ]
+    single = lessons[lesson_code] if lesson_code is not None else None
     return {
-        **paper_meta("worksheet", course_row.slug, blueprint="", lesson_code=lesson.code),
-        "title": f"{PURPOSES['remedial'][1]}: {lesson.title}",
+        **paper_meta("worksheet", course_row.slug, blueprint="", lesson_code=single.code if single else ""),
+        "title": title or f"{PURPOSES['remedial'][1]}: {single.title if single else ''}",
         "form": "A",
         "seed": recipe.seed,
         "total_marks": 0,

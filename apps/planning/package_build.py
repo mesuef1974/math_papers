@@ -14,6 +14,7 @@ import zipfile
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from typing import Protocol
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractBaseUser
@@ -76,6 +77,22 @@ class PackageView:
     notes: tuple[str, ...]
     signature: str
     other: NonLessonPrep | None = None  # حصة غير الدرس: أوراقها المربوطة
+
+
+class BuildScope(Protocol):
+    """ما تحتاجه حالة البناء وقفله وتشغيله من نطاق ملف (الباقة، وحزمة البديل، وتقارير الأسبوع M9.2)."""
+
+    @property
+    def state_key(self) -> str: ...
+
+    @property
+    def busy(self) -> str: ...
+
+    @property
+    def failed(self) -> str: ...
+
+    @property
+    def target(self) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -312,7 +329,7 @@ def state(scope: Scope, signature: str, storage: Storage | None = None) -> tuple
     return ("ready" if stamp == signature else "stale"), ""
 
 
-def cached_state(scope: Scope) -> tuple[str, str] | None:
+def cached_state(scope: BuildScope) -> tuple[str, str] | None:
     """البناء الجاري أو الفاشل من الكاش المشترك؛ None حين لا هذا ولا ذاك فالحالة من التخزين."""
     status, detail = cache.get(scope.state_key, ("", ""))
     if status == "pending":
@@ -322,26 +339,26 @@ def cached_state(scope: Scope) -> tuple[str, str] | None:
     return None
 
 
-def start(scope: Scope) -> bool:
+def start(scope: BuildScope) -> bool:
     """يعلّم الباقة قيد البناء؛ False حين يكون بناؤها مطلوبًا فلا تُرسل مهمة ثانية."""
     return cache.add(scope.state_key, ("pending", ""), LOCK_SECONDS)
 
 
-def clear_failure(scope: Scope) -> None:
+def clear_failure(scope: BuildScope) -> None:
     if cache.get(scope.state_key, ("", ""))[0] == "failed":
         cache.delete(scope.state_key)
 
 
-def fail(scope: Scope, detail: str | None = None) -> None:
+def fail(scope: BuildScope, detail: str | None = None) -> None:
     """يسجّل فشل البناء برسالته، أو برسالة فشل ملف النطاق (`Scope.failed`) حين لا سبب أدق."""
     cache.set(scope.state_key, ("failed", scope.failed if detail is None else detail), STATE_SECONDS)
 
 
-def run(scope: Scope, build_with: Callable[[Scope], str] | None = None) -> str:
+def run[S: BuildScope](scope: S, build_with: Callable[[S], str] | None = None) -> str:
     """`build` (أو `build_with` لملف آخر بحالته في الكاش كحزمة المعلم البديل) وتسجيل نتيجته: رسالة `PlanningError`
     تصل المعلم كما هي، وغيرها مرحلتها ونوعها."""
     try:
-        key = (build_with or build)(scope)
+        key = (build_with or build)(scope)  # type: ignore[arg-type]  # بلا `build_with` النطاق `Scope`
     except PackageBusyError:
         raise
     except PlanningError as error:
