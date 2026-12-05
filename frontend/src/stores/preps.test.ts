@@ -72,6 +72,19 @@ describe("preps store", () => {
     expect(wordUrl("g10-s1", "1.1", 1)).toBe("/api/v1/preps/g10-s1/1.1/1/word");
   });
 
+  it("الشعبة المختارة تدخل رابط Word وحده، وبلا شعبة الرابط كما كان", async () => {
+    calls.get.mockResolvedValue({ course: "g10-s1", lesson: "2.6", k: 2 });
+    const store = usePrepsStore();
+    await store.open("2.6", 2);
+    store.section = "10/3";
+    expect(store.url).toBe("/api/v1/preps/g10-s1/2.6/2/word?section=10%2F3");
+    store.section = "";
+    expect(store.url).toBe("/api/v1/preps/g10-s1/2.6/2/word");
+    store.section = "10/3";
+    store.reset(); // تغيير المقرر يعيد «بلا شعبة»
+    expect(store.section).toBe("");
+  });
+
   it("الحصة غير الموجودة تُفرغ التحضير وتعرض رسالة", async () => {
     calls.get.mockRejectedValue(new ApiError(404, "لا حصة"));
     const store = usePrepsStore();

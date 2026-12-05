@@ -1,5 +1,8 @@
 """ملف باقة الحصة المضغوط (المرحلة 3 من docs/lesson_package_plan.md): التحضير Word، والعرض، وPDF لكل ورقة، ومفتاح
-واحد، وفهرس. يبنيه العامل ويضعه في تخزين الأصول، وبصمته بجانبه: تغيّر التحضير يجعله «قديمًا». لا بيانات طلاب."""
+واحد، وفهرس. يبنيه العامل ويضعه في تخزين الأصول، وبصمته بجانبه: تغيّر التحضير يجعله «قديمًا». لا بيانات طلاب.
+
+ومع شعبة للمعلم اعتمد تهيئتها في الحصة (M5.2، `scope_of`) عرضها وتحضيرها بالتهيئة المعتمدة، ولمجلدها مكوّن من بصمة
+أهدافها (`pins_digest`)؛ بلا شعبة أو بلا قرار معتمد النطاق والمجلد كما كانا حرفًا حرفًا."""
 
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ from apps.papers.domain.generators import generator_version
 from apps.papers.selectors import print_profile
 
 from . import non_lesson_package, selectors, services
+from .domain.adaptive_prep import pins_digest
 from .domain.calendar_engine import PlanningError
 from .domain.non_lesson import NonLessonPrep
 from .domain.prep import prep_digest
@@ -80,14 +84,18 @@ class Scope:
     course: str
     lesson: str
     k: int
+    section: str = ""  # شعبة المعلم حين تنطبق تهيئتها المعتمدة (M5.2)، وإلا فارغة
+    warmup: str = ""  # بصمة أهدافها المعتمدة (`pins_digest`): مكوّن مجلد الباقة؛ فارغة فالمجلد كما كان
 
     @property
     def target(self) -> str:
-        return f"{self.course}/{self.lesson}/{self.k}"
+        base = f"{self.course}/{self.lesson}/{self.k}"
+        return f"{base}/{self.section}" if self.section else base
 
     @property
     def folder(self) -> str:
-        raw = json.dumps([self.owner_id, self.course, self.lesson, self.k], ensure_ascii=False)
+        parts = [self.owner_id, self.course, self.lesson, self.k, *([self.warmup] if self.warmup else [])]
+        raw = json.dumps(parts, ensure_ascii=False)
         return f"packages/{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]}"
 
     @property
@@ -102,6 +110,15 @@ class Scope:
     @property
     def failed(self) -> str:
         return FAILED
+
+
+def scope_of(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str = "") -> Scope:
+    """نطاق باقة المعلم للحصة، المصدر الواحد لمسارها ومهمتها: مع شعبة من شعبه اعتمد تهيئتها في الحصة الشعبة وبصمة أهدافها
+    المعتمدة، وبلا شعبة أو بلا قرار معتمد (أو المرفوض، أو حصة غير الدرس) النطاق كما كان. `SectionNotOwnedError` لشعبة
+    ليست للمعلم قبل أي قراءة أخرى. البصمة وحدها تفرّق المجلد: تغيّر التحضير أو العرض يغيّر بصمة الملف كما كان."""
+    section = section.strip()[:40]
+    digest = pins_digest(selectors.section_pins(owner, course, lesson, k, section)) if section else ""
+    return Scope(owner.pk, course, lesson, k, section if digest else "", digest)
 
 
 def view(
@@ -166,7 +183,9 @@ def deck_file(owner: AbstractBaseUser, scope: Scope, storage: Storage) -> tuple[
     منشورة) و`StorageNotFoundError` (مقطع منشور بلا ملف). وغيرهما من أخطاء التخزين عابر يُفشل البناء في مرحلة «العرض»
     فلا يُحفظ ملف بلا عرض تحت بصمة مدخلاته فيبقى جاهزًا، ويعيده طلب المعلم."""
     try:
-        key = services.build_period_deck_file(scope.course, scope.lesson, scope.k, storage, owner)
+        key = services.build_period_deck_file(
+            scope.course, scope.lesson, scope.k, storage, owner, scope.section
+        )
         return storage.get(key), ""
     except (PlanningError, StorageNotFoundError) as error:
         reason = str(error) if isinstance(error, PlanningError) else "تعذّرت قراءته من التخزين"
@@ -224,7 +243,7 @@ def build(scope: Scope, *, storage: Storage | None = None) -> str:
         if _stamp(storage, scope) == current.signature and storage.exists(key):
             return key
         with stage("ملف التحضير"):
-            sheet = selectors.teacher_sheet(scope.course, scope.lesson, scope.k, owner).sheet
+            sheet = selectors.teacher_sheet(scope.course, scope.lesson, scope.k, owner, scope.section).sheet
             teacher = owner.get_full_name() or owner.get_username()
             files = [(prep_filename(sheet), prep_docx(sheet, teacher=teacher))]
         if current.other is None:

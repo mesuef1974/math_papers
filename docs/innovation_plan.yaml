@@ -202,7 +202,7 @@ initiatives:
         done_when: الاقتراح المعتمد يظهر في شريحة التذكّر وملف Word، والمرفوض لا يُعاد اقتراحه للحصة نفسها.
         probes:
           - {path: apps/planning/tests/test_adaptive_prep.py, has: test_approved_suggestion_reaches_deck}
-        cards: ["20261205-144579"]
+        cards: ["20261205-144579", "20261205-545472"]
     kpis:
       - {key: adaptive_suggestions_approved_pct, title: اقتراحات التعديل التي اعتمدها المعلم, unit: "%", baseline: null, target: 60}
     decisions:

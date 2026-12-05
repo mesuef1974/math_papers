@@ -6,12 +6,13 @@ import OptionValue from "@/components/OptionValue.vue";
 import PaperHeader from "@/components/PaperHeader.vue";
 import type { PaperHeaderData, PrintProfile } from "@/stores/print";
 import type { LessonPackage, PackageEntry, PackageSheet } from "@/types/lessonPackage";
+import { ITEM_LETTERS } from "@/utils/options";
 
 // باقة الحصة المطبوعة: ورقة لكل نوع في صفحتها ثم مفتاح الإجابة. تمرين الكتاب برقمه وصفحته وحدهما.
 // حروف بدائل بنود الفحص والخروج عربية بترتيبها كما في العرض وإدخال النتائج.
 const props = defineProps<{ pack: LessonPackage; profile: PrintProfile; date: string; section: string }>();
 
-const LETTERS = ["أ", "ب", "ج", "د"];
+const LETTERS = ITEM_LETTERS;
 const DOTS = "....................";
 const BOOK_ANSWER = "الإجابة في دليل المعلم";
 

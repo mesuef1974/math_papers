@@ -10,6 +10,7 @@ import { pickReady, useCoursesStore } from "@/stores/courses";
 import { useMisconceptionsStore } from "@/stores/misconceptions";
 import { useResultsEntryStore, type ResultRow } from "@/stores/resultsEntry";
 import { studentCount } from "@/utils/arabicCount";
+import { ITEM_LETTERS } from "@/utils/options";
 
 // إدخال نتائج بطاقات الخروج: المعلم يختار المقرر والدرس والشعبة، فتظهر بنود الدرس كما عُرضت على الطلاب (من الخادم)
 // وجدول بصف لكل طالب وعمود لكل بند. الصفوف في ذاكرة الصفحة وحدها: لا localStorage ولا sessionStorage.
@@ -20,7 +21,7 @@ interface Row {
   choices: string[]; // لكل بند: "" متروك، أو رقم الخيار من 1 إلى 4
 }
 
-const LETTERS = ["أ", "ب", "ج", "د"];
+const LETTERS = ITEM_LETTERS;
 // ما يقبله عمود البند من لوحة المفاتيح: رقم الخيار (غربي أو مشرقي) أو حرفه
 const KEYS: Record<string, string> = {
   "1": "1", "2": "2", "3": "3", "4": "4",

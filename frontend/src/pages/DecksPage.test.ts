@@ -150,6 +150,35 @@ describe("DecksPage", () => {
     expect(wrapper.text()).not.toContain("ابنِ العرض من جديد ليطابق تحضيرك");
   });
 
+  it("الشعبة المختارة تدخل طلب العرض ورابط تنزيله، وتغييرها يلغي الرابط", async () => {
+    get.mockImplementation((url: string) =>
+      Promise.resolve(url === "/results/sections" ? ["10/3"] : periods),
+    );
+    post.mockResolvedValue({
+      status: "ready",
+      detail: "",
+      filename: "g10-s1-lesson-1.1-k1of2.pptx",
+    });
+    const wrapper = mount(DecksPage);
+    await flushPromises();
+    await wrapper.find("select.input").setValue("1.1|1");
+    await wrapper.find('select[name="section"]').setValue("10/3");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(post).toHaveBeenCalledWith("/decks/", {
+      course: "g10-s1",
+      lesson: "1.1",
+      k: 1,
+      section: "10/3",
+    });
+    expect(wrapper.find("a[download]").attributes("href")).toBe(
+      "/api/v1/decks/download?course=g10-s1&lesson=1.1&k=1&section=10%2F3",
+    );
+    expect(wrapper.text()).toContain("للشعبة 10/3");
+    await wrapper.find('select[name="section"]').setValue("");
+    expect(wrapper.find("a[download]").exists()).toBe(false);
+  });
+
   it("بلا حصة منشورة المقاطع تظهر الحالة الفارغة", async () => {
     get.mockResolvedValue(periods.map((p) => ({ ...p, clips: false })));
     const wrapper = mount(DecksPage);
