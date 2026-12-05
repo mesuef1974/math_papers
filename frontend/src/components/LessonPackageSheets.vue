@@ -4,12 +4,14 @@ import GraphPlot from "@/components/GraphPlot.vue";
 import MathText from "@/components/MathText.vue";
 import OptionValue from "@/components/OptionValue.vue";
 import PaperHeader from "@/components/PaperHeader.vue";
+import SheetCode from "@/components/SheetCode.vue";
 import type { PaperHeaderData, PrintProfile } from "@/stores/print";
-import type { LessonPackage, PackageEntry, PackageSheet } from "@/types/lessonPackage";
+import type { LessonPackage, PackageEntry, PackageSheet, SheetCard } from "@/types/lessonPackage";
 import { ITEM_LETTERS } from "@/utils/options";
 
 // باقة الحصة المطبوعة: ورقة لكل نوع في صفحتها ثم مفتاح الإجابة. تمرين الكتاب برقمه وصفحته وحدهما.
-// حروف بدائل بنود الفحص والخروج عربية بترتيبها كما في العرض وإدخال النتائج.
+// حروف بدائل بنود الفحص والخروج عربية بترتيبها كما في العرض وإدخال النتائج. والورقة ذات البطاقات (بطاقات الخروج
+// بأسماء الشعبة، M7.1) بطاقة لكل طالب باسمه ورمز ورقته بجانب بندها، بدل النسخ بلا أسماء.
 const props = defineProps<{ pack: LessonPackage; profile: PrintProfile; date: string; section: string }>();
 
 const LETTERS = ITEM_LETTERS;
@@ -32,6 +34,16 @@ function header(sheet: PackageSheet): PaperHeaderData {
   };
 }
 
+interface Copy {
+  key: string | number;
+  card: SheetCard | null;
+}
+
+function copies(sheet: PackageSheet): Copy[] {
+  if (sheet.cards?.length) return sheet.cards.map((card) => ({ key: card.code, card }));
+  return Array.from({ length: sheet.per_page }, (_, i) => ({ key: i, card: null }));
+}
+
 function bookText(entry: PackageEntry): string {
   return `${bookRef("تمرين", entry.number!, entry.page)} من كتاب الطالب`;
 }
@@ -39,38 +51,41 @@ function bookText(entry: PackageEntry): string {
 
 <template>
   <article v-for="sheet in pack.part === 'key' ? [] : pack.sheets" :key="sheet.kind" class="sheet pack-sheet" :data-kind="sheet.kind">
-    <!-- بطاقة الخروج تتكرر في الصفحة بعدد طلابها، وغيرها نسخة واحدة -->
-    <section v-for="copy in sheet.per_page" :key="copy" class="copy" :class="{ card: sheet.per_page > 1 }">
-      <PaperHeader v-if="sheet.per_page === 1" :header="header(sheet)" />
-      <p v-else class="card-head">
-        <strong>{{ sheet.title }} — الدرس {{ pack.lesson }}، الحصة {{ pack.k }}</strong>
-        <span>الاسم: {{ DOTS }} الشعبة: {{ section || DOTS }}</span>
-      </p>
-      <ul v-if="sheet.per_page === 1" class="objectives">
-        <li v-for="[example, text] in sheet.objectives" :key="example">
-          هدف {{ bookRef("المثال", example, sheet.example_pages?.[example]) }}: {{ text }}
-        </li>
-      </ul>
-      <p v-if="sheet.entries.some((e) => e.source === 'book')" class="note">تُحل تمارين كتاب الطالب في الدفتر.</p>
-      <ol class="entries">
-        <li v-for="(entry, index) in sheet.entries" :key="index">
-          <p class="stem">
-            <span v-if="entry.source === 'book'">{{ bookText(entry) }}</span>
-            <MathText v-else :text="entry.stem" />
-            <span v-if="sheet.per_page === 1 && entry.example" class="tag">
-              — {{ bookRef("مثال", entry.example, sheet.example_pages?.[entry.example]) }}
-            </span>
-          </p>
-          <GraphPlot v-if="entry.graph" :graph="entry.graph" compact />
-          <ol v-if="entry.options.length" class="options">
-            <li v-for="(option, i) in entry.options" :key="i" :class="{ 'graph-option': entry.option_graphs?.length }">
-              <span class="box" aria-hidden="true" /> {{ LETTERS[i] }}) <OptionValue :text="option" :graph="entry.option_graphs?.[i]" />
-            </li>
-          </ol>
-          <!-- تمارين الكتاب تُحل في الدفتر: أسطر الحل للمسائل المطبوعة وحدها -->
-          <div v-else-if="entry.source !== 'book'" class="work" aria-hidden="true"><span v-for="line in 4" :key="line" /></div>
-        </li>
-      </ol>
+    <!-- بطاقة الخروج تتكرر في الصفحة بعدد ما يتسع منها، أو بطاقة لكل طالب باسمه ورمزه؛ وغيرها نسخة واحدة -->
+    <section v-for="copy in copies(sheet)" :key="copy.key" class="copy" :class="{ card: !!copy.card || sheet.per_page > 1, coded: !!copy.card }">
+      <div class="body">
+        <PaperHeader v-if="!copy.card && sheet.per_page === 1" :header="header(sheet)" />
+        <p v-else class="card-head">
+          <strong>{{ sheet.title }} — الدرس {{ pack.lesson }}، الحصة {{ pack.k }}</strong>
+          <span>الاسم: {{ copy.card?.student ?? DOTS }} الشعبة: {{ section || DOTS }}</span>
+        </p>
+        <ul v-if="!copy.card && sheet.per_page === 1" class="objectives">
+          <li v-for="[example, text] in sheet.objectives" :key="example">
+            هدف {{ bookRef("المثال", example, sheet.example_pages?.[example]) }}: {{ text }}
+          </li>
+        </ul>
+        <p v-if="sheet.entries.some((e) => e.source === 'book')" class="note">تُحل تمارين كتاب الطالب في الدفتر.</p>
+        <ol class="entries">
+          <li v-for="(entry, index) in sheet.entries" :key="index">
+            <p class="stem">
+              <span v-if="entry.source === 'book'">{{ bookText(entry) }}</span>
+              <MathText v-else :text="entry.stem" />
+              <span v-if="!copy.card && sheet.per_page === 1 && entry.example" class="tag">
+                — {{ bookRef("مثال", entry.example, sheet.example_pages?.[entry.example]) }}
+              </span>
+            </p>
+            <GraphPlot v-if="entry.graph" :graph="entry.graph" compact />
+            <ol v-if="entry.options.length" class="options">
+              <li v-for="(option, i) in entry.options" :key="i" :class="{ 'graph-option': entry.option_graphs?.length }">
+                <span class="box" aria-hidden="true" /> {{ LETTERS[i] }}) <OptionValue :text="option" :graph="entry.option_graphs?.[i]" />
+              </li>
+            </ol>
+            <!-- تمارين الكتاب تُحل في الدفتر: أسطر الحل للمسائل المطبوعة وحدها -->
+            <div v-else-if="entry.source !== 'book'" class="work" aria-hidden="true"><span v-for="line in 4" :key="line" /></div>
+          </li>
+        </ol>
+      </div>
+      <SheetCode v-if="copy.card" :code="copy.card.code" :qr="copy.card.qr" />
     </section>
   </article>
 
@@ -145,6 +160,12 @@ function bookText(entry: PackageEntry): string {
   margin-block-end: var(--space-3);
   font-size: var(--print-small);
   break-inside: avoid;
+}
+.coded {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
 }
 .card-head {
   display: flex;

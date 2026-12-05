@@ -576,18 +576,20 @@ def option_value(
     room_cm: float,
     after: float = 0,
     latin_indent_cm: float = 0,
+    align: str = "left",
 ) -> None:
     """قيمة البديل في خليتها، للإخراجين («أوراق» وقالب المدرسة). الحروف تُصفّ من اليسار، واتجاه القيمة من محتواها:
     البديل الذي فيه كلام عربي فقرته عربية الاتجاه محاذاتها يسار، فتلاصق حرفه ويقع رمزه الأخير في آخر الجملة،
     والرياضي الخالص فقرة لاتينية. في فقرة لاتينية واحدة مع الحرف كان «للدالة $g$» يُعرض والرمز في أقصى اليمين.
     w:ind start في الفقرة العربية طرفها الأيمن، فإزاحة latin_indent_cm عن الحرف للاتينية وحدها.
     room_cm عرض الخلية بعد هامشيها: رسم البديل يُصغَّر ليسعه ارتفاع graph_cm وهذا العرض معًا (خط الأعداد أعرض
-    من خليته بحجمه الطبيعي)."""
+    من خليته بحجمه الطبيعي). align طرف الخلية الذي يلي الحرف: يسار في صفّ البدائل من اليسار، ويمين في صفّها من
+    اليمين بحروف البنود العربية (بطاقات الخروج بالأسماء)، فلا تقع القيمة بجانب حرف البديل الذي يليها."""
     graphs = part.get("option_graphs") or []
     graph = graphs[index] if index < len(graphs) else None
     rtl = graph is None and arabic_prose(part["options"][index])
     par = x.new_paragraph(
-        cell, rtl=rtl, align="left", after=after, keep_next=keep_next, indent_cm=0 if rtl else latin_indent_cm
+        cell, rtl=rtl, align=align, after=after, keep_next=keep_next, indent_cm=0 if rtl else latin_indent_cm
     )
     # فقرة فيها معادلة وحدها يعرضها Word معادلة مستقلة في الوسط؛ المسافة قبلها تبقيها في السطر عند اليسار
     x.add_text(par, NBSP, size=11)
@@ -1286,7 +1288,12 @@ SCHOOL_KINDS = ("exam", "worksheet")
 
 
 def build_docx(payload: dict[str, Any]) -> bytes:
-    """الحمولة هي PdfIn.dict(): papers وprofile وdate وsection وshow_key وbubble، وbundle لحزمة أوراق العمل."""
+    """الحمولة هي PdfIn.dict(): papers وprofile وdate وsection وshow_key وbubble، وbundle لحزمة أوراق العمل. وحمولة
+    بطاقات الطلاب بأسمائهم (`package` ببطاقاته، M7.1) يبنيها الخادم وحده ولها بانيها."""
+    if payload.get("package"):
+        from .exit_cards import cards_docx  # محليًّا: exit_cards يستورد مساعدات هذه الوحدة
+
+        return cards_docx(payload)
     papers = payload["papers"]
     profile = payload["profile"]
     bundle = payload.get("bundle")

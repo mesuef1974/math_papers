@@ -247,7 +247,7 @@ initiatives:
         done_when: الرمز يُقرأ من PDF وWord فيعيد الوصفة نفسها، والرمز المعدَّل يُرفض بالتوقيع.
         probes:
           - {path: apps/papers/tests/test_sheet_code.py, has: test_tampered_code_is_rejected}
-        cards: []
+        cards: ["20261205-99785c"]
       - id: M7.2
         title: قراءة دوائر الإجابة من الصورة مهمة خلفية بلا تخزين الصورة
         done_when: دقة 99% فأعلى على مجموعة اختبار من 200 ورقة مصوَّرة، والورقة غير الواضحة تُحال للمعلم ولا تُخمَّن.
@@ -264,6 +264,7 @@ initiatives:
       - {key: scan_accuracy_pct, title: دقة قراءة الإجابات, unit: "%", baseline: null, target: 99}
       - {key: scan_referred_pct, title: أوراق أُحيلت للمراجعة اليدوية, unit: "%", baseline: null, target: 5, lower_is_better: true}
     decisions:
+      - {text: "رمز الورقة (M7.1): بطاقة الخروج أولًا ثم الورقة العلاجية والاختبار القصير والتجريبي، نسخة لكل طالب باسمه في PDF وWord، والرمز مفاتيح بلا اسم ولا رقم قيد موقَّعة بلا جدول جديد، QR وتحته نصه بـ segno في الخادم (المالك 2026-12-05)", status: decided}
       - {text: تجربة أولى على ورقة اختيار من متعدد وحدها قبل أي استثمار في المقالي, status: open}
       - {text: مكتبة قراءة الصور تدخل ملف الأقفال، فطلبها يدمجه المالك يدويًا, status: open}
     risks:

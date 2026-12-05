@@ -17,6 +17,13 @@ export interface PackageEntry {
   steps: string[];
 }
 
+// بطاقة طالب باسمه ورمز ورقته الموقَّع ومصفوفة QR من الخادم (بطاقات الخروج بأسماء الشعبة، M7.1).
+export interface SheetCard {
+  student: string;
+  code: string;
+  qr: string[];
+}
+
 export interface PackageSheet {
   kind: string;
   title: string;
@@ -24,6 +31,7 @@ export interface PackageSheet {
   objectives: [number, string][];
   example_pages?: Record<number, number>;
   entries: PackageEntry[];
+  cards?: SheetCard[]; // بطاقة لكل طالب؛ الغائبة نسخ بلا أسماء بعدد per_page
 }
 
 export interface LessonPackage {

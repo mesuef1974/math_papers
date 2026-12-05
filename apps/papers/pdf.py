@@ -29,6 +29,7 @@ TOKEN_MAX_AGE = 300  # عمر رمز صفحة الطباعة
 TOKEN_SALT = "papers.pdf.print"
 RENDER_TIMEOUT_MS = 30_000
 STALE_AFTER = 90  # مهمة لم تنتهِ بعد هذه الثواني فشل عاملها، فتُبلَّغ خطأً بدل انتظار بلا نهاية
+WORKER_STALE_AFTER = 300  # مهمة عامل Celery (`register_job`) قد تنتظر دورها خلف باقات تُبنى
 MAX_QUEUE = 4  # أقصى مهام بانتظار الخيط الواحد؛ فوقها يُطلب من المعلم المحاولة لاحقًا
 BUSY = "الخادم مشغول بتوليد ملفات أخرى. حاول بعد قليل."
 UNAVAILABLE = "توليد PDF في الخادم غير مفعّل هنا. استعمل «طباعة أو حفظ PDF» من المتصفح."
@@ -139,8 +140,12 @@ def _run(job_id: str) -> None:
 
 def _render_job(job_id: str) -> None:
     meta = cache.get(_key(job_id))
-    if not meta:
-        return
+    if meta:
+        _render(job_id, meta)
+
+
+def _render(job_id: str, meta: dict[str, Any]) -> None:
+    """يطبع حمولة المهمة المحفوظة في الكاش (PDF بصفحة الطباعة أو Word) ويضع الملف والحالة بجانبها."""
     cache.set(_key(job_id), {**meta, "status": "running", "started": time.time()}, TTL)
     token = signing.dumps({"job": job_id}, salt=TOKEN_SALT)
     try:
@@ -162,18 +167,8 @@ def _render_job(job_id: str) -> None:
 def create_job(owner_id: int, payload: dict[str, Any], title: str, fmt: str = "pdf") -> dict[str, Any]:
     """يسجّل الحمولة والحالة ثم يسلّم المهمة للخيط الخلفي. يرفع UnavailableError أو BusyError.
     fmt: pdf (Chromium) أو docx (python-docx، لا يحتاج المتصفح)."""
-    if fmt == "pdf" and not available():
-        raise UnavailableError(UNAVAILABLE)
-    job_id = uuid.uuid4().hex
-    meta = {
-        "id": job_id,
-        "owner": owner_id,
-        "status": "queued",
-        "error": "",
-        "format": fmt,
-        "filename": safe_filename(title, fmt),
-        "created": time.time(),
-    }
+    meta = _new_job(owner_id, title, fmt)
+    job_id = meta["id"]
     cache.set(_key(job_id, "payload"), payload, TTL)
     cache.set(_key(job_id), meta, TTL)
     try:
@@ -184,15 +179,55 @@ def create_job(owner_id: int, payload: dict[str, Any], title: str, fmt: str = "p
     return cache.get(_key(job_id)) or meta  # قد يكون الخيط أنهى المهمة قبل الرد
 
 
+def _new_job(owner_id: int, title: str, fmt: str) -> dict[str, Any]:
+    if fmt == "pdf" and not available():
+        raise UnavailableError(UNAVAILABLE)
+    return {
+        "id": uuid.uuid4().hex,
+        "owner": owner_id,
+        "status": "queued",
+        "error": "",
+        "format": fmt,
+        "filename": safe_filename(title, fmt),
+        "created": time.time(),
+    }
+
+
+def register_job(owner_id: int, title: str, fmt: str = "pdf") -> dict[str, Any]:
+    """مهمة تُبنى حمولتها في عامل Celery لا في طلب الويب (تقرأ القاعدة أو تتجاوز زمن الطلب): تُسجَّل حالتها وحدها
+    فيستطلعها المعلم بمسارات /pdf نفسها، ويكملها العامل بـ `complete_job` أو `fail_job`. UnavailableError كـ create_job."""
+    meta = {**_new_job(owner_id, title, fmt), "stale_after": WORKER_STALE_AFTER}
+    cache.set(_key(meta["id"]), meta, TTL)
+    return meta
+
+
+def complete_job(job_id: str, payload: dict[str, Any]) -> None:
+    """يطبع حمولة مهمة مسجَّلة داخل العامل ثم يحذفها (قد تحمل أسماء طلاب)؛ الملف يبقى في الكاش مهلته وحدها.
+    مهمة انتهت مهلتها لا تُطبع. idempotent: إعادتها تطبع الحمولة نفسها في المفتاح نفسه."""
+    meta = cache.get(_key(job_id))
+    if not meta:
+        return
+    cache.set(_key(job_id, "payload"), payload, TTL)
+    try:
+        _render(job_id, meta)
+    finally:
+        cache.delete(_key(job_id, "payload"))
+
+
+def fail_job(job_id: str, message: str = FAILED) -> None:
+    """مهمة مسجَّلة لم تُبنَ حمولتها: رسالتها للمعلم (بلا بيان طالب)."""
+    meta = cache.get(_key(job_id))
+    if meta:
+        cache.set(_key(job_id), {**meta, "status": "error", "error": message}, TTL)
+
+
 def job_status(owner_id: int, job_id: str) -> dict[str, Any] | None:
     """حالة مهمة المالك نفسه؛ غيره لا يرى حتى وجودها."""
     meta = cache.get(_key(job_id))
     if not meta or meta["owner"] != owner_id:
         return None
-    if (
-        meta["status"] in ("queued", "running")
-        and time.time() - meta.get("started", meta["created"]) > STALE_AFTER
-    ):
+    waited = time.time() - meta.get("started", meta["created"])
+    if meta["status"] in ("queued", "running") and waited > meta.get("stale_after", STALE_AFTER):
         meta = {**meta, "status": "error", "error": FAILED}
         cache.set(_key(job_id), meta, TTL)
     return meta

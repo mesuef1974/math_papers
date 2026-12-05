@@ -14,7 +14,7 @@ from apps.core.middleware import request_id_of
 from apps.core.services import record_audit
 from apps.curriculum import selectors
 
-from . import pdf, services
+from . import pdf, services, sheet_code
 from . import selectors as paper_selectors
 from .access import TeacherAuth
 from .domain.book_source import source_cells, source_label
@@ -739,6 +739,18 @@ class PackageEntryOut(Schema):
     steps: list[str] = []
 
 
+QrRow = Annotated[str, Field(pattern=r"^[01]{21,177}$")]
+
+
+class SheetCardOut(Schema):
+    """بطاقة طالب (M7.1): اسمه ورمز ورقته الموقَّع ومصفوفة QR من الخادم (segno)، صف لكل سطر وحدات و«1» للداكنة. لا
+    يرسلها العميل: يبنيها العامل في حمولة الطباعة وحدها."""
+
+    student: str = Field(max_length=120)
+    code: str = Field(pattern=f"^{sheet_code.CODE_PATTERN.pattern}$")
+    qr: list[QrRow] = Field(max_length=177)
+
+
 class PackageSheetOut(Schema):
     kind: str
     title: str
@@ -746,6 +758,8 @@ class PackageSheetOut(Schema):
     objectives: list[tuple[int, str]]
     example_pages: dict[int, int] = {}
     entries: list[PackageEntryOut]
+    # بطاقة لكل طالب في شعبة المعلم (بطاقات الخروج بالأسماء)؛ الفارغة نسخ بلا أسماء كما كانت
+    cards: list[SheetCardOut] = Field([], max_length=MAX_BUNDLE_PAPERS)
 
 
 class PackagePrintOut(Schema):
