@@ -80,12 +80,21 @@ const dayLabel = (iso: string) =>
   });
 
 // الاختبار التجريبي: يُولَّد مرة للجدول، فملف PDF وملف Word من النموذج نفسه، و«نموذج آخر» ببذرة جديدة.
+// متجر الملفات مشترك مع صفحة التوليد: حالته وخطؤه يظهران هنا لتنزيل طلبته هذه الصفحة لهذا الجدول وحده.
 const examBusy = computed(() => store.examLoading || pdf.busy);
+const downloadedHere = ref(false);
+watch(blueprint, () => (downloadedHere.value = false));
 async function downloadExam(format: "pdf" | "docx") {
   await print.load();
   const paper = await store.mockExam();
-  if (paper) void pdf.download(paperRequest([paper], print), undefined, format);
+  if (!paper) return;
+  downloadedHere.value = true;
+  void pdf.download(paperRequest([paper], print), undefined, format);
 }
+const fileError = computed(() => (downloadedHere.value ? pdf.error : ""));
+const fileStatus = computed(() =>
+  downloadedHere.value && (pdf.busy || pdf.status === "done") ? pdf.statusText : "",
+);
 const generatorLink = computed(() =>
   chosen.value
     ? paperRoute(chosen.value.course, {
@@ -245,11 +254,11 @@ const generatorLink = computed(() =>
         <p v-if="store.exam" class="hint" data-test="exam-seed">
           النموذج الحالي رقم <bdi>{{ store.exam.seed }}</bdi>: الملفان منه نفسه.
         </p>
-        <p v-if="store.examError || pdf.error" class="alert alert-error" role="alert">
-          {{ store.examError || pdf.error }}
+        <p v-if="store.examError || fileError" class="alert alert-error" role="alert" data-test="exam-error">
+          {{ store.examError || fileError }}
         </p>
         <p v-else-if="store.examLoading" class="hint" role="status">يُولَّد الاختبار…</p>
-        <p v-else-if="pdf.busy || pdf.status === 'done'" class="hint" role="status">{{ pdf.statusText }}.</p>
+        <p v-else-if="fileStatus" class="hint" role="status" data-test="exam-status">{{ fileStatus }}.</p>
       </section>
 
       <section v-if="map.sections.length" class="block" aria-labelledby="review-title">

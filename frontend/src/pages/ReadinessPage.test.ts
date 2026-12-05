@@ -181,6 +181,23 @@ describe("ReadinessPage", () => {
     expect(get.mock.calls.filter(([path]) => String(path).startsWith("/papers/exam"))).toHaveLength(2);
   });
 
+  it("حالة تنزيل سابق من صفحة أخرى لا تظهر هنا قبل أن يطلب المعلم ملفًا", async () => {
+    const pdf = usePdfStore();
+    pdf.status = "done";
+    pdf.error = "خطأ ملف سابق";
+    const wrapper = await open();
+    expect(wrapper.find('[data-test="exam-status"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="exam-error"]').exists()).toBe(false);
+    pdf.error = "";
+    vi.spyOn(pdf, "download").mockResolvedValue(undefined);
+    await wrapper.find('[data-test="exam-pdf"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="exam-status"]').text()).toContain("جاهز");
+    await wrapper.find('select[name="blueprint"]').setValue(NOT_READY);
+    await flushPromises();
+    expect(wrapper.find('[data-test="exam-status"]').exists()).toBe(false);
+  });
+
   it("خطة مراجعة الشعبة: أيامها ودقائق كل درس، والنقص عن المطلوب", async () => {
     const wrapper = await open();
     await wrapper.find('select[name="section"]').setValue("10/1");
