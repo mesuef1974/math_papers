@@ -171,7 +171,7 @@ initiatives:
         done_when: الخطة توزّع الحصص المتاحة قبل الاختبار على الخانات بوزن درجتها وضعفها، وتحترم التقويم.
         probes:
           - {path: apps/planning/tests/test_readiness.py, has: test_review_plan_respects_calendar}
-        cards: []
+        cards: ["20261205-54912e"]
       - id: M4.3
         title: صفحة الجاهزية وتنزيل اختبار تجريبي مطابق للجدول
         done_when: المعلم يرى الخريطة وينزّل اختبارًا بأوزان الجدول ومستوياته من الصفحة نفسها.
