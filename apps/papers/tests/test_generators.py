@@ -176,6 +176,254 @@ def assert_motion(c):
     assert float(c["s0"] + travelled) == pytest.approx(float(c["value"]), abs=TOL)
 
 
+# الوحدة 5 من الثاني عشر ف2 (التكامل المحدد وتطبيقاته): كل قيمة تُحسب من معطيات السؤال بالتربيع العددي، مقسومًا عند
+# أصفار ونقاط تغيّر يجدها الفحص بمسح الفترة، لا عند ما بناه المولّد؛ والحلول تُعوَّض في معادلتها التفاضلية.
+QUAD_DPS = 15
+SCAN = 200  # نقاط مسح الفترة بحثًا عن تغيّر الإشارة
+WIDE = 30  # نصف عرض النافذة التي تُبحث فيها نقاط الالتقاء والمقاطع غير المعطاة
+ODE_POINTS = (-0.3, -0.15, 0.1, 0.2, 0.35, 0.5)
+mp_fn2 = functools.lru_cache(maxsize=256)(lambda expr: sp.lambdify((x, y), expr, "mpmath"))
+
+
+def mpv(value):
+    return mpmath.mpf(sp.N(value, 40))
+
+
+def integral(f, a, b, breaks=()):
+    """$\\int_a^b f$ عدديًا، مقسومًا عند ما يقع من breaks داخل الفترة (ويصح $b<a$)."""
+    mpmath.mp.dps = QUAD_DPS
+    a, b = mpv(a), mpv(b)
+    inside = sorted((mpmath.mpf(p) for p in breaks if min(a, b) < p < max(a, b)), reverse=b < a)
+    return mpmath.re(mpmath.quad(f, [a, *inside, b]))
+
+
+def zeros_in(h, low, high, count=SCAN):
+    """أصفار h في [low، high] من مسح بـ count نقطة: الصفر في نقطة المسح نفسها، أو جذر مضبوط بين نقطتين تتغير بينهما الإشارة."""
+    mpmath.mp.dps = QUAD_DPS
+    low, high = mpv(low), mpv(high)
+    grid = [low + (high - low) * i / count for i in range(count + 1)]
+    values = [mpmath.re(h(p)) for p in grid]
+    found = []
+    for (p, hp), (q, hq) in itertools.pairwise(zip(grid, values, strict=True)):
+        if hp == 0:
+            found.append(p)
+        elif hp * hq < 0:
+            found.append(mpmath.findroot(h, (p, q), solver="anderson"))
+    if values[-1] == 0:
+        found.append(grid[-1])
+    return found
+
+
+def assert_numeric(got, c, tol=1e-9):
+    """القيمة المحسوبة تساوي الجواب، وكل مشتتّ يبتعد عنها."""
+    assert abs(got - mpv(c["value"])) < tol, (float(got), c["value"])
+    for wrong in c["wrongs"]:
+        assert abs(got - mpv(wrong)) > 1e-6, wrong
+
+
+def assert_definite(c):
+    """$\\int_a^b f$ (والدالة ذات القاعدتين تُقيَّم بقاعدة موضع النقطة) مضافًا إليه plus (موقع أو سرعة ابتدائية)."""
+    if "rules" in c:
+        rules = [(mp_fn(rule), lo, hi) for rule, lo, hi in c["rules"]]
+
+        def f(v):
+            return next(g(v) for g, lo, hi in rules if (lo is None or v >= lo) and (hi is None or v < hi))
+
+        breaks = [mpv(edge) for _, lo, hi in c["rules"] for edge in (lo, hi) if edge is not None]
+    else:
+        f, breaks = mp_fn(c["f"]), []
+    assert_numeric(c.get("plus", 0) + integral(f, c["a"], c["b"], breaks), c)
+
+
+def assert_integral_properties(c):
+    """دالة كثيرة حدود تحقق المعطيات تُبنى بمجهول حر يُثبَّت بقيمتين: المطلوب واحد بالقيمتين إن حددته المعطيات
+    (ويساوي الجواب)، ومختلف إن لم تحدده (والجواب أن المعطيات لا تكفي)."""
+    names = {name for name, *_ in c["facts"]} | {name for _, name, *_ in c["target"]}
+
+    def moments(size, lo, hi):  # $\int_{lo}^{hi} x^i\,dx$ لكل $i<size$
+        return [(sp.Rational(hi) ** (i + 1) - sp.Rational(lo) ** (i + 1)) / (i + 1) for i in range(size)]
+
+    def integral_of(coefficients, lo, hi):  # تكامل كثيرة الحدود بمعاملاتها
+        return sum(a * m for a, m in zip(coefficients, moments(len(coefficients), lo, hi), strict=True))
+
+    found = []
+    for free in (0, 1):
+        functions = {}
+        for name in names:
+            facts = [(lo, hi, v) for owner, lo, hi, v in c["facts"] if owner == name]
+            size = len(facts) + 1
+            rows = [moments(size, lo, hi) for lo, hi, _ in facts] + [[0] * (size - 1) + [1]]
+            functions[name] = sp.Matrix(rows).LUsolve(sp.Matrix([*(v for *_, v in facts), free]))
+        found.append(sum(k * integral_of(functions[name], lo, hi) for k, name, lo, hi in c["target"]))
+    if c["value"] is None:
+        assert found[0] != found[1]
+    else:
+        assert found[0] == found[1] == c["value"]
+        assert c["value"] not in c["wrongs"]
+
+
+def assert_integral_function(c):
+    """$F(x)=\\int_{lower}^{upper} f$ بالتربيع العددي، ومشتقتها بفرق مركزي، تساوي الجواب وتخالف كل مشتتّ."""
+    lower, upper, f = mp_fn(c["lower"]), mp_fn(c["upper"]), mp_fn(c["f"])
+    points = real_points(c["f"], c["answer"], *c["wrongs"])
+    assert len(points) >= 3, points
+    # فرق مركزي بخمس نقاط: خطؤه من رتبة $h^4$، وخطأ التقريب بدقة QUAD_DPS نحو $10^{-11}$
+    step = mpmath.mpf(10) ** -4
+
+    def accumulated(p):
+        return integral(f, lower(p), upper(p))
+
+    def change(p, h):
+        return accumulated(p + h) - accumulated(p - h)
+
+    for point in points:
+        p = mpmath.mpf(point)
+        slope = (8 * change(p, step) - change(p, 2 * step)) / (12 * step)
+        scale = max(1, abs(slope))
+        assert abs(slope - mp_fn(c["answer"])(p)) < 1e-7 * scale, point
+        c["slopes"] = [*c.get("slopes", []), (p, slope, scale)]
+    for wrong in c["wrongs"]:
+        assert any(abs(slope - mp_fn(wrong)(p)) > 1e-5 * scale for p, slope, scale in c["slopes"]), wrong
+    del c["slopes"]
+
+
+def absolute_area(h, a, b):
+    """$\\int_a^b |h|$: تكامل كل جزء بين أصفار h قيمةً مطلقة."""
+    cuts = [mpv(a), *zeros_in(h, a, b), mpv(b)]
+    return sum(abs(integral(h, lo, hi)) for lo, hi in itertools.pairwise(cuts) if hi > lo)
+
+
+def assert_area(c):
+    """المساحة بين f وg على [a،b]: $\\int|f-g|$ مقسومًا عند تقاطعهما."""
+    f, g = mp_fn(c["f"]), mp_fn(c["g"])
+    assert_numeric(absolute_area(lambda v: f(v) - g(v), c["a"], c["b"]), c)
+
+
+def assert_enclosed(c):
+    """منطقة يحصرها منحنيان: نقاط التقائهما من مسح نافذة واسعة، والمساحة بين أولاها وآخرها."""
+    f, g = mp_fn(c["f"]), mp_fn(c["g"])
+
+    def gap(v):
+        return f(v) - g(v)
+
+    meets = zeros_in(gap, -WIDE, WIDE, 12 * SCAN)
+    assert len(meets) >= 2, meets
+    assert_numeric(absolute_area(gap, meets[0], meets[-1]), c)
+
+
+def assert_region(c):
+    """منطقة تحت أدنى المنحنيات العليا وفوق أعلى السفلى على [a،b]، مغلقة عند الطرفين (ارتفاعها صفر)، والتكامل
+    مقسوم عند تقاطع كل منحنيين."""
+    curves = [mp_fn(e) for e in (*c["top"], *c["bottom"])]
+    tops, bottoms = curves[: len(c["top"])], curves[len(c["top"]) :]
+
+    def height(v):
+        return min(f(v) for f in tops) - max(f(v) for f in bottoms)
+
+    mpmath.mp.dps = QUAD_DPS
+    assert abs(height(mpv(c["a"]))) < 1e-12 and abs(height(mpv(c["b"]))) < 1e-12
+    cuts = {mpv(c["a"]), mpv(c["b"])}
+    for f, g in itertools.combinations(curves, 2):
+        cuts |= set(zeros_in(lambda v, f=f, g=g: f(v) - g(v), c["a"], c["b"]))
+    edges = sorted(cuts)
+    area = sum(
+        integral(lambda v: max(0, height(v)), lo, hi) for lo, hi in itertools.pairwise(edges) if hi > lo
+    )
+    assert_numeric(area, c)
+
+
+def assert_volume(c):
+    """$\\pi\\int_a^b f^2$، والحدّان حين لا يُعطيان المقطعان السينيان الأول والأخير من مسح نافذة واسعة."""
+    f = mp_fn(c["f"])
+    if c["a"] is None:
+        roots = zeros_in(f, -WIDE, WIDE, 12 * SCAN)
+        assert len(roots) >= 2, roots
+        a, b = roots[0], roots[-1]
+    else:
+        a, b = c["a"], c["b"]
+    assert_numeric(mpmath.pi * integral(lambda v: f(v) ** 2, a, b), c)
+
+
+def assert_net_change(c):
+    """الحصيلة حتى يلتقي المعدلان: أول التقاء موجب من المسح، ثم $\\int_0^T$ للفرق."""
+    more, less = mp_fn(c["more"]), mp_fn(c["less"])
+
+    def gap(v):
+        return more(v) - less(v)
+
+    assert gap(0) > 0
+    meet = zeros_in(gap, 0, 100, 4 * SCAN)[0]
+    assert_numeric(integral(gap, 0, meet), c)
+
+
+def assert_free_fall(c):
+    """السرعة والارتفاع بتكاملين عدديين من التسارع: الارتفاع صفر عند T وموجب قبله، والجواب السرعة عند T."""
+    mpmath.mp.dps = QUAD_DPS
+    acc, v0, h0, end = mpv(c["acc"]), mpv(c["v0"]), mpv(c["h0"]), mpv(c["T"])
+
+    def velocity(s):
+        return v0 + mpmath.quad(lambda _: acc, [0, s])
+
+    def height(s):
+        return h0 + mpmath.quad(velocity, [0, s])
+
+    assert abs(height(end)) < 1e-9
+    assert all(height(end * share) > 0 for share in (0.25, 0.5, 0.75, 0.95))
+    assert_numeric(velocity(end), c)
+
+
+def assert_displacement_from_acceleration(c):
+    """$v(s)=v_0+\\int_0^s a$ عدديًا، والإزاحة $\\int_0^T v$."""
+    acc, v0 = mp_fn(c["acc"]), mpv(c["v0"])
+
+    def velocity(s):
+        return v0 + mpmath.quad(acc, [0, s])
+
+    assert_numeric(integral(velocity, 0, c["T"]), c)
+
+
+def solves(c, solution):
+    """الحل يحقق المعادلة $y'=f(x,y)$ في نقاط قرب $x_0$ (بالاشتقاق العددي) والشرط $y(x_0)=y_0$."""
+    mpmath.mp.dps = 40
+    rhs, f = mp_fn2(c["rhs"]), mp_fn(solution)
+    points = []
+    for point in ODE_POINTS:
+        try:
+            value = f(mpmath.mpf(point))
+        except (ZeroDivisionError, ValueError):
+            continue
+        if mpmath.isfinite(value) and mpmath.im(value) == 0 and abs(value) < 1e9:
+            points.append(mpmath.mpf(point))
+    if len(points) < 3:
+        return False
+    fits = all(abs(mpmath.diff(f, p) - rhs(p, f(p))) < 1e-8 * max(1, abs(rhs(p, f(p)))) for p in points)
+    return fits and abs(f(mpv(c["x0"])) - mpv(c["y0"])) < 1e-12
+
+
+def assert_ode(c):
+    """الجواب حل يحقق المعادلة والشرط وكل مشتتّ يخالف أحدهما؛ ومع at القيمة عند at من الحل الذي تحقق."""
+    assert solves(c, c["y"])
+    if "at" in c:
+        assert_numeric(mp_fn(c["y"])(mpv(c["at"])), c)
+    else:
+        for wrong in c["wrongs"]:
+            assert not solves(c, wrong), wrong
+
+
+def assert_implicit_ode(c):
+    """الحل العام الضمني $G(x,y)=C$: على كل منحنى منه $G_x+G_y\\,y'=0$ حين $y'$ هو الطرف الأيمن، و$G_y\\ne 0$."""
+    grid = [(px, py) for px in (-1.4, 0.6, 1.7) for py in (0.8, 1.9, 2.6)]
+
+    def flow(G):
+        return sp.lambdify((x, y), sp.diff(G, x) + sp.diff(G, y) * c["rhs"], "mpmath")
+
+    mpmath.mp.dps = 30
+    along, slope = flow(c["G"]), sp.lambdify((x, y), sp.diff(c["G"], y), "mpmath")
+    assert all(abs(along(px, py)) < 1e-12 and abs(slope(px, py)) > 1e-6 for px, py in grid)
+    for wrong in c["wrongs"]:
+        assert any(abs(flow(wrong)(px, py)) > 1e-6 for px, py in grid), wrong
+
+
 def samples(low, high, count=801):
     low, high = float(low), float(high)
     return [low + (high - low) * i / (count - 1) for i in range(count)]
@@ -1748,6 +1996,18 @@ CHECKS = {
     "initial_value": assert_initial_value,
     "motion": assert_motion,
     "partial_fraction": assert_partial_fraction,
+    "definite": assert_definite,
+    "integral_properties": assert_integral_properties,
+    "integral_function": assert_integral_function,
+    "area": assert_area,
+    "enclosed": assert_enclosed,
+    "region": assert_region,
+    "volume": assert_volume,
+    "net_change": assert_net_change,
+    "free_fall": assert_free_fall,
+    "displacement_from_acceleration": assert_displacement_from_acceleration,
+    "ode": assert_ode,
+    "implicit_ode": assert_implicit_ode,
 }
 
 
@@ -2167,9 +2427,11 @@ def test_every_tested_lesson_has_a_generator():
     assert available_lessons() == set(tested.split())
 
 
-def test_grade12_second_semester_has_generators_for_unit_four():
-    """الوحدة 4 (التكامل غير المحدود) أول وحدة لها صيغ في الفصل الثاني؛ دروس الوحدات بعدها تُضاف هنا مع صيغها."""
-    assert available_lessons(GRADE12_S2_SLUG) == {"4.1", "4.2", "4.3", "4.4", "4.5"}
+def test_grade12_second_semester_has_generators_for_units_four_and_five():
+    """الوحدة 4 (التكامل غير المحدود) ثم الوحدة 5 (التكامل المحدد وتطبيقاته)؛ دروس الوحدات بعدها تُضاف هنا مع صيغها."""
+    unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
+    unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
+    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five
 
 
 @pytest.mark.parametrize("course", [DEFAULT_COURSE, GRADE12_S2_SLUG])

@@ -2637,3 +2637,4 @@ from . import graph_problems, level_problems, sketch_problems  # noqa: E402, F40
 from . import grade10_problems  # noqa: E402, F401, I001
 from . import grade10_graph_problems  # noqa: E402, F401, I001
 from . import integration_problems  # noqa: E402, F401, I001
+from . import definite_integral_problems  # noqa: E402, F401, I001
