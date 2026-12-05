@@ -10,8 +10,9 @@ export const useSectionsStore = defineStore("sections", {
     loading: false,
   }),
   actions: {
-    async ensure() {
-      if (this.loaded || this.loading) return;
+    // `force` يعيد القراءة: صفحة طلاب الشعبة تريد الشعبة التي أُدخلت نتائجها للتو.
+    async ensure(force = false) {
+      if ((this.loaded && !force) || this.loading) return;
       this.loading = true;
       try {
         const list = await api.get<unknown>("/results/sections");

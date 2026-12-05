@@ -79,6 +79,12 @@ const examplesText = (examples: number[]) => examples.join("، ");
       to="/results/entry"
       >أدخل نتائج الطلاب</RouterLink
     >
+    <RouterLink
+      v-if="auth.canGenerate"
+      class="btn btn-secondary btn-small"
+      to="/students"
+      >طلاب الشعبة</RouterLink
+    >
   </header>
 
   <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">
