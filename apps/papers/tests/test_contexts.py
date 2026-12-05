@@ -32,7 +32,7 @@ from apps.papers.domain.contexts import (
 )
 from apps.papers.domain.generators import REGISTRY, out_of_scope, tex, x, y
 from apps.papers.domain.grade10_contexts import COMPARE_SCENES, LOSS, PEAK_SCENES, TURN_SCENES
-from apps.papers.domain.grade10_problems import COUNT_PHRASES, vertex_form, vertex_text
+from apps.papers.domain.grade10_problems import COUNT_PHRASES, lengths, vertex_form, vertex_text
 from apps.papers.tests.test_mcq_wording import constructive
 
 SEEDS = range(400)
@@ -312,6 +312,100 @@ def read_roundabout(problem):
     assert problem.stem_for("mcq").startswith(problem.stem.split(" اكتب ")[0])
 
 
+def read_logo(problem):
+    """أضلاع الشعار ونسخته من النص بأسماء رؤوسهما: المطلوب مناظر الضلع الثاني بمعامل التكبير، والنسخة أكبر."""
+    first, second = re.search(r"\$\\triangle (\w{3})\\sim\\triangle (\w{3})\$", problem.stem).groups()
+    p, q, big_p = numbers_in(
+        rf"\${first[:2]}=(\d+)\$ سم و\${first[1:]}=(\d+)\$ سم في الشعار، و\${second[:2]}=(\d+)\$ سم",
+        problem.stem,
+    )
+    assert re.search(r"فما طول \$(\w+)\$؟", problem.stem).group(1) == second[1:] and big_p > p
+    assert problem.answer == lengths(sp.Rational(big_p * q, p))
+
+
+def read_trim(problem):
+    """طول الشريط محيط المثلث الأكبر: أضلاع الأول من النص مضروبة في نسبة الضلعين المتناظرين، والثاني أكبر."""
+    first, second = re.search(r"مثلثًا \$(\w{3})\$ .+ مثلثًا أكبر \$(\w{3})\$", problem.stem).groups()
+    sides = numbers_in(r"أضلاعه \$(\d+)\$ سم و\$(\d+)\$ سم و\$(\d+)\$ سم", problem.stem)
+    (big,) = numbers_in(rf"ضلعه \${second[:2]}\$ يناظر \${first[:2]}\$ وطوله \$(\d+)\$ سم", problem.stem)
+    assert big > sides[0]
+    assert problem.answer == lengths(sp.Rational(big, sides[0]) * sum(sides))
+
+
+def right_letters(problem) -> tuple[str, str, str, str]:
+    """(A، B، C، D): المثلث القائم في C من النص، وD طرف خط القصّ أو العمود الآخر على الوتر."""
+    a, b, c = re.search(r"قائم الزاوية \$(\w)(\w)(\w)\$،? زاويته القائمة", problem.stem).groups()
+    (d,) = re.findall(rf"\${c}(\w)\$", problem.stem)[:1]
+    return a, b, c, d
+
+
+def read_board(problem):
+    """الحافة المطلوبة ساق تجاور القطعة المعطاة على الوتر، ومربعها جداء القطعة والوتر."""
+    a, b, c, d = right_letters(problem)
+    part_name, part, hyp = re.search(
+        rf"إذا كان \$(\w\w)=(\d+)\$ سم و\${a}{b}=(\d+)\$ سم", problem.stem
+    ).groups()
+    leg = re.search(r"فما طول الحافة \$(\w\w)\$؟", problem.stem).group(1)
+    (end,) = set(part_name) - {d}
+    assert set(leg) == {end, c}
+    assert problem.answer == lengths(sp.sqrt(int(part) * int(hyp)))
+
+
+def read_card(problem):
+    """القطعتان ACD وCBD متشابهتان: AD/CD = AC/CB، والمطلوب قطعة على الوتر."""
+    a, b, c, d = right_letters(problem)
+    assert f"${a}{c}{d}$ و${c}{b}{d}$" in problem.stem
+    ac, bc, cd = numbers_in(rf"\${a}{c}=(\d+)\$ سم و\${b}{c}=(\d+)\$ سم و\${c}{d}=(\d+)\$ سم", problem.stem)
+    asked = re.search(r"لإيجاد طول \$(\w\w)\$", problem.stem).group(1)
+    assert asked in (a + d, d + b)
+    want = sp.Rational(cd * ac, bc) if asked == a + d else sp.Rational(cd * bc, ac)
+    assert problem.answer == lengths(want)
+
+
+def read_shelf(problem):
+    """أقصر مسافة من الركن إلى الحافة الأمامية: جداء الساقين على الوتر، والساقان 60 سم على الأكثر."""
+    a, b, c, _ = right_letters(problem)
+    d = re.search(r"والنقطة \$(\w)\$ على الحافة الأمامية", problem.stem).group(1)
+    first, second = numbers_in(rf"\${a}{c}=(\d+)\$ سم و\${b}{c}=(\d+)\$ سم", problem.stem)
+    assert re.search(r"فما أقصر مسافة \$(\w\w)\$", problem.stem).group(1) == c + d
+    assert max(first, second) <= 60
+    assert problem.answer == lengths(first * second / sp.sqrt(first**2 + second**2))
+
+
+def read_parallel(problem):
+    """المعطيات بأسمائها من النص: الموازي يقسم الحافتين بنسبة واحدة، والحافة الكاملة مجموع قطعتيها."""
+    a, b, c = re.search(r"مثلثة \$(\w)(\w)(\w)\$", problem.stem).groups()
+    d, e = re.search(rf"مستقيم \$(\w)(\w)\$ يوازي (?:حافتها|الحافة) \${b}{c}\$", problem.stem).groups()
+    ad, db, ae, ec = parts = sp.symbols("AD DB AE EC", positive=True)
+    lengths_of = {a + d: ad, d + b: db, a + e: ae, e + c: ec, a + b: ad + db, a + c: ae + ec}
+    facts = re.findall(r"\$(\w\w)=(\d+)\$ سم", problem.stem)
+    asked = re.search(r"فما طول \$(\w\w)\$؟", problem.stem).group(1)
+    assert len(facts) == 3 and asked not in dict(facts)
+    (solution,) = sp.solve([ad * ec - db * ae, *(lengths_of[n] - int(v) for n, v in facts)], parts, dict=True)
+    assert problem.answer == lengths(lengths_of[asked].subs(solution))
+
+
+def read_easel(problem):
+    """العارضة تصل منتصفي الساقين فطولها نصف المسافة بين القدمين؛ المعطى أحدهما والمطلوب الآخر."""
+    b, c = re.search(r"عند \$(\w)\$ و\$(\w)\$، وتصل", problem.stem).groups()
+    d, e = re.search(r"عارضة \$(\w)(\w)\$ مثبّتة في منتصفي", problem.stem).groups()
+    name, value = re.search(r"إذا كان \$(\w\w)=(\d+)\$ سم", problem.stem).groups()
+    asked = re.search(r"فما طول \$(\w\w)\$؟", problem.stem).group(1)
+    if set(name) == {b, c}:
+        assert set(asked) == {d, e}
+        assert problem.answer == lengths(sp.Rational(int(value), 2))
+    else:
+        assert set(name) == {d, e} and set(asked) == {b, c}
+        assert problem.answer == lengths(2 * int(value))
+
+
+def read_sadu(problem):
+    """طول الشريط محيط مثلث المنتصفات: نصف مجموع أطوال حواف القطعة في النص."""
+    sides = numbers_in(r"حوافها \$\w\w=(\d+)\$ سم و\$\w\w=(\d+)\$ سم و\$\w\w=(\d+)\$ سم", problem.stem)
+    assert "منتصفات الحواف" in problem.stem
+    assert problem.answer == lengths(sp.Rational(sum(sides), 2))
+
+
 CONTEXT_CHECKS = {
     "arch_through_point": read_arch,
     "span_rule_from_table": read_span,
@@ -334,6 +428,15 @@ CONTEXT_CHECKS = {
     "interval_in_context": read_interval,
     "reach_center_and_radius": read_reach,
     "roundabout_edge": read_roundabout,
+    "enlarged_logo_side": read_logo,
+    "trim_around_enlarged_triangle": read_trim,
+    "edge_of_cut_board": read_board,
+    "cardboard_cut_segment": read_card,
+    "corner_shelf_distance": read_shelf,
+    "pennant_stripe": read_parallel,
+    "glass_cut_parallel": read_parallel,
+    "easel_crossbar": read_easel,
+    "sadu_ribbon_triangle": read_sadu,
 }
 
 
