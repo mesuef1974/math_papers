@@ -36,6 +36,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 
+from django.contrib.auth.models import AbstractBaseUser
 from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from ninja import Field, Query, Router, Schema
@@ -893,22 +894,35 @@ PACKAGE_UNAVAILABLE = "باقة الحصة غير متاحة الآن: خدمة 
 
 
 class LessonPackageOut(Schema):
+    """حالة ملف الحصة المضغوط وما فيه: باقة الحصة وحزمة المعلم البديل."""
+
     status: str
     detail: str = ""
     sheets: list[str]
     notes: list[str]
 
 
-def _require_package_worker() -> None:
+def _require_package_worker(unavailable: str = PACKAGE_UNAVAILABLE) -> None:
     if not services.class_pack_available():
-        raise HttpError(503, PACKAGE_UNAVAILABLE)
+        raise HttpError(503, unavailable)
+
+
+def _period_view[V](
+    view: Callable[[AbstractBaseUser, str, str, int], V],
+    request: HttpRequest,
+    course: str,
+    lesson: str,
+    k: int,
+) -> V:
+    """ملف حصة المعلم بنسخته من التحضير (`package_build.view` أو `cover_pack.view`): 404 لحصة مجهولة."""
+    try:
+        return view(request.user, course, lesson, k)
+    except selectors.PrepNotFoundError as error:
+        raise HttpError(404, str(error)) from error
 
 
 def _package_view(request: HttpRequest, course: str, lesson: str, k: int) -> package_build.PackageView:
-    try:
-        return package_build.view(request.user, course, lesson, k)
-    except selectors.PrepNotFoundError as error:
-        raise HttpError(404, str(error)) from error
+    return _period_view(package_build.view, request, course, lesson, k)
 
 
 def _package_out(scope: package_build.Scope, view: package_build.PackageView) -> dict:
@@ -1008,24 +1022,8 @@ def prep_word(request: HttpRequest, course: str, lesson: str, k: int):
 COVER_UNAVAILABLE = "حزمة المعلم البديل غير متاحة الآن: خدمة المهام الخلفية (Redis) غير مفعّلة على الخادم"
 
 
-class CoverPackOut(Schema):
-    status: str
-    detail: str = ""
-    sheets: list[str]
-    notes: list[str]
-
-
 def _cover_view(request: HttpRequest, course: str, lesson: str, k: int) -> cover_pack.CoverView:
-    """حصة المعلم بنسخته من التحضير وحدها: 404 لحصة مجهولة."""
-    try:
-        return cover_pack.view(request.user, course, lesson, k)
-    except selectors.PrepNotFoundError as error:
-        raise HttpError(404, str(error)) from error
-
-
-def _require_cover_worker() -> None:
-    if not services.class_pack_available():
-        raise HttpError(503, COVER_UNAVAILABLE)
+    return _period_view(cover_pack.view, request, course, lesson, k)
 
 
 def _cover_out(scope: cover_pack.CoverScope, current: cover_pack.CoverView) -> dict:
@@ -1033,17 +1031,17 @@ def _cover_out(scope: cover_pack.CoverScope, current: cover_pack.CoverView) -> d
     return {"status": status, "detail": detail, "sheets": list(current.sheets), "notes": list(current.notes)}
 
 
-@router.get("preps/{course}/{lesson}/{k}/cover-pack", response=CoverPackOut)
+@router.get("preps/{course}/{lesson}/{k}/cover-pack", response=LessonPackageOut)
 def cover_pack_status(request: HttpRequest, course: str, lesson: str, k: int):
     current = _cover_view(request, course, lesson, k)
-    _require_cover_worker()
+    _require_package_worker(COVER_UNAVAILABLE)
     return _cover_out(cover_pack.CoverScope(request.user.pk, course, lesson, k), current)
 
 
-@router.post("preps/{course}/{lesson}/{k}/cover-pack", response=CoverPackOut)
+@router.post("preps/{course}/{lesson}/{k}/cover-pack", response=LessonPackageOut)
 def request_cover_pack(request: HttpRequest, course: str, lesson: str, k: int):
     current = _cover_view(request, course, lesson, k)
-    _require_cover_worker()
+    _require_package_worker(COVER_UNAVAILABLE)
     scope = cover_pack.CoverScope(request.user.pk, course, lesson, k)
     record_audit(
         action="cover.request", actor=request.user, target=scope.target, request_id=request_id_of(request)

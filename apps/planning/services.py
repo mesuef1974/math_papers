@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -516,11 +516,16 @@ def _deck_failure(results: Iterable[CheckResult]) -> str:
 
 
 def _prepared(
-    course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None
+    course: str,
+    lesson: str,
+    k: int,
+    owner: AbstractBaseUser | None = None,
+    *,
+    preps: Sequence[selectors.PreparedPeriod] | None = None,
 ) -> tuple[selectors.PreparedPeriod, list[Asset], str]:
     """الحصة (بتحضير المعلم إن أُعطي) وأصولها ومفتاح ملفها؛ `PrepNotFoundError` لحصة مجهولة و`DeckError` برسالة عربية لما
-    يمنع البناء. لا يكتب شيئًا."""
-    item = selectors.period_item(course, lesson, k, owner)
+    يمنع البناء. لا يكتب شيئًا. `preps`: حصص المعلم (`selectors.owner_preps`) إن بُنيت في الطلب."""
+    item = selectors.period_item(course, lesson, k, owner, preps=preps)
     if blocking_failures(item.checks):
         raise DeckError(f"تحضير الحصة لم يجتز معاييره الحاجبة: {_deck_failure(item.checks)}")
     numbers = [e.n for e in item.prep.examples]
@@ -532,9 +537,16 @@ def _prepared(
     return item, assets, key
 
 
-def prepare_deck(course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None) -> str:
+def prepare_deck(
+    course: str,
+    lesson: str,
+    k: int,
+    owner: AbstractBaseUser | None = None,
+    *,
+    preps: Sequence[selectors.PreparedPeriod] | None = None,
+) -> str:
     """يتحقق من طلب عرض الحصة ويعيد مفتاح ملفه في التخزين."""
-    return _prepared(course, lesson, k, owner)[2]
+    return _prepared(course, lesson, k, owner, preps=preps)[2]
 
 
 def record_deck_build(owner: AbstractBaseUser, course: str, lesson: str, k: int, key: str) -> None:

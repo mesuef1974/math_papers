@@ -3,7 +3,7 @@
 الهدفان، والمراحل بدقائقها وما يُفعل في كل منها (الأمثلة بأرقامها وصفحاتها كما في التحضير)، وما يوزَّع ومتى. نقي حتمي
 بلا قاعدة: المصدر الوحيد `PrepSheet` الذي يبني منه تحضير Word، فلا يُكتب نص الحصة مرتين. أول سطر من كل حقل هو
 النشاط، وما بعده أدوار المعلم والطالب التي لا تتسع لها الصفحة. وكل سؤال يظهر نصه يحمل رسمه من خانته في التحضير
-(`stage_graphs`، يحرسه `test_graph_gate.py`).
+(`stage_graphs`، يحرسه `test_graph_gate.py`)، وكل ورقة يذكرها سير الحصة باسمها وليست في الحزمة سطر «ليس في الحزمة».
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from .lesson_package import CLASSWORK, EXIT
+from .lesson_package import CLASSWORK, EXIT, QUIZ, TITLES
 from .prep_sheet import Graphs, PrepSheet
 
 HAND_OUT_STAGE = {CLASSWORK: "independent", EXIT: "closing"}
@@ -94,6 +94,19 @@ def stage_graphs(sheet: PrepSheet, name: str) -> Graphs:
     return ()
 
 
+def mentioned_kinds(sheet: PrepSheet) -> tuple[str, ...]:
+    """أنواع الأوراق التي يذكرها سير الحصة باسمها: اختبار الدرس في غلق الحصة الأخيرة (`PrepSheet.quiz`). وتمارين
+    التمايز والواجب تُذكر بأرقامها وصفحاتها في الكتاب فلا تحتاج ورقة."""
+    return (QUIZ,) if sheet.quiz else ()
+
+
+def left_out_note(sheet: PrepSheet, hand_outs: Sequence[tuple[str, str]]) -> str:
+    """سطر ما يذكره سير الحصة من الأوراق ولم يدخل الحزمة، أو "" حين يدخلها كل ما يذكره."""
+    handed = {kind for kind, _ in hand_outs}
+    titles = [TITLES[kind] for kind in mentioned_kinds(sheet) if kind not in handed]
+    return f"ليس في الحزمة: {'، '.join(titles)}." if titles else ""
+
+
 def _hand_out_stage(sheet: PrepSheet, kind: str) -> str:
     """مرحلة توزيع الورقة: مرحلتها المعروفة إن كانت في الحصة، وإلا أطول مراحلها."""
     names = [stage.name for stage in sheet.stages]
@@ -118,6 +131,7 @@ def run_sheet(sheet: PrepSheet, hand_outs: Sequence[tuple[str, str]]) -> RunShee
         )
         for stage in sheet.stages
     )
+    left_out = left_out_note(sheet, hand_outs)
     return RunSheet(
         lesson=sheet.lesson,
         lesson_title=sheet.lesson_title,
@@ -128,5 +142,6 @@ def run_sheet(sheet: PrepSheet, hand_outs: Sequence[tuple[str, str]]) -> RunShee
         objectives=tuple(o.text for o in sheet.objectives if o.text),
         rows=rows,
         homework=sheet.homework,
-        notes=(KEY_NOTE,) if hand_outs and sheet.kind == "lesson" else (),
+        notes=((KEY_NOTE,) if hand_outs and sheet.kind == "lesson" else ())
+        + ((left_out,) if left_out else ()),
     )

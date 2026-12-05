@@ -9,22 +9,34 @@ from django.core.cache import cache
 from django.test import Client
 from docx import Document
 
-from apps.assets.storage import get_storage
+from apps.assets.storage import StorageError, get_storage
 from apps.core.models import AuditLog
 from apps.curriculum import selectors as curriculum_selectors
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers import pdf
 from apps.papers.access import ensure_teacher
 from apps.papers.word.builder import CONTENT_CM
-from apps.planning import cover_pack, package_build, selectors
-from apps.planning.domain.lesson_package import CLASSWORK, EXIT, TITLES
-from apps.planning.domain.run_sheet import KEY_NOTE, TITLE, run_sheet
+from apps.planning import cover_pack, package_build, selectors, services
+from apps.planning.domain.lesson_package import CLASSWORK, EXIT, QUIZ, TITLES
+from apps.planning.domain.run_sheet import KEY_NOTE, TITLE, left_out_note, run_sheet
 from apps.planning.run_sheet_word import WIDTHS, run_sheet_docx
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses", "local_store")]
 
 LESSON, K = "1.1", 2
 URL = f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/{K}/cover-pack"
+PACKAGE_URL = f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/{K}/package"
+# ملفا الحصة بطلب واحد (`api._enqueue_build`): المسار ونطاقه ومهمته ورسالتا البناء الجاري والفشل
+FILES = {
+    "cover": (URL, cover_pack.CoverScope, "build_cover_pack_task", cover_pack.BUSY, cover_pack.FAILED),
+    "package": (
+        PACKAGE_URL,
+        package_build.Scope,
+        "build_lesson_package_task",
+        package_build.BUSY,
+        package_build.FAILED,
+    ),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -72,6 +84,51 @@ def test_pack_key_is_stable(rendered, monkeypatch):
     # معلم آخر بالمدخلات نفسها مفتاح آخر: الحزمة لحصص المعلم وحده
     other = _teacher("teacher2")
     assert cover_pack.view(other, GRADE10_SLUG, LESSON, K).key != second
+
+
+def test_worker_death_between_writes_leaves_no_orphan(monkeypatch):
+    """المؤشر يذكر المفتاح قبل كتابة ملفه: موت العامل بعد كتابته وقبل تقليص المؤشر يبقي السابق مذكورًا فيحذفه
+    البناء التالي، والحالة بينهما «جاهزة» فلا يُعاد البناء."""
+    teacher = _teacher()
+    scope = _scope(teacher)
+    storage = get_storage()
+    first = cover_pack.build(scope)
+    assert cover_pack._pointed(storage, scope) == [first]
+
+    monkeypatch.setattr(package_build, "prep_digest", lambda prep: "second")
+    settle = cover_pack._settle
+
+    def dies(*args):
+        raise RuntimeError("worker died")
+
+    monkeypatch.setattr(cover_pack, "_settle", dies)
+    with pytest.raises(RuntimeError):
+        cover_pack.build(scope)
+    second = cover_pack.view(teacher, GRADE10_SLUG, LESSON, K)
+    assert storage.exists(first) and storage.exists(second.key)
+    assert cover_pack._pointed(storage, scope) == [first, second.key]
+    assert cover_pack.state(scope, second) == ("ready", "")
+
+    monkeypatch.setattr(cover_pack, "_settle", settle)
+    monkeypatch.setattr(package_build, "prep_digest", lambda prep: "third")
+    third = cover_pack.build(scope)
+    assert storage.exists(third) and not storage.exists(first) and not storage.exists(second.key)
+    assert cover_pack._pointed(storage, scope) == [third]
+
+
+def test_teachers_own_objective_wording_reaches_the_page_and_the_key():
+    """صفحة السير بنسخة المعلم من التحضير: شرطه ومعياره يظهران فيها ويغيّران مفتاح الحزمة."""
+    teacher = _teacher()
+    before = cover_pack.view(teacher, GRADE10_SLUG, LESSON, K)
+    example = next(o.example for o in selectors.period_item(GRADE10_SLUG, LESSON, K).prep.objectives)
+    condition, criterion = "باستعمال جدول قيم لدالة معطاة", "بدقة تامة في ثلاث محاولات من أربع"
+    services.save_objective(
+        teacher, GRADE10_SLUG, LESSON, K, example, condition=condition, criterion=criterion
+    )
+    after = cover_pack.view(teacher, GRADE10_SLUG, LESSON, K)
+    assert any(condition in text for text in after.run.objectives)
+    assert not any(condition in text for text in before.run.objectives)
+    assert after.key != before.key
 
 
 def test_teacher_builds_and_downloads_the_cover_pack(teacher_client, rendered):
@@ -137,10 +194,70 @@ def test_build_failure_reaches_the_teacher_and_a_retry_works(teacher_client, mon
 
     monkeypatch.setattr(pdf, "render_payload", broken)
     detail = teacher_client.post(URL).json()["detail"]
-    assert detail == f"{package_build.FAILED} في مرحلة طباعة PDF (RuntimeError net::ERR_CONNECTION_REFUSED)"
+    assert detail == f"{cover_pack.FAILED} في مرحلة طباعة PDF (RuntimeError net::ERR_CONNECTION_REFUSED)"
     assert "secret-token" not in detail
     monkeypatch.setattr(pdf, "render_payload", lambda payload: b"%PDF-1.7")
     assert teacher_client.post(URL).json()["status"] == "ready"
+
+
+@pytest.mark.parametrize("which", FILES)
+def test_transient_deck_storage_error_fails_and_stores_nothing(teacher_client, monkeypatch, which):
+    """خطأ التخزين العابر في العرض يُفشل البناء في مرحلته ولا يُحفظ ملف بلا عرض جاهزًا، والإعادة تبنيه."""
+    url, _, _, _, failed = FILES[which]
+    deck = services.build_period_deck_file
+
+    def unreachable(*args, **kwargs):
+        raise StorageError("read timeout")
+
+    monkeypatch.setattr(services, "build_period_deck_file", unreachable)
+    body = teacher_client.post(url).json()
+    assert body["status"] == "failed" and body["detail"] == f"{failed} في مرحلة العرض (StorageError)"
+    assert teacher_client.get(f"{url}/download").status_code == 404
+    monkeypatch.setattr(services, "build_period_deck_file", deck)
+    assert teacher_client.post(url).json()["status"] == "ready"
+
+
+@pytest.mark.parametrize("which", FILES)
+def test_request_while_building_stays_pending(teacher_client, which):
+    """طلب ثانٍ والقفل بيد بناء جارٍ: الحالة «قيد البناء» بلا فشل (`PackageBusyError` في الوضع الفوري)."""
+    url, scope_of, _, busy, _ = FILES[which]
+    teacher = _teacher()
+    scope = scope_of(teacher.pk, GRADE10_SLUG, LESSON, K)
+    prefix = "cover-pack" if which == "cover" else "lesson-package"
+    cache.add(f"{prefix}:{scope.folder}", 1, package_build.LOCK_SECONDS)
+    body = teacher_client.post(url).json()
+    assert (body["status"], body["detail"]) == ("pending", busy)
+    assert teacher_client.get(f"{url}/download").status_code == 404
+
+
+@pytest.mark.parametrize("which", FILES)
+def test_unreachable_broker_marks_the_build_failed(teacher_client, monkeypatch, which):
+    """الوسيط لا يستلم المهمة: الحالة فشل برسالة ملفها لا «قيد البناء» إلى الأبد."""
+    url, _, task, _, failed = FILES[which]
+
+    def refused(*args):
+        raise ConnectionError("broker down")
+
+    monkeypatch.setattr(f"apps.planning.api.{task}.delay", refused)
+    assert teacher_client.post(url).json()["status"] == "failed"
+    assert teacher_client.get(url).json()["detail"] == failed
+
+
+def test_last_period_names_what_is_not_in_the_pack(teacher_client):
+    """آخر حصة الدرس يغلقها اختبار الدرس وليس في الحزمة: سطر «ليس في الحزمة» في الصفحة والفهرس والتطبيق."""
+    teacher = _teacher()
+    last = next(
+        r.prep
+        for r in selectors.lesson_preps(GRADE10_SLUG)
+        if r.prep.lesson == LESSON and r.prep.k == r.prep.n
+    )
+    current = cover_pack.view(teacher, GRADE10_SLUG, LESSON, last.k)
+    note = f"ليس في الحزمة: {TITLES[QUIZ]}."
+    assert note in current.run.notes and note in current.notes
+    assert any(TITLES[QUIZ] in task for row in current.run.rows for task in row.tasks)
+    url = f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/{last.k}/cover-pack"
+    assert note in teacher_client.get(url).json()["notes"]
+    assert not [n for n in cover_pack.view(teacher, GRADE10_SLUG, LESSON, K).notes if n.startswith("ليس في")]
 
 
 def test_requires_session_and_teacher_permission(outsider_client):
@@ -151,7 +268,10 @@ def test_requires_session_and_teacher_permission(outsider_client):
 def test_unknown_period_and_missing_worker(teacher_client, monkeypatch):
     assert teacher_client.get(f"/api/v1/preps/{GRADE10_SLUG}/9.9/1/cover-pack").status_code == 404
     monkeypatch.setattr("apps.planning.services.class_pack_available", lambda: False)
-    assert teacher_client.post(URL).status_code == 503
+    for url, *_ in FILES.values():
+        assert teacher_client.get(url).status_code == 503
+        assert teacher_client.post(url).status_code == 503
+    assert teacher_client.get(URL).json()["detail"].startswith("حزمة المعلم البديل غير متاحة")
 
 
 def test_run_sheet_places_hand_outs_and_examples():
@@ -217,6 +337,9 @@ def test_every_period_of_every_planned_course_has_a_run_sheet():
         assert [row.minutes for row in run.rows] == [stage.minutes for stage in sheet.stages], where
         assert run.objectives and all(row.tasks for row in run.rows), where
         assert all("\n" not in task for row in run.rows for task in row.tasks), where
+        # ما يذكره سير الحصة من الأوراق باسمه وليس في الحزمة له سطر «ليس في الحزمة»
+        if any(TITLES[QUIZ] in task for row in run.rows for task in row.tasks):
+            assert left_out_note(sheet, hand_outs) in run.notes and run.notes[-1].startswith("ليس في"), where
         # ملف Word لكل حصة برسم ولأول حصة من كل نوع في كل مقرر (رسم الصور أبطأ ما في الحزمة)
         graphs = sum(len(row.graphs) for row in run.rows)
         if graphs or (course, sheet.kind) not in rendered_kinds:

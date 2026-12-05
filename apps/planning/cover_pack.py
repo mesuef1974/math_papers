@@ -4,8 +4,9 @@
 باقة الحصة نفسها؛ ولحصة غير الدرس أوراقها المربوطة بلا عرض. يطلبها المعلم لحصصه بنسخته من التحضير، ويرسلها لمن يغطّي.
 
 مفتاح الملف مشتق من مدخلاته: بصمة باقة الحصة (التحضير وملف الطباعة والعرض وتأشير الخطة) وصفحة السير والمعلم والحصة.
-فإعادة الطلب تجد الملف نفسه بلا بناء، وتغيّر أي مدخل مفتاح جديد لا يُقدَّم قبله ملف قديم؛ ومؤشر الحصة يحذف ملفها
-السابق بعد كتابة الجديد. البناء والحالة والقفل وتسجيل الفشل من `package_build` نفسه. لا بيانات طلاب.
+فإعادة الطلب تجد الملف نفسه بلا بناء، وتغيّر أي مدخل مفتاح جديد لا يُقدَّم قبله ملف قديم؛ ومؤشر الحصة قائمة مفاتيحها
+يُسجَّل فيها المفتاح قبل كتابة ملفه، ويُحذف ما سوى الحالي بعدها، فلا يبقى ملف لا يعرفه المؤشر ولو مات العامل بين
+الكتابتين. البناء والحالة والقفل وتسجيل الفشل من `package_build` نفسه. لا بيانات طلاب.
 """
 
 from __future__ import annotations
@@ -23,12 +24,13 @@ from apps.core.services import record_audit
 
 from . import package_build, selectors
 from .domain.lesson_package import CLASSWORK, EXIT, TITLES
-from .domain.run_sheet import RunSheet, run_sheet
+from .domain.run_sheet import RunSheet, left_out_note, run_sheet
 from .run_sheet_word import run_sheet_docx, run_sheet_filename
 
 COVER_LAYOUT = 1  # يُرفع حين يتغير شكل الحزمة فتُبنى الحزم من جديد بمفاتيح جديدة
 KINDS = (CLASSWORK, EXIT)
 BUSY = "الحزمة قيد البناء"
+FAILED = "تعذّر بناء الحزمة"
 INDEX_NAME = "فهرس الحزمة.txt"
 POINTER = "current"
 
@@ -45,6 +47,14 @@ class CoverScope(package_build.Scope):
     def state_key(self) -> str:
         return f"cover-pack-state:{self.folder}"
 
+    @property
+    def busy(self) -> str:
+        return BUSY
+
+    @property
+    def failed(self) -> str:
+        return FAILED
+
 
 @dataclass(frozen=True)
 class CoverView:
@@ -58,9 +68,14 @@ class CoverView:
 
 
 def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> CoverView:
-    """الحزمة دون كتابة. `PrepNotFoundError` لحصة مجهولة."""
-    package = package_build.view(owner, course, lesson, k)
-    sheet = selectors.teacher_sheet(course, lesson, k, owner).sheet
+    """الحزمة دون كتابة. `PrepNotFoundError` لحصة مجهولة. حصص المعلم تُبنى مرة واحدة للباقة وورقة الحصة."""
+    other = selectors.non_lesson_sheet_of(course, lesson, k)
+    preps = None if other is not None else selectors.owner_preps(course, owner)
+    package = package_build.view(owner, course, lesson, k, preps=preps)
+    if other is None:
+        sheet = selectors.teacher_sheet(course, lesson, k, owner, preps=preps).sheet
+    else:
+        sheet = other
     if package.other is None:
         hand_outs = [(kind, TITLES[kind]) for kind in KINDS if TITLES[kind] in package.sheets]
         notes = tuple(
@@ -72,6 +87,8 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> CoverView
         hand_outs = [("", title) for title in package.sheets]
         notes = package.notes
     run = run_sheet(sheet, hand_outs)
+    left_out = left_out_note(sheet, hand_outs)
+    notes = notes + ((left_out,) if left_out else ())
     scope = CoverScope(owner.pk, course, lesson, k)
     raw = json.dumps(
         [COVER_LAYOUT, scope.folder, package.signature, asdict(run)],
@@ -85,22 +102,41 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> CoverView
     )
 
 
-def _settle(storage: Storage, scope: CoverScope, key: str) -> None:
-    """يجعل `key` ملف الحصة الحالي ويحذف سابقه؛ يُعاد بلا ضرر بعد موت العامل بين الكتابتين."""
+def _pointed(storage: Storage, scope: CoverScope) -> list[str]:
+    """مفاتيح ملفات الحصة في المؤشر: المكتوبة والتي بدأت كتابتها، والحالي آخرها."""
     pointer = f"{scope.folder}/{POINTER}"
-    previous = storage.get(pointer).decode("utf-8") if storage.exists(pointer) else ""
-    if previous == key:
-        return
-    storage.put(pointer, key.encode("utf-8"), "text/plain")
-    if previous and storage.exists(previous):
-        storage.delete(previous)
+    if not storage.exists(pointer):
+        return []
+    return [line for line in storage.get(pointer).decode("utf-8").splitlines() if line]
+
+
+def _point(storage: Storage, scope: CoverScope, keys: list[str]) -> None:
+    storage.put(f"{scope.folder}/{POINTER}", "\n".join(keys).encode("utf-8"), "text/plain")
+
+
+def _remember(storage: Storage, scope: CoverScope, key: str) -> None:
+    """يسجّل المفتاح في المؤشر قبل كتابة ملفه: موت العامل بعدها لا يترك ملفًا لا يعرفه المؤشر."""
+    keys = _pointed(storage, scope)
+    if key not in keys:
+        _point(storage, scope, [*keys, key])
+
+
+def _settle(storage: Storage, scope: CoverScope, key: str) -> None:
+    """يحذف ملفات الحصة سوى `key` ثم يقلّص المؤشر إليه؛ ما لم يُحذف لموت العامل يبقى في المؤشر فيحذفه البناء التالي.
+    وموته بين كتابة الملف وهذا يجعل الحالة «جاهزة» فلا يُبنى ثانية، فيبقى السابق حتى أول بناء لمدخلات أخرى."""
+    keys = _pointed(storage, scope)
+    for old in keys:
+        if old != key and storage.exists(old):
+            storage.delete(old)
+    if keys != [key]:
+        _point(storage, scope, [key])
 
 
 def build(scope: CoverScope, *, storage: Storage | None = None) -> str:
     """يبني الملف المضغوط ويضعه في التخزين ويعيد مفتاحه. idempotent: المفتاح الموجود لا يُبنى ثانية."""
     storage = storage or get_storage()
     started = time.monotonic()
-    with package_build.locked(f"cover-pack:{scope.folder}", BUSY):
+    with package_build.locked(f"cover-pack:{scope.folder}", scope.busy):
         owner = get_user_model().objects.get(pk=scope.owner_id)
         current = view(owner, scope.course, scope.lesson, scope.k)
         if storage.exists(current.key):
@@ -116,6 +152,7 @@ def build(scope: CoverScope, *, storage: Storage | None = None) -> str:
         files = [(package_build.entry_name(name), data) for name, data in files + more]
         data = package_build.zip_bytes(files, list(current.notes) + missing, INDEX_NAME)
         with package_build.stage("حفظ الملف"):
+            _remember(storage, scope, current.key)
             storage.put(current.key, data, package_build.ZIP_CONTENT_TYPE)
             _settle(storage, scope, current.key)
     seconds = round(time.monotonic() - started, 1)
@@ -130,7 +167,7 @@ def build(scope: CoverScope, *, storage: Storage | None = None) -> str:
 
 def state(scope: CoverScope, current: CoverView, storage: Storage | None = None) -> tuple[str, str]:
     """(idle | pending | ready | failed، السبب): الجاهز ملف مفتاح المدخلات الحالية، والجاري والفاشل من الكاش."""
-    running = package_build.cached_state(scope, BUSY)
+    running = package_build.cached_state(scope)
     if running is not None:
         return running
     storage = storage or get_storage()
