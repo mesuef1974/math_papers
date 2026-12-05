@@ -20,6 +20,12 @@ export function todayLabel(now: Date = new Date()): string {
   return `${dd}/${mm}/${now.getFullYear()}`;
 }
 
+// يوم تقويمي من الخادم (YYYY-MM-DD) بالصيغة نفسها، بلا تحويل منطقة زمنية؛ غير الصالح كما هو.
+export function dayLabel(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : iso;
+}
+
 // طابع زمني من الخادم (ISO) بالصيغة نفسها؛ غير الصالح يعطي نصًا فارغًا.
 export function dateLabel(iso: string): string {
   const date = new Date(iso);

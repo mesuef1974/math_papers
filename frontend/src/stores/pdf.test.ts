@@ -9,7 +9,7 @@ vi.mock("@/api/client", async (importOriginal) => {
   return { ...actual, api: { ...actual.api, get: (...a: unknown[]) => get(...a), post: (...a: unknown[]) => post(...a) } };
 });
 
-const { usePdfStore, requestKey, POLL_MS, POLL_LIMIT, PREVIEW_MAX_AGE_MS } = await import("@/stores/pdf");
+const { usePdfStore, paperRequest, requestKey, POLL_MS, POLL_LIMIT, PREVIEW_MAX_AGE_MS } = await import("@/stores/pdf");
 
 const request = {
   papers: [],
@@ -167,5 +167,23 @@ describe("pdf store: معاينة «صفحات PDF»", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await Promise.all([download, first]);
     expect(store.previewStatus).toBe("done");
+  });
+});
+
+describe("paperRequest: طلب الملف الواحد للصفحة الرئيسية وصفحة الجاهزية", () => {
+  const paper = (kinds: ("mcq" | "essay")[]) =>
+    ({ kind: "exam", questions: kinds.map((kind, i) => ({ number: i + 1, kind, marks: 1, parts: [] })) }) as never;
+  const print = { profile: request.profile, date: request.date, section: request.section, showKey: true, bubble: true };
+
+  it("ينقل حقول الطباعة ويطلب التظليل لورقة فيها سؤال موضوعي", () => {
+    const papers = [paper(["essay", "mcq"])];
+    expect(paperRequest(papers, print)).toEqual({ ...request, papers, bubble: true, bundle: null });
+  });
+
+  it("لا تظليل بلا سؤال موضوعي ولا في حزمة أوراق العمل، ولا حين لا يطلبه المعلم", () => {
+    expect(paperRequest([paper(["essay"])], print).bubble).toBe(false);
+    const bundle = { plan: [], seed: 7 };
+    expect(paperRequest([paper(["mcq"])], print, bundle)).toMatchObject({ bubble: false, bundle });
+    expect(paperRequest([paper(["mcq"])], { ...print, bubble: false }).bubble).toBe(false);
   });
 });

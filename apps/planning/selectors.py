@@ -19,6 +19,7 @@ from apps.assets.selectors import asset_bytes
 from apps.assets.storage import Storage
 from apps.curriculum.courses import GRADE10_SLUG, grade_label
 from apps.curriculum.models import Blueprint, Course, Lesson
+from apps.curriculum.selectors import blueprints as all_blueprints
 from apps.curriculum.selectors import calendar_data, lessons, term_plan_data
 from apps.knowledge.domain.course_index import LessonIndex
 from apps.knowledge.domain.exercise_pages import page_map
@@ -31,7 +32,7 @@ from apps.papers.selectors import print_profile
 from .domain.calendar_engine import Closure, Plan, Slot, Term, allocate, parse_terms, sessions
 from .domain.check_items import item_stem, option_text, period_items, reserve_exit
 from .domain.deck import ExampleClip, content_digest, deck_key_of, school_key
-from .domain.feedback import ClassOutcome, Decision, decide
+from .domain.feedback import ClassOutcome, Decision, decide, mastery_level
 from .domain.lesson_package import LessonPackage, compose_package
 from .domain.non_lesson import KINDS as NON_LESSON_KINDS
 from .domain.non_lesson import NonLessonPrep, build_non_lesson, check_non_lesson
@@ -273,10 +274,31 @@ def _blueprint_readiness(owner: AbstractBaseUser, record: Blueprint, sections: S
     return readiness(cells, tallies, sections)
 
 
+def readiness_blueprints() -> list[dict]:
+    """جداول المواصفات كلها لصفحة الجاهزية (M4.3) بعلَم `ready` للتوليد (`papers.services.blueprint_ready`): الخريطة
+    للقياس ولو لم تكتمل مولّدات دروس الجدول، وتنزيل الاختبار التجريبي للجاهز وحده."""
+    from apps.papers.services import blueprint_ready
+
+    rows = all_blueprints().select_related("course").prefetch_related("items__lesson__course")
+    return [
+        {
+            "slug": row.slug,
+            "title": row.title,
+            "course": row.course.slug,
+            "assessment": row.assessment,
+            "total_marks": row.total_marks,
+            "is_forecast": row.is_forecast,
+            "ready": blueprint_ready(row),
+        }
+        for row in rows
+    ]
+
+
 def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
     """خريطة الجاهزية (M4.1): لكل خانة في جدول المواصفات ولكل شعبة من شعب المعلم في مقرر الجدول (`course_sections`) نسبة
     الصحيح من نتائج البنود بدرس الخانة ومستواها (`domain.readiness`)؛ الخانة بلا نتيجة في شعبة `rate: None` («لم تُقَس»)
-    لا صفر. `ResultsNotFoundError` لجدول مجهول. لا تتقيد بالجداول المعروضة للتوليد: الخريطة للقياس ولو لم تكتمل مولّدات
+    لا صفر، ونطاق كل نسبة مقيسة `band` من عتبات التغذية الراجعة (`feedback.mastery_level`) و`None` لغير المقيسة.
+    `ResultsNotFoundError` لجدول مجهول. لا تتقيد بالجداول المعروضة للتوليد: الخريطة للقياس ولو لم تكتمل مولّدات
     دروس الجدول. أعداد بلا أسماء."""
     record = _blueprint(blueprint)
     sections = course_sections(owner, record.course)
@@ -294,7 +316,12 @@ def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
                 "marks": m.cell.marks,
                 "level": m.cell.level,
                 "sections": {
-                    section: {"rate": r.rate, "correct": r.correct, "total": r.total}
+                    section: {
+                        "rate": r.rate,
+                        "correct": r.correct,
+                        "total": r.total,
+                        "band": None if r.rate is None else mastery_level(r.rate),
+                    }
                     for section, r in m.sections.items()
                 },
             }

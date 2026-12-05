@@ -163,6 +163,12 @@ def results_target(course: str, lesson: str, section: str) -> str:
     return f"{course}/{lesson}@{section}"
 
 
+def readiness_target(blueprint: str, section: str = "") -> str:
+    """هدف سجل التدقيق لصفحة الجاهزية: جدول المواصفات، والشعبة لخطة مراجعتها، بلا طالب. المدخل من المسار فيُقصّ."""
+    blueprint = blueprint[:64]
+    return f"{blueprint}@{section.strip()[:40]}" if section.strip() else blueprint
+
+
 @transaction.atomic
 def record_item_results(
     owner: AbstractBaseUser,

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { durationLabel, todayLabel } from "./duration";
+import { dayLabel, durationLabel, todayLabel } from "./duration";
+
+describe("dayLabel", () => {
+  it("يوم التقويم كما هو بلا إزاحة منطقة زمنية", () => {
+    expect(dayLabel("2026-12-31")).toBe("31/12/2026");
+    expect(dayLabel("غير صالح")).toBe("غير صالح");
+  });
+});
 
 describe("durationLabel", () => {
   it("يسمّي الأزمنة الشائعة كما في أغلفة الوزارة", () => {

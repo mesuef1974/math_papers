@@ -27,6 +27,36 @@ export interface PdfRequest {
   key_only?: boolean; // مفتاح الحل وحده في ملف Word مستقل بترويسة قالب المدرسة (ملف الأسئلة بالقالب بلا مفتاح)
 }
 
+/** حقول الطباعة التي يحملها طلب الملف؛ متجر الطباعة نفسه يستوفيها. */
+export interface PrintFields {
+  profile: PrintProfile;
+  date: string;
+  section: string;
+  showKey: boolean;
+  bubble: boolean;
+}
+
+/**
+ * طلب ملف الخادم (PDF وWord والمعاينة) لأوراق معروضة: ترويسة المعلم وحقول هذه الطباعة وخياراتها. المصدر الواحد للصفحة
+ * الرئيسية وصفحة الجاهزية. ورقة التظليل لورقة فيها سؤال موضوعي وحده، ولا تظليل في حزمة أوراق العمل.
+ */
+export function paperRequest(
+  papers: Paper[],
+  print: PrintFields,
+  bundle: { plan: BundleEntry[]; seed: number } | null = null,
+): PdfRequest {
+  const hasMcq = papers.some((paper) => paper.questions.some((question) => question.kind === "mcq"));
+  return {
+    papers,
+    profile: print.profile,
+    date: print.date,
+    section: print.section,
+    show_key: print.showKey,
+    bubble: !bundle && print.bubble && hasMcq,
+    bundle,
+  };
+}
+
 export const POLL_MS = 1000;
 export const POLL_LIMIT = 90; // استطلاعات (ثوانٍ) قبل اليأس من مهمة لا تنتهي
 

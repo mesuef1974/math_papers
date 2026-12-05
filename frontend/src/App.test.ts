@@ -38,6 +38,7 @@ describe("الشريط السفلي", () => {
       "/preps",
       "/decks",
       "/misconceptions",
+      "/readiness",
       "/copilot",
       "/about",
     ]);

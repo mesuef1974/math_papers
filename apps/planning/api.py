@@ -28,11 +28,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 
 from django.http import HttpRequest, HttpResponse
+from django.utils import timezone
 from ninja import Field, Query, Router, Schema
 from ninja.errors import HttpError
 from ninja.throttling import UserRateThrottle
@@ -493,14 +495,12 @@ def record_results(request: HttpRequest, course: str, lesson: str, payload: Sect
 
 
 def _read_section(
-    request: HttpRequest, response: HttpResponse, scope: str, read, counts, *where: str
+    request: HttpRequest, response: HttpResponse, scope: str, target: str, read: Callable[[], dict], counts
 ) -> dict:
-    """قراءة بيانات شعبة في درس: 403 لشعبة ليست للمعلم و404 لدرس مجهول، وكل قراءة وكل رفض في سجل التدقيق بالأعداد
-    وحدها (`counts`) بلا أسماء ولا أرقام قيد، والرد لا يُخزَّن."""
-    course, lesson, section = where
-    target = services.results_target(course, lesson, section.strip()[:40])
+    """قراءة بيانات شعب المعلم (`read` بلا وسائط): 403 لشعبة ليست له و404 لدرس أو جدول مجهول، وكل قراءة وكل رفض في
+    سجل التدقيق على `target` بالأعداد وحدها (`counts`) بلا أسماء ولا أرقام قيد، والرد لا يُخزَّن."""
     try:
-        data = read(request.user, course, lesson, section)
+        data = read()
     except selectors.SectionNotOwnedError as error:
         record_audit(
             action=f"{scope}.denied", actor=request.user, target=target, request_id=request_id_of(request)
@@ -561,11 +561,9 @@ def section_results(request: HttpRequest, response: HttpResponse, course: str, l
         request,
         response,
         "results",
-        selectors.section_results,
+        services.results_target(course, lesson, section.strip()[:40]),
+        lambda: selectors.section_results(request.user, course, lesson, section),
         lambda data: {"students": len(data["students"]), "results": data["attempted"]},
-        course,
-        lesson,
-        section,
     )
 
 
@@ -602,16 +600,149 @@ def misconception_board(request: HttpRequest, response: HttpResponse, course: st
         request,
         response,
         "misconceptions",
-        selectors.misconception_board,
+        services.results_target(course, lesson, section.strip()[:40]),
+        lambda: selectors.misconception_board(request.user, course, lesson, section),
         lambda data: {
             "students": data["students"],
             "entered": data["entered"],
             "correct": data["correct"],
             "kinds": {kind["kind"]: kind["count"] for kind in data["kinds"]},
         },
-        course,
-        lesson,
-        section,
+    )
+
+
+# ───── صفحة الجاهزية (M4.3): الجداول والخريطة وخطة المراجعة ─────
+
+MAX_REVIEW_PERIODS = 60  # فوق أيام تدريس أي فصل؛ ما زاد على المتاح يُعاد عجزًا (`shortfall`) لا خطأً
+
+
+class ReadinessBlueprintOut(Schema):
+    slug: str
+    title: str
+    course: str
+    assessment: str
+    total_marks: int
+    is_forecast: bool
+    ready: bool  # يُولَّد منه الاختبار التجريبي؛ غير الجاهز يُعرض للقياس وحده
+
+
+class ReadingOut(Schema):
+    rate: float | None  # None: «لم تُقَس»، لا صفر
+    correct: int
+    total: int
+    band: str | None  # mastered | developing | not_yet من `feedback.mastery_level`
+
+
+class ReadinessCellOut(Schema):
+    question: int
+    position: int
+    lesson: str
+    kind: str
+    marks: int
+    level: str | None
+    sections: dict[str, ReadingOut]
+
+
+class ReadinessMapOut(Schema):
+    blueprint: str
+    title: str
+    course: str
+    sections: list[str]
+    cells: list[ReadinessCellOut]
+
+
+class ReviewBlockOut(Schema):
+    lesson: str
+    minutes: int
+
+
+class ReviewPeriodOut(Schema):
+    date: str
+    blocks: list[ReviewBlockOut]
+
+
+class ReviewCellOut(Schema):
+    question: int
+    position: int
+    kind: str
+    marks: int
+    level: str | None
+    rate: float | None
+    weakness: float
+
+
+class ReviewLessonOut(Schema):
+    lesson: str
+    minutes: int
+    weight: float
+    measured: bool
+    cells: list[ReviewCellOut]
+
+
+class ReviewPlanOut(Schema):
+    blueprint: str
+    title: str
+    course: str
+    assessment: str
+    section: str
+    exam_before: str | None
+    days: list[str]
+    requested: int
+    shortfall: int
+    reason: str | None
+    periods: list[ReviewPeriodOut]
+    lessons: list[ReviewLessonOut]
+
+
+class ReviewPlanQuery(Schema):
+    section: str = Field(max_length=40)
+    periods: int | None = Field(
+        None, ge=0, le=MAX_REVIEW_PERIODS
+    )  # الفارغ: حصص مراجعة النطاق في الخطة الفصلية
+
+
+@router.get("readiness/blueprints", response=list[ReadinessBlueprintOut])
+def readiness_blueprints(request: HttpRequest):
+    """جداول المواصفات كلها بعلَم جاهزيتها للتوليد: الخريطة لكل جدول، والتنزيل للجاهز."""
+    return selectors.readiness_blueprints()
+
+
+@router.get("readiness/{blueprint}", response=ReadinessMapOut)
+def readiness_map(request: HttpRequest, response: HttpResponse, blueprint: str):
+    """خريطة جاهزية شعب المعلم في جدول مواصفات؛ 404 لجدول مجهول. السجل أعداد بلا أسماء."""
+    return _read_section(
+        request,
+        response,
+        "readiness",
+        services.readiness_target(blueprint),
+        lambda: selectors.readiness_map(request.user, blueprint),
+        lambda data: {
+            "sections": len(data["sections"]),
+            "cells": len(data["cells"]),
+            "measured": sum(
+                1 for cell in data["cells"] for r in cell["sections"].values() if r["rate"] is not None
+            ),
+        },
+    )
+
+
+@router.get("readiness/{blueprint}/review-plan", response=ReviewPlanOut)
+def review_plan(request: HttpRequest, response: HttpResponse, blueprint: str, query: Query[ReviewPlanQuery]):
+    """خطة مراجعة شعبة من شعب المعلم قبل اختبار الجدول من اليوم المحلي (M4.2)؛ 403 لشعبة ليست له قبل أي قراءة،
+    و404 لجدول مجهول أو فصل بلا تقويم. السجل أعداد بلا أسماء."""
+    return _read_section(
+        request,
+        response,
+        "readiness.review",
+        services.readiness_target(blueprint, query.section),
+        lambda: selectors.review_plan(
+            request.user, blueprint, query.section, timezone.localdate(), query.periods
+        ),
+        lambda data: {
+            "requested": data["requested"],
+            "periods": len(data["periods"]),
+            "shortfall": data["shortfall"],
+        },
     )
 
 
