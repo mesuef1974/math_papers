@@ -33,13 +33,12 @@ def build_lesson_package_task(owner_id: int, course: str, lesson: str, k: int, s
     """يبني الملف المضغوط لباقة الحصة (يستدعيها مسار `preps/…/package`). إعدادات العامل كالحزمة العلاجية. مع `section`
     (M5.2) نطاقها من `package_build.scope_of` كالمسار: بتهيئة الشعبة المعتمدة؛ آخر المعاملات فتبقى المهام المصطفّة قبله
     صالحة."""
-    if not section:
-        return package_build.run(package_build.Scope(owner_id, course, lesson, k))
-    owner = get_user_model().objects.get(pk=owner_id)
-    return package_build.run(package_build.scope_of(owner, course, lesson, k, section))
+    return package_build.run(package_build.task_scope(owner_id, course, lesson, k, section))
 
 
 @shared_task(name="planning.build_cover_pack")
-def build_cover_pack_task(owner_id: int, course: str, lesson: str, k: int) -> str:
-    """يبني حزمة المعلم البديل (يستدعيها مسار `preps/…/cover-pack`، M6.1). إعدادات العامل كالحزمة العلاجية."""
-    return cover_pack.run(cover_pack.CoverScope(owner_id, course, lesson, k))
+def build_cover_pack_task(owner_id: int, course: str, lesson: str, k: int, section: str = "") -> str:
+    """يبني حزمة المعلم البديل (يستدعيها مسار `preps/…/cover-pack`، M6.1). إعدادات العامل كالحزمة العلاجية. مع `section`
+    (M6.2) نطاقها بتهيئة الشعبة المعتمدة كالباقة؛ آخر المعاملات فتبقى المهام المصطفّة قبله صالحة."""
+    scope = package_build.task_scope(owner_id, course, lesson, k, section, kind=cover_pack.CoverScope)
+    return cover_pack.run(scope)

@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AppIcon from "@/components/AppIcon.vue";
 import CourseSelect from "@/components/CourseSelect.vue";
+import CoverPackPanel from "@/components/CoverPackPanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import LetteredGraph from "@/components/LetteredGraph.vue";
 import ObjectiveEditor from "@/components/ObjectiveEditor.vue";
@@ -33,7 +34,8 @@ import { paperRoute } from "@/utils/paperLink";
 // تحضير الحصة: المعلم يختار حصة من حصص الخطة بترتيبها، فيرى تحضيرها بمراحله ومعاييره، وينزّله Word بنموذج الوزارة.
 // الهدف الذي لم تُعتمد نصوص وحدته يظهر «معلَّقًا» بوصف مختصر يكمله المعلم. حصة غير الدرس (تهيئة، اختبار قصير، مراجعة،
 // اختبار، مشروع، دعم) تحضيرها مشترك بأنشطتها وروابط أوراقها في «أوراق»، بلا أهداف ولا تعديل.
-// اختيار الشعبة (M5.2) واحد لتنزيل Word وباقة الحصة ولوحة تهيئة الشعبة؛ «بلا شعبة» كل شيء كما كان.
+// اختيار الشعبة (M5.2) واحد لتنزيل Word وباقة الحصة وحزمة المعلم البديل (M6.2) ولوحة تهيئة الشعبة؛ «بلا شعبة» كل
+// شيء كما كان.
 const preps = usePrepsStore();
 const warmup = useWarmupStore();
 const courses = useCoursesStore();
@@ -466,6 +468,15 @@ watch(selected, (value, previous) => {
     </div>
 
     <LessonPackagePanel
+      :course="sheet.course"
+      :lesson="sheet.lesson"
+      :k="sheet.k"
+      :version="sheet"
+      :section="preps.section"
+      :decision="warmup.decision"
+    />
+
+    <CoverPackPanel
       :course="sheet.course"
       :lesson="sheet.lesson"
       :k="sheet.k"
