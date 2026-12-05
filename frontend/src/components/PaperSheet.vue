@@ -5,8 +5,10 @@ import BookletCover from "@/components/BookletCover.vue";
 import PaperHeader from "@/components/PaperHeader.vue";
 import PaperQuestion from "@/components/PaperQuestion.vue";
 import ScoreTable from "@/components/ScoreTable.vue";
+import SheetCode from "@/components/SheetCode.vue";
 import type { Paper, Question } from "@/stores/papers";
 import type { PaperHeaderData } from "@/stores/print";
+import type { SheetCodeData } from "@/types/lessonPackage";
 import { isolateNumberRanges } from "@/utils/bidi";
 import { ensurePrintFonts } from "@/utils/printFonts";
 
@@ -26,6 +28,7 @@ const props = withDefaults(
     replacing?: string;
     modified?: boolean;
     runningFooter?: boolean; // الحزمة تضبط تذييلها الجاري بنفسها، فتعطّل تذييل كل ورقة
+    code?: SheetCodeData; // رمز ورقة الطالب الموقَّع (M7.1 ب) بعد ختامها عند طرف السطر، لا في المفتاح
   }>(),
   { hideSheet: false, replaceable: false, replacing: "", modified: false, runningFooter: true },
 );
@@ -99,6 +102,7 @@ watchEffect(() => {
       <span>رقم النموذج {{ paper.seed }}{{ modified ? " (معدّل)" : "" }}</span>
     </footer>
     <ScoreTable v-if="booklet" :paper="paper" />
+    <SheetCode v-if="code" class="paper-code" :code="code.code" :qr="code.qr" />
   </article>
 
   <AnswerKey v-if="showKey" :paper="paper" :header="header" :modified="modified" />
@@ -122,10 +126,19 @@ watchEffect(() => {
 .sheet:not(.booklet) .sheet-foot {
   border-block-start-color: var(--color-line-strong);
 }
+/* رمز ورقة الطالب عند طرف السطر بعد الختام */
+.paper-code {
+  margin-block-start: var(--space-3);
+  margin-inline-start: auto;
+}
 @media print {
-  /* تذييل الورقة لا ينفرد في صفحة وحده */
-  .sheet-foot {
+  /* تذييل الورقة لا ينفرد في صفحة وحده، ورمز الطالب يلحق به كاملًا */
+  .sheet-foot,
+  .paper-code {
     break-before: avoid;
+  }
+  .paper-code {
+    break-inside: avoid;
   }
 }
 </style>

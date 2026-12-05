@@ -9,10 +9,11 @@ import pytest
 import segno
 
 from apps.papers import sheet_code
-from apps.papers.sheet_code import InvalidSheetCodeError, SheetRecipe
+from apps.papers.sheet_code import InvalidSheetCodeError, SheetRecipe, StudentSheet
 
 GENERATOR = "a1b2c3d4e5f6"  # pragma: allowlist secret — بصمة مولّد مختلقة للاختبار لا سرّ
 RECIPE = SheetRecipe("exit", "g10-s1", "3.1", 2, 3, 123456, 987, GENERATOR, "vertex_from_graph")
+REMEDIAL = StudentSheet("remedial", "g12-sci-s2", "4.2", 987, GENERATOR)
 
 
 def test_code_round_trips_the_recipe():
@@ -21,6 +22,24 @@ def test_code_round_trips_the_recipe():
     assert sheet_code.decode(f"  {code}\n") == RECIPE  # كما يُقرأ من سطر نص
     assert sheet_code.encode(RECIPE) == code  # حتمي: الوصفة نفسها رمز واحد في PDF وWord وكل إعادة بناء
     assert sheet_code.find_codes(f"الاسم: سالم\n{code}\nالشعبة") == [code]
+
+
+def test_exit_code_layout_is_unchanged():
+    """رموز بطاقات الخروج المطبوعة قبل تخطيط الورقة العلاجية: النص نفسه بايتًا بايتًا، فتُقرأ كما هي."""
+    body = sheet_code.encode(RECIPE).rsplit(":", 1)[0]
+    assert body == f"1/X/g10-s1/3.1/2/3/123456/987/{GENERATOR}/vertex_from_graph"
+
+
+def test_remedial_code_identifies_student_and_sheet_only():
+    """الورقة العلاجية (M7.1 ب): تخطيطها الثاني صاحبها ودرسها وبصمة المولّد، بلا بذرة ولا أجزاء ولا اسم."""
+    code = sheet_code.encode(REMEDIAL)
+    assert code.rsplit(":", 1)[0] == f"2/R/g12-sci-s2/4.2/987/{GENERATOR}"
+    assert sheet_code.decode(code) == REMEDIAL
+    assert sheet_code.encode(REMEDIAL) == code
+    exit_code = sheet_code.encode(RECIPE)
+    assert sheet_code.find_codes(f"{exit_code}\nسالم\n{code}") == [exit_code, code]
+    with pytest.raises(InvalidSheetCodeError):
+        sheet_code.decode(code.replace("/987/", "/988/", 1))
 
 
 @pytest.mark.parametrize(
@@ -74,6 +93,11 @@ def test_code_is_signed_under_its_own_salt(settings):
         "1/Z/g10-s1/3.1/2/3/123456/987/a1b2c3d4e5f6/v",  # نوع بلا ورقة
         "2/X/g10-s1/3.1/2/3/123456/987/a1b2c3d4e5f6/v",  # إصدار شكل آخر
         "1/X/g10-s1/3.1/2/3/123456/987/A1B2/v",  # بصمة مولّد خارج شكلها
+        "2/R/g12-sci-s2/4.2/987/a1b2c3d4e5f6/v",  # حقل زائد على تخطيط العلاجية
+        "2/R/g12-sci-s2/4.2/a1b2c3d4e5f6",  # حقل ناقص
+        "2/X/g12-sci-s2/4.2/987/a1b2c3d4e5f6",  # نوع ليس من أنواع التخطيط
+        "1/R/g10-s1/3.1/2/3/123456/987/a1b2c3d4e5f6/v",  # العلاجية بتخطيط البند
+        "3/R/g12-sci-s2/4.2/987/a1b2c3d4e5f6",  # إصدار لا تخطيط له
     ],
 )
 def test_signed_but_malformed_code_is_rejected(body):
@@ -93,6 +117,12 @@ def test_recipe_outside_the_code_shape_is_not_encoded():
         sheet_code.encode(replace(RECIPE, variant="اسم عربي"))
     with pytest.raises(ValueError, match="نوع ورقة"):
         sheet_code.encode(replace(RECIPE, kind="quiz"))
+    with pytest.raises(ValueError, match="نوع ورقة"):
+        sheet_code.encode(replace(RECIPE, kind="remedial"))  # لكل نوع تخطيطه
+    with pytest.raises(ValueError, match="نوع ورقة"):
+        sheet_code.encode(replace(REMEDIAL, kind="exit"))
+    with pytest.raises(ValueError, match="شكل الرمز"):
+        sheet_code.encode(replace(REMEDIAL, lesson="٤.٢"))
 
 
 def test_qr_rows_are_segnos_matrix_of_the_code():

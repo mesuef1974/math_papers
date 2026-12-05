@@ -1,4 +1,6 @@
+import { computed } from "vue";
 import { defineStore } from "pinia";
+import { API_BASE } from "@/api/client";
 import { useFileBuild, type FileOut } from "@/stores/fileBuild";
 
 export { POLL_MS } from "@/stores/fileBuild";
@@ -15,6 +17,15 @@ export const useRemedialStore = defineStore("remedial", () => {
     downloadable: ["ready"],
   });
 
+  // رابط تنزيل الحزمة Word بالأوراق والأسماء والرموز نفسها (M7.1 ب): رابط PDF نفسه بصيغة docx، ولا رابط إلا للجاهز
+  const wordUrl = computed(() => {
+    const at = file.target.value;
+    if (!at || !file.url.value) return "";
+    const params = new URLSearchParams(at.query);
+    params.set("format", "docx");
+    return `${API_BASE}${at.path}/download?${params}`;
+  });
+
   function select(course: string, lesson: string, section: string) {
     return file.open({
       path: `/remedial-packs/${encodeURIComponent(course)}/${encodeURIComponent(lesson)}`,
@@ -23,5 +34,5 @@ export const useRemedialStore = defineStore("remedial", () => {
     });
   }
 
-  return { ...file, select };
+  return { ...file, wordUrl, select };
 });

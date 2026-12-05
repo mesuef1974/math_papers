@@ -30,7 +30,7 @@ from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import Item
 from apps.papers.domain.remedial import StudentError, original_fingerprints
 from apps.papers.selectors import print_profile
-from apps.papers.sheet_code import InvalidSheetCodeError, SheetRecipe, decode
+from apps.papers.sheet_code import InvalidSheetCodeError, Recipe, decode
 
 from .domain.adaptive_prep import (
     ExampleTally,
@@ -184,7 +184,7 @@ def owned_roster(owner: AbstractBaseUser, section: str) -> tuple[str, QuerySet[S
     return section, roster
 
 
-def read_sheet_code(owner: AbstractBaseUser, code: str) -> SheetRecipe:
+def read_sheet_code(owner: AbstractBaseUser, code: str) -> Recipe:
     """وصفة رمز ورقة مطبوعة لمعلمها (M7.1): التوقيع ثم أن الطالب من طلاب المعلم نفسه، فالشعبة شعبته. رمز طالب معلم آخر
     أو صف حُذف يُرفض كالمختلق بـ `InvalidSheetCodeError` نفسها، فلا يكشف الرفض وجود الطالب."""
     recipe = decode(code)
@@ -495,13 +495,15 @@ def student_errors(
 
 
 def class_errors(owner: AbstractBaseUser, course: str, lesson: str, section: str) -> list[dict]:
-    """أخطاء كل طالب أخطأ في بنود درس من شعبة المعلم، بترتيب رقم القيد واستعلام واحد للأخطاء: هويته (رقم القيد والاسم)
-    وأخطاؤه بشكل `student_errors`. للحزمة العلاجية وحدها؛ `SectionNotOwnedError` و`ResultsNotFoundError` كاللوحة."""
+    """أخطاء كل طالب أخطأ في بنود درس من شعبة المعلم، بترتيب رقم القيد واستعلام واحد للأخطاء: هويته (رقم القيد والاسم
+    ورقم صفه الداخلي لرمز ورقته) وأخطاؤه بشكل `student_errors`. للحزمة العلاجية وحدها؛ `SectionNotOwnedError`
+    و`ResultsNotFoundError` كاللوحة."""
     _, roster, record = _owned_lesson(owner, course, lesson, section)
     rows = (
         ItemResult.objects.filter(student__in=roster, lesson=record, correct=False)
         .order_by("student__enrollment_no", "example", "seed")
         .values_list(
+            "student_id",
             "student__enrollment_no",
             "student__first_name",
             "student__last_name",
@@ -512,9 +514,10 @@ def class_errors(owner: AbstractBaseUser, course: str, lesson: str, section: str
         )
     )
     students: dict[str, dict] = {}
-    for number, first, last, example, kind, seed, variant in rows:
+    for pk, number, first, last, example, kind, seed, variant in rows:
         student = students.setdefault(
-            number, {"enrollment_no": number, "first_name": first, "last_name": last, "errors": []}
+            number,
+            {"student": pk, "enrollment_no": number, "first_name": first, "last_name": last, "errors": []},
         )
         student["errors"].append(
             {"lesson": record.code, "example": example, "error_kind": kind, "seed": seed, "variant": variant}
