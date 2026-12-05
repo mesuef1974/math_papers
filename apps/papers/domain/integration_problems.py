@@ -26,14 +26,18 @@ Pairs = tuple[tuple[str, sp.Expr], ...]
 
 
 class _Printer(LatexPrinter):
-    """كطابعة sympy، والقيمة المطلقة داخل اللوغاريتم بخطَّين: $\\ln|x-2|$ لا $\\ln(|x-2|)$."""
+    """كطابعة sympy، والقيمة المطلقة داخل اللوغاريتم بخطَّين: $\\ln|x-2|$ لا $\\ln(|x-2|)$، ولوغاريتم العدد بلا قوسين:
+    $\\ln 3$ لا $\\ln(3)$ (قيم التكاملات المحددة في الوحدة 5)."""
 
     def _print_log(self, expr: sp.Expr, exp: str | None = None) -> str:
         (arg,) = expr.args
         if isinstance(arg, sp.Abs):
             text = rf"\ln\left|{self._print(arg.args[0])}\right|"
-            return text if exp is None else rf"\left({text}\right)^{{{exp}}}"
-        return super()._print_log(expr, exp)
+        elif arg.is_Rational and arg.is_positive:
+            text = rf"\ln {self._print(arg)}"
+        else:
+            return super()._print_log(expr, exp)
+        return text if exp is None else rf"\left({text}\right)^{{{exp}}}"
 
 
 # الحدود بقوى تنازلية كما في الكتاب: $-3x^2+4$ لا $4-3x^2$
