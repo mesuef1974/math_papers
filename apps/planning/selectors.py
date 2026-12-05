@@ -26,8 +26,10 @@ from apps.knowledge.domain.unit_prep import approved_standards, unit_prep
 from apps.knowledge.models import BookExerciseLink
 from apps.knowledge.selectors import course_index, example_numbers, lesson_index, lesson_terms
 from apps.papers.domain.generators import ERROR_KINDS
+from apps.papers.domain.remedial import StudentError, original_fingerprints
 from apps.papers.selectors import print_profile
 
+from .domain.adaptive_prep import ExampleTally, WarmupSuggestion, suggest_warmup
 from .domain.calendar_engine import Closure, Plan, Slot, Term, allocate, parse_terms, sessions
 from .domain.check_items import item_stem, option_text, period_items, reserve_exit
 from .domain.deck import ExampleClip, content_digest, deck_key_of, school_key
@@ -491,6 +493,47 @@ def class_errors(owner: AbstractBaseUser, course: str, lesson: str, section: str
             {"lesson": record.code, "example": example, "error_kind": kind, "seed": seed, "variant": variant}
         )
     return list(students.values())
+
+
+def adaptive_warmup(
+    owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str
+) -> WarmupSuggestion:
+    """اقتراح سؤالي تهيئة الحصة `k` من درس لشعبة المعلم من أكثر أمثلتها خطأً (M5.1، `domain/adaptive_prep.py`).
+
+    نافذة القرار (قرار المالك 2026-12-05): نتائج الشعبة في أمثلة الحصص التي قبل `k` من الدرس بتوزيع المعلم، ولأول حصة في
+    الدرس نتائج الدرس السابق كلها؛ أول درس في الخطة بلا نافذة. أعداد لكل مثال وبصمات ما رآه الطلاب، باستعلام واحد للنتائج
+    بلا أسماء ولا أرقام قيد. `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، و`ResultsNotFoundError` لدرس
+    مجهول، و`PrepNotFoundError` لحصة ليست في خطته."""
+    section, roster, record = _owned_lesson(owner, course, lesson, section)
+    preps = [p.prep for p in owner_preps(course, owner) if p.prep.lesson == lesson]
+    prep = next((p for p in preps if p.k == k), None)
+    if prep is None:
+        raise PrepNotFoundError(f"لا حصة {k} للدرس {lesson} في خطة {course}")
+    window, rows = lesson, ItemResult.objects.none()
+    if k > 1:
+        taught = {e.n for p in preps if p.k < k for e in p.examples}
+        rows = ItemResult.objects.filter(student__in=roster, lesson=record, example__in=taught)
+    elif prep.earlier_lessons:
+        window = prep.earlier_lessons[-1]
+        rows = ItemResult.objects.filter(student__in=roster, lesson__course__slug=course, lesson__code=window)
+    correct: Counter[int] = Counter()
+    total: Counter[int] = Counter()
+    kinds: dict[int, Counter[str]] = {}
+    items: set[tuple[int, int, str | None]] = set()
+    for example, right, kind, seed, variant in rows.order_by().values_list(
+        "example", "correct", "error_kind", "seed", "variant"
+    ):
+        total[example] += 1
+        correct[example] += right
+        if not right:
+            kinds.setdefault(example, Counter())[kind] += 1
+        items.add((example, seed, variant))
+    tallies = [ExampleTally(window, n, correct[n], total[n], dict(kinds.get(n, {}))) for n in sorted(total)]
+    # بصمات البنود التي رآها طلاب الشعبة: البند المقترح يخالفها (الصيغة المحذوفة لا بصمة لها)
+    seen = original_fingerprints(
+        course, (StudentError(window, n, "", seed, variant) for n, seed, variant in sorted(items, key=str))
+    )
+    return suggest_warmup(prep, tallies, section=section, seen=seen)
 
 
 def _course_plan(course: str) -> tuple[Course, TermPlan]:

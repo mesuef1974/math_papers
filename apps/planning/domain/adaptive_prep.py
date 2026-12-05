@@ -1,0 +1,183 @@
+"""التهيئة المتكيّفة (M5.1، قرار المالك 2026-12-05): اقتراح سؤالي تهيئة الحصة التالية لشعبة من أكثر أمثلتها خطأً.
+نقي حتمي بلا Django ولا قاعدة.
+
+المدخل أعداد نتائج الشعبة لكل مثال (`ExampleTally`، بلا أسماء ولا أرقام قيد)، يجمعها `selectors.adaptive_warmup` من نافذة
+القرار: الدرس الجاري حتى الحصة السابقة، ولأول حصة في الدرس الدرس السابق. المثال الضعيف نسبة صوابه دون عتبة الإتقان
+(`feedback.mastery_level` بقراءة `readiness.Reading`، فلا رقم جديد)، والأضعف أولًا ثم الأكثر نتائج خاطئة ثم رقم المثال.
+السؤال الأول للأضعف، والثاني لثانيها إن كان ضعيفًا أيضًا، وإلا يبقى سؤال التهيئة الافتراضي الثاني (الاسترجاع المتباعد).
+
+بند المثال بصيغة بين مشتتاتها نوع الخطأ الأشيع للشعبة فيه، وإلا الرسم أولًا كالمعتاد، بأعداد تخالف ما رآه الطلاب وما في
+الحصة، ببذرة من المقرر والدرس والحصة والشعبة. الاقتراح واحد للحصة ولا يغيّر `period_items`: اعتماده وعرضه في M5.2، وكل هدف
+يحمل صيغته وبذرته الفعلية فيعيده `item_bank.exit_ticket_named` كما هو.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
+from fractions import Fraction
+
+from apps.papers.domain.generators import ERROR_KINDS
+from apps.papers.domain.item_bank import Item, ItemBankError, example_variants, exit_ticket
+
+from .check_items import SEED_TRIES, WARMUP_QUESTIONS, drawn, fits_slide, period_items
+from .prep import PeriodPrep
+from .readiness import Reading
+
+NO_RESULTS = "no_results"  # لا نتيجة للشعبة في نافذة القرار
+MASTERED = "mastered"  # كل مثال مقيس بلغ عتبة الإتقان
+NO_ITEM = "no_item"  # أمثلة ضعيفة لا بند موضوعي يصلح للشريحة منها
+
+Target = tuple[str, int]  # (رمز الدرس، رقم المثال)
+
+
+@dataclass(frozen=True)
+class ExampleTally:
+    """نتائج شعبة في مثال: عدد ما أُدخل وعدد الصحيح منه، وعدد النتائج الخاطئة بكل نوع خطأ."""
+
+    lesson: str
+    example: int
+    correct: int
+    total: int
+    kinds: Mapping[str, int] = field(default_factory=dict)
+
+    @property
+    def reading(self) -> Reading:
+        return Reading(self.correct, self.total)
+
+    @property
+    def weak(self) -> bool:
+        return self.total > 0 and self.reading.mastery != "mastered"
+
+    @property
+    def top_kind(self) -> str | None:
+        """نوع الخطأ الأشيع، والتساوي بترتيب `ERROR_KINDS`؛ None بلا خطأ موسوم."""
+        order = {kind: index for index, kind in enumerate(ERROR_KINDS)}
+        counted = [(kind, n) for kind, n in self.kinds.items() if n > 0]
+        if not counted:
+            return None
+        return min(counted, key=lambda entry: (-entry[1], order.get(entry[0], len(order)), entry[0]))[0]
+
+
+@dataclass(frozen=True)
+class WarmupTarget:
+    """سؤال تهيئة مقترح: موضعه (0 الأول، 1 الثاني) ومثاله وسببه، وصيغة بنده وبذرته الفعلية لإعادة بنائه."""
+
+    position: int
+    lesson: str
+    example: int
+    kind: str | None
+    correct: int
+    total: int
+    variant: str
+    seed: int
+
+
+@dataclass(frozen=True)
+class WarmupSuggestion:
+    """اقتراح الحصة: أهدافه وسؤالا التهيئة بعده؛ بلا هدف يبقى الافتراضي ومعه سببه."""
+
+    seed: int
+    targets: tuple[WarmupTarget, ...]
+    warmup: tuple[Item, ...]
+    reason: str | None = None
+
+    @property
+    def suggested(self) -> bool:
+        return bool(self.targets)
+
+
+def adaptive_seed(prep: PeriodPrep, section: str) -> int:
+    """بذرة الاقتراح: من المقرر والدرس والحصة والشعبة، لا من الوقت؛ فالاقتراح نفسه في كل استدعاء."""
+    key = f"adaptive|{prep.course}|{prep.lesson}|{prep.k}|{prep.n}|{section}"
+    return int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "big") % 1_000_000
+
+
+def weak_examples(tallies: Iterable[ExampleTally]) -> tuple[ExampleTally, ...]:
+    """الأمثلة الضعيفة، الأضعف أولًا (نسبة الصواب) ثم الأكثر نتائج خاطئة ثم الدرس ورقم المثال."""
+    weak = [tally for tally in tallies if tally.weak]
+    return tuple(
+        sorted(
+            weak,
+            key=lambda t: (Fraction(t.correct, t.total), -(t.total - t.correct), t.lesson, t.example),
+        )
+    )
+
+
+def target_item(
+    prep: PeriodPrep, lesson: str, example: int, kind: str | None, seed: int, avoid: Collection[str] = ()
+) -> tuple[Item, int] | None:
+    """بند المثال ببذرته الفعلية: لكل صيغة موضوعية أول بذرة يصلح بندها للشريحة ولا تكون بصمته في `avoid`، ثم المفضَّل
+    منها: ما بين مشتتاته `kind`، ثم ما برسم (الرسم أولًا)، ثم ترتيب تسجيل الصيغ. None إن لم يصلح بند."""
+    found: list[tuple[int, Item, int]] = []
+    for variant in range(example_variants(prep.course, lesson, example)):
+        for attempt in range(SEED_TRIES):
+            used = seed + attempt * 2
+            try:
+                item = exit_ticket(prep.course, lesson, example, seed=used, variant=variant)
+            except ItemBankError:
+                break
+            if fits_slide(item) and item.fingerprint not in avoid:
+                found.append((variant, item, used))
+                break
+    if not found:
+        return None
+
+    def rank(entry: tuple[int, Item, int]) -> tuple[bool, bool, int]:
+        variant, item, _ = entry
+        return kind not in {option.kind for option in item.options}, not drawn(item), variant
+
+    _, item, used = min(found, key=rank)
+    return item, used
+
+
+def suggest_warmup(
+    prep: PeriodPrep,
+    tallies: Iterable[ExampleTally],
+    *,
+    section: str,
+    seen: Mapping[Target, Collection[str]] | None = None,
+) -> WarmupSuggestion:
+    """اقتراح سؤالي تهيئة الحصة `prep` لشعبة من أعداد نتائجها في نافذة القرار.
+
+    `seen` بصمات البنود التي أجاب عنها طلاب الشعبة لكل مثال: البند المقترح لا يكرر أيًّا منها ولا بندًا في الحصة."""
+    base = period_items(prep)
+    seed = adaptive_seed(prep, section)
+    tallies = tuple(tallies)
+    if not any(tally.total for tally in tallies):
+        return WarmupSuggestion(seed, (), base.warmup, NO_RESULTS)
+    weak = weak_examples(tallies)
+    if not weak:
+        return WarmupSuggestion(seed, (), base.warmup, MASTERED)
+    shown = {
+        item.fingerprint
+        for item in (*base.formative.values(), *base.warmup, *([base.exit] if base.exit else []))
+    }
+    seen = seen or {}
+    targets: list[WarmupTarget] = []
+    items: list[Item] = []
+    for tally in weak:
+        if len(targets) == WARMUP_QUESTIONS:
+            break
+        avoid = shown | set(seen.get((tally.lesson, tally.example), ())) | {i.fingerprint for i in items}
+        found = target_item(prep, tally.lesson, tally.example, tally.top_kind, seed, avoid)
+        if found is None:
+            continue
+        item, used = found
+        targets.append(
+            WarmupTarget(
+                position=len(targets),
+                lesson=tally.lesson,
+                example=tally.example,
+                kind=tally.top_kind,
+                correct=tally.correct,
+                total=tally.total,
+                variant=item.variant,
+                seed=used,
+            )
+        )
+        items.append(item)
+    if not targets:
+        return WarmupSuggestion(seed, (), base.warmup, NO_ITEM)
+    return WarmupSuggestion(seed, tuple(targets), (*items, *base.warmup[len(items) :]))
