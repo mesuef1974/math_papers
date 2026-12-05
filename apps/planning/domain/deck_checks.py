@@ -14,7 +14,7 @@ from apps.knowledge.domain.course_index import REPRESENTATIONS
 from apps.papers.domain.bidi import LRM, NB_HYPHEN, RLM, isolate_number_ranges, range_matches, strip_isolation
 from apps.papers.domain.item_bank import OPTION_COUNT
 
-from .check_items import bullet_widths, item_words_source, period_items
+from .check_items import PeriodItems, bullet_widths, item_words_source, period_items
 from .deck import (
     CLIP_KINDS,
     ITEM_KINDS,
@@ -305,15 +305,16 @@ def _words(texts: Iterable[str | None]) -> set[str]:
     return {w for t in texts if t for w in WORD.findall(t)}
 
 
-def allowed_words(prep: PeriodPrep) -> frozenset[str]:
-    """كلمات العرض المقرَّرة: قوالبه وتسميات المراحل والتمثيلات والاستدعاء، ورموز المعايير، ونصوص الأهداف المؤلَّفة."""
+def allowed_words(prep: PeriodPrep, items: PeriodItems | None = None) -> frozenset[str]:
+    """كلمات العرض المقرَّرة: قوالبه وتسميات المراحل والتمثيلات والاستدعاء، ورموز المعايير، ونصوص الأهداف المؤلَّفة، ونصوص
+    بنوده (`items` حين تخالف `period_items`: تهيئة شعبة معتمدة)."""
     templates = [re.sub(r"\{[^}]*\}", " ", t) for t in PERIOD_TEXT.values()]
     recalls = [
         recall_label(Recall(kind, "0", 1)) for kind in ("previous_lesson", "previous_period", "exit_review")
     ]
     recalls.append(recall_label(Recall("prior_knowledge")))
     authored = [p for o in prep.objectives if o.source == "authored" for p in o.parts]
-    items = period_items(prep)
+    items = items or period_items(prep)
     shown = (
         *items.formative.values(),
         *([items.exit] if items.exit else []),
@@ -341,10 +342,10 @@ def allowed_words(prep: PeriodPrep) -> frozenset[str]:
     )
 
 
-def s13_no_guide_text(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
+def s13_no_guide_text(deck: PeriodDeck, prep: PeriodPrep, items: PeriodItems | None = None) -> CheckResult:
     """لا نص دليل: كل كلمة في العرض من قوالبه أو من نص هدف مؤلَّف، ولا مقطع إلا لأمثلة الحصة في شرائح الأمثلة."""
     problems = []
-    allowed = allowed_words(prep)
+    allowed = allowed_words(prep, items)
     own = {e.n for e in prep.examples}
     for i, s in enumerate(deck.slides, 1):
         foreign = sorted(_words(s.texts) - allowed)
@@ -377,8 +378,9 @@ def check_deck(
     prep: PeriodPrep,
     clips: Sequence[ExampleClip],
     prep_results: Iterable[CheckResult],
+    items: PeriodItems | None = None,
 ) -> tuple[CheckResult, ...]:
-    """معايير العرض الآلية على النموذج بترتيب رموزها."""
+    """معايير العرض الآلية على النموذج بترتيب رموزها؛ `items` بنود العرض حين تخالف `period_items` كما بُني بها."""
     return (
         s1_input(deck, prep, clips, prep_results),
         s2_examples(deck, prep),
@@ -390,6 +392,6 @@ def check_deck(
         s9_direction(deck),
         s10_accessibility(deck, prep),
         s11_notes(deck),
-        s13_no_guide_text(deck, prep),
+        s13_no_guide_text(deck, prep, items),
         s16_item_graph(deck),
     )

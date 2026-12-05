@@ -35,8 +35,9 @@ from apps.papers.domain.remedial import StudentError, remedial_recipe
 from apps.papers.selectors import print_profile
 
 from . import selectors
+from .domain.adaptive_prep import PinnedTarget, effective_items, pin
 from .domain.calendar_engine import PlanningError
-from .domain.deck import DeckError, build_period_deck, school_key
+from .domain.deck import DeckError, build_period_deck, school_key, warmup_key
 from .domain.deck_checks import check_deck
 from .domain.feedback import ClassOutcome, Decision
 from .domain.item_results import Entry, clean_entries, mark
@@ -67,6 +68,7 @@ from .models import (
     PeriodPrepOverride,
     PrepReview,
     SectionStudent,
+    WarmupDecision,
 )
 from .pptx_checks import check_pptx
 from .pptx_export import build_period_pptx
@@ -516,10 +518,12 @@ def _deck_failure(results: Iterable[CheckResult]) -> str:
 
 
 def _prepared(
-    course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None
-) -> tuple[selectors.PreparedPeriod, list[Asset], str]:
-    """الحصة (بتحضير المعلم إن أُعطي) وأصولها ومفتاح ملفها؛ `PrepNotFoundError` لحصة مجهولة و`DeckError` برسالة عربية لما
-    يمنع البناء. لا يكتب شيئًا."""
+    course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None, section: str = ""
+) -> tuple[selectors.PreparedPeriod, list[Asset], str, tuple[PinnedTarget, ...]]:
+    """الحصة (بتحضير المعلم إن أُعطي) وأصولها ومفتاح ملفها وأهداف تهيئة الشعبة المعتمدة؛ `PrepNotFoundError` لحصة مجهولة
+    و`DeckError` برسالة عربية لما يمنع البناء. `section` شعبة المعلم: `SectionNotOwnedError` لغيرها قبل أي قراءة أخرى،
+    ومع قرار معتمد لاحقة `warmup_key`؛ بلا شعبة أو بلا قرار معتمد المفتاح كما هو. لا يكتب شيئًا."""
+    pins = selectors.warmup_pins(owner, course, lesson, k, section) if section else ()
     item = selectors.period_item(course, lesson, k, owner)
     if blocking_failures(item.checks):
         raise DeckError(f"تحضير الحصة لم يجتز معاييره الحاجبة: {_deck_failure(item.checks)}")
@@ -528,19 +532,26 @@ def _prepared(
     missing = sorted(set(numbers) - {a.number for a in assets if a.kind == "example"})
     if missing:
         raise DeckError(f"لا مقاطع منشورة للأمثلة {number_list(missing)} من الدرس {lesson}")
-    key = school_key(selectors.deck_key(item.prep, assets), selectors.deck_school(owner))
-    return item, assets, key
+    key = warmup_key(school_key(selectors.deck_key(item.prep, assets), selectors.deck_school(owner)), pins)
+    return item, assets, key, pins
 
 
-def prepare_deck(course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None) -> str:
-    """يتحقق من طلب عرض الحصة ويعيد مفتاح ملفه في التخزين."""
-    return _prepared(course, lesson, k, owner)[2]
+def prepare_deck(
+    course: str, lesson: str, k: int, owner: AbstractBaseUser | None = None, section: str = ""
+) -> str:
+    """يتحقق من طلب عرض الحصة (لشعبة المعلم إن أُعطيت) ويعيد مفتاح ملفه في التخزين."""
+    return _prepared(course, lesson, k, owner, section)[2]
 
 
-def record_deck_build(owner: AbstractBaseUser, course: str, lesson: str, k: int, key: str) -> None:
-    """يسجّل مفتاح آخر عرض طلبه المعلم للحصة (idempotent): مخالفته مفتاحَ تحضيره بعدُ تعني أن العرض قديم."""
+def record_deck_build(
+    owner: AbstractBaseUser, course: str, lesson: str, k: int, key: str, section: str = ""
+) -> None:
+    """يسجّل مفتاح آخر عرض طلبه المعلم للحصة (ولشعبته إن أُعطيت) (idempotent): مخالفته مفتاحَ تحضيره بعدُ تعني أن العرض
+    قديم."""
     record = Lesson.objects.get(course__slug=course, code=lesson)
-    DeckBuild.objects.update_or_create(owner=owner, lesson=record, k=k, defaults={"key": key})
+    DeckBuild.objects.update_or_create(
+        owner=owner, lesson=record, k=k, section=section, defaults={"key": key}
+    )
 
 
 def deck_state(key: str, storage: Storage | None = None) -> tuple[str, str]:
@@ -554,26 +565,33 @@ def deck_state(key: str, storage: Storage | None = None) -> tuple[str, str]:
 
 
 def build_period_deck_file(
-    course: str, lesson: str, k: int, storage: Storage | None = None, owner: AbstractBaseUser | None = None
+    course: str,
+    lesson: str,
+    k: int,
+    storage: Storage | None = None,
+    owner: AbstractBaseUser | None = None,
+    section: str = "",
 ) -> str:
     """يبني ملف PPTX للحصة ويضعه في التخزين تحت مفتاحه المشتق؛ idempotent: الملف الموجود لا يُعاد بناؤه.
 
     المدخل تحضير الحصة (المشترك، أو تحضير المعلم بتعديله) ومقاطع أمثلتها من طبقة الأصول، والتتمة القصيرة تُضمّ إلى ما قبلها
-    (`merge_short_continuations`) فتُرسم معه في شريحة واحدة. معايير النموذج (`check_deck`) ثم معايير الملف (`check_pptx`)
-    تُفحص قبل الكتابة، والحاجب الفاشل يُسجَّل سببًا في التخزين فتقرؤه الحالة ولا يُكتب ملف."""
+    (`merge_short_continuations`) فتُرسم معه في شريحة واحدة. ومع شعبة للمعلم اعتمد تهيئتها (M5.2) شريحتا التذكّر من
+    `effective_items` بمفتاح ملف خاص بها. معايير النموذج (`check_deck`) ثم معايير الملف (`check_pptx`) تُفحص قبل الكتابة
+    على البنود نفسها، والحاجب الفاشل يُسجَّل سببًا في التخزين فتقرؤه الحالة ولا يُكتب ملف."""
     storage = storage or get_storage()
-    item, assets, key = _prepared(course, lesson, k, owner)
+    item, assets, key, pins = _prepared(course, lesson, k, owner, section)
     if storage.exists(key):
         return key
     try:
         clips = selectors.clips_of(assets, storage)
-        deck = build_period_deck(item.prep, clips, merge_short_continuations(clips))
+        items = effective_items(item.prep, pins)
+        deck = build_period_deck(item.prep, clips, merge_short_continuations(clips), items)
         school = selectors.deck_school(owner)
-        if school_key(deck.key, school) != key:
+        if warmup_key(school_key(deck.key, school), pins) != key:
             raise DeckError("مقطع في التخزين لا يطابق تجزئته في فهرس الأصول")
         data = build_period_pptx(deck, school)
         results = (
-            *check_deck(deck, item.prep, clips, item.checks),
+            *check_deck(deck, item.prep, clips, item.checks, items),
             *check_pptx(data, build_period_pptx(deck, school)),
         )
         if blocking_failures(results):
@@ -610,6 +628,74 @@ def clear_deck_failure(key: str, storage: Storage | None = None) -> None:
     storage = storage or get_storage()
     if storage.exists(_error_key(key)):
         storage.delete(_error_key(key))
+
+
+# ───── اعتماد التهيئة المتكيّفة (M5.2، قرار المالك 2026-12-05) ─────
+
+
+class WarmupDecidedError(PlanningError):
+    """قرار تهيئة الحصة للشعبة نهائي: لا يُعكس."""
+
+
+class WarmupNotSuggestedError(PlanningError):
+    """لا اقتراح لتهيئة الحصة يُعتمد."""
+
+
+def warmup_target(course: str, lesson: str, k: int, section: str) -> str:
+    """هدف سجل التدقيق لتهيئة حصة شعبة: المقرر والدرس والحصة والشعبة، بلا طالب."""
+    return f"{course}/{lesson}/{k}/{section}"
+
+
+@transaction.atomic
+def decide_warmup(
+    owner: AbstractBaseUser,
+    course: str,
+    lesson: str,
+    k: int,
+    section: str,
+    approve: bool,
+    *,
+    request_id: str = "",
+) -> WarmupDecision:
+    """قرار المعلم في اقتراح تهيئة الحصة `k` لشعبته كله بضغطة: الاعتماد يحفظ لقطة أهداف الاقتراح الحالي (`pin`)، والرفض
+    يغلق الحصة للشعبة فلا اقتراح بعده. قرار واحد للحصة والشعبة: تكراره لا يغيّر شيئًا ويعيد السجل، وعكسه
+    `WarmupDecidedError`، والاعتماد بلا اقتراح `WarmupNotSuggestedError`.
+
+    `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، و`ResultsNotFoundError` لدرس مجهول، و`PrepNotFoundError`
+    لحصة ليست في خطته. السجل في AuditLog الحالة وعدد الأهداف بلا أسماء ولا أرقام قيد."""
+    status = WarmupDecision.Status.APPROVED if approve else WarmupDecision.Status.REJECTED
+    section, record, row = selectors.warmup_decision(owner, course, lesson, k, section)
+    created, targets = False, []
+    if row is None:
+        if approve:
+            suggestion = selectors.adaptive_warmup(owner, course, lesson, k, section)
+            if not suggestion.suggested:
+                raise WarmupNotSuggestedError(
+                    "لا اقتراح لتهيئة هذه الحصة يُعتمد: يبقى سؤالا التهيئة الافتراضيان"
+                )
+            targets = [asdict(target) for target in pin(suggestion)]
+        else:
+            selectors.period_item(course, lesson, k, owner)  # الحصة في خطة المعلم قبل حفظ رفضها
+        row, created = WarmupDecision.objects.get_or_create(
+            owner=owner,
+            section=section,
+            lesson=record,
+            k=k,
+            defaults={"status": status, "targets": targets, "decided_at": timezone.now()},
+        )
+    if row.status != status:
+        raise WarmupDecidedError(
+            f"قرار تهيئة الحصة {k} للشعبة {section} نهائي ({row.get_status_display()}): لا يُعكس"
+        )
+    if created:
+        record_audit(
+            action="warmup.decide",
+            actor=owner,
+            target=warmup_target(course, lesson, k, section),
+            payload={"status": status, "targets": len(targets)},
+            request_id=request_id,
+        )
+    return row
 
 
 # ───── تعديل المعلم لتحضير حصص درس (docs/lesson_prep_plan.md، المرحلة 6) ─────

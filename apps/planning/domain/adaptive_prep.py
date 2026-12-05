@@ -8,21 +8,30 @@
 والموضع الذي سؤاله الافتراضي هو سؤال المثال نفسه بصيغته (كبطاقة خروج الأمس حين تكون الأضعف) يبقى كما هو ولا يُعدّ اقتراحًا.
 
 بند المثال بصيغة بين مشتتاتها نوع الخطأ الأشيع للشعبة فيه، وإلا الرسم أولًا كالمعتاد، بأعداد تخالف ما رآه الطلاب وما في
-الحصة، ببذرة من المقرر والدرس والحصة والشعبة. الاقتراح واحد للحصة ولا يغيّر `period_items`: اعتماده وعرضه في M5.2، وكل هدف
-يحمل صيغته وبذرته الفعلية فيعيده `item_bank.exit_ticket_named` كما هو.
+الحصة، ببذرة من المقرر والدرس والحصة والشعبة. الاقتراح واحد للحصة ولا يغيّر `period_items`، وكل هدف يحمل صيغته وبذرته الفعلية
+فيعيده `item_bank.exit_ticket_named` كما هو.
+
+اعتماده (M5.2، قرار المالك 2026-12-05) لقطة أهدافه (`PinnedTarget`)، و`effective_warmup` المصدر الواحد لسؤالي التهيئة
+المستعملين فعلًا في عرض الشعبة وتحضيرها في Word: الافتراضي وفي كل موضع معتمد بنده المعاد بناؤه.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from apps.papers.domain.generators import ERROR_KINDS
-from apps.papers.domain.item_bank import Item, ItemBankError, example_variants, exit_ticket
+from apps.papers.domain.item_bank import (
+    Item,
+    ItemBankError,
+    example_variants,
+    exit_ticket,
+    exit_ticket_named,
+)
 
-from .check_items import SEED_TRIES, WARMUP_QUESTIONS, drawn, fits_slide, period_items
+from .check_items import SEED_TRIES, WARMUP_QUESTIONS, PeriodItems, drawn, fits_slide, period_items
 from .prep import PeriodPrep
 from .readiness import Reading
 
@@ -193,3 +202,67 @@ def suggest_warmup(
 def _same_question(default: Item, item: Item) -> bool:
     """البندان سؤال واحد: الدرس والمثال والصيغة نفسها (والأعداد وحدها تختلف)."""
     return (default.lesson, default.example, default.variant) == (item.lesson, item.example, item.variant)
+
+
+# ───── اعتماد الاقتراح (M5.2، قرار المالك 2026-12-05) ─────
+
+
+@dataclass(frozen=True)
+class PinnedTarget:
+    """هدف تهيئة معتمد كما حُفظ: موضعه ومثاله وصيغة بنده وبذرته وبصمته، وأعداد سببه حين اعتُمد (بلا أسماء)."""
+
+    position: int
+    lesson: str
+    example: int
+    variant: str
+    seed: int
+    fingerprint: str
+    kind: str | None = None
+    correct: int = 0
+    total: int = 0
+
+    @property
+    def identity(self) -> str:
+        """ما يعيّن البند وحده (لا أعداد السبب): منه لاحقة مفتاح عرض الشعبة."""
+        return f"{self.position}:{self.lesson}:{self.example}:{self.variant}:{self.seed}:{self.fingerprint}"
+
+
+def pin(suggestion: WarmupSuggestion) -> tuple[PinnedTarget, ...]:
+    """لقطة أهداف الاقتراح للاعتماد: صيغة كل بند وبذرته وبصمته كما عُرض."""
+    return tuple(
+        PinnedTarget(
+            position=t.position,
+            lesson=t.lesson,
+            example=t.example,
+            variant=t.variant,
+            seed=t.seed,
+            fingerprint=suggestion.warmup[t.position].fingerprint,
+            kind=t.kind,
+            correct=t.correct,
+            total=t.total,
+        )
+        for t in suggestion.targets
+    )
+
+
+def effective_warmup(prep: PeriodPrep, pins: Iterable[PinnedTarget]) -> tuple[Item, ...]:
+    """سؤالا التهيئة المستعملان فعلًا: الافتراضي (`period_items`)، وفي كل موضع معتمد بنده من صيغته وبذرته كما يضعه
+    `suggest_warmup`. الصيغة التي حُذفت (`ItemBankError`) يبقى موضعها على الافتراضي. بلا أهداف: الافتراضي نفسه."""
+    default = period_items(prep).warmup
+    warmup = list(default)
+    for target in sorted(pins, key=lambda p: p.position):
+        try:
+            item = exit_ticket_named(
+                prep.course, target.lesson, target.example, seed=target.seed, variant=target.variant
+            )
+        except ItemBankError:
+            continue
+        warmup[target.position : target.position + 1] = [item]
+    return default if warmup == list(default) else tuple(warmup)
+
+
+def effective_items(prep: PeriodPrep, pins: Iterable[PinnedTarget]) -> PeriodItems:
+    """بنود الحصة بسؤالي التهيئة المستعملين فعلًا؛ نسخة لا تمسّ المحفوظ في `period_items`، وبلا أهداف هو نفسه."""
+    base = period_items(prep)
+    warmup = effective_warmup(prep, pins)
+    return base if warmup is base.warmup else replace(base, warmup=warmup)

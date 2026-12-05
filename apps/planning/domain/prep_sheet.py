@@ -328,9 +328,9 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
     return tuple(rows)
 
 
-def _warmup_questions(prep: PeriodPrep) -> Asked:
-    """سؤالا التهيئة بإجابتيهما (بندا شريحتي التذكّر نفسهما)."""
-    items = period_items(prep).warmup
+def _warmup_questions(prep: PeriodPrep, warmup: Sequence[Item] | None = None) -> Asked:
+    """سؤالا التهيئة بإجابتيهما (بندا شريحتي التذكّر نفسهما)؛ `warmup` حين يخالف `period_items` (تهيئة شعبة معتمدة)."""
+    items = period_items(prep).warmup if warmup is None else warmup
     text = "".join(
         f" — السؤال {i}: {item_stem(item)} (الإجابة: {_answer_text(item)})" for i, item in enumerate(items, 1)
     )
@@ -397,12 +397,13 @@ def prep_sheet(
     standard_texts: Mapping[str, str] | None = None,
     competencies: tuple[str, ...] = (),
     core_values: tuple[str, ...] = (),
+    warmup: Sequence[Item] | None = None,
 ) -> PrepSheet:
     titles = {slug: s.title for slug, s in library.items()}
     stages = {s.name: s for s in prep.stages}
     examples = prep.practice_examples
     pages = [_example_ref(e) for e in examples]
-    warmup, warmup_graphs = _warmup_questions(prep)
+    warmup_text, warmup_graphs = _warmup_questions(prep, warmup)
     closing, closing_graphs = _closing(prep, library.get(stages["closing"].strategy or ""))
     return PrepSheet(
         course=prep.course,
@@ -426,7 +427,7 @@ def prep_sheet(
         main_sources="كتاب الطالب: " + "، ".join(pages) if pages else "كتاب الطالب",
         support_sources=SUPPORT_SOURCES,
         warmup=_activity(
-            f"{titles.get(stages['warmup'].strategy or '', '')}: {recall_label(prep.recall)}{warmup}"
+            f"{titles.get(stages['warmup'].strategy or '', '')}: {recall_label(prep.recall)}{warmup_text}"
             f" — مناقشة أهداف التعلم ({stages['objectives'].minutes} د)",
             library.get(stages["warmup"].strategy or ""),
         ),
