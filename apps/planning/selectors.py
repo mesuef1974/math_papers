@@ -53,6 +53,9 @@ from .domain.prep_checks import CheckResult, check_lesson, check_prep
 from .domain.prep_override import LessonOverride, OverrideError, parse_override
 from .domain.prep_sheet import PrepSheet, non_lesson_sheet, prep_sheet
 from .domain.readiness import Cell, Tally, readiness
+from .domain.review_plan import MIDTERM as REVIEW_MIDTERM
+from .domain.review_plan import NO_EXAM_DATE, exam_boundary, review_days
+from .domain.review_plan import review_plan as build_review_plan
 from .domain.semester_plan import (
     TermPlan,
     check_catalog,
@@ -60,6 +63,7 @@ from .domain.semester_plan import (
     parse_term_plan,
     plan_items,
     term_for_plan,
+    term_id,
 )
 from .domain.strategies import (
     DEFAULT_PERIOD_MINUTES,
@@ -236,21 +240,29 @@ def misconception_board(owner: AbstractBaseUser, course: str, lesson: str, secti
     }
 
 
-def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
-    """خريطة الجاهزية (M4.1): لكل خانة في جدول المواصفات ولكل شعبة من شعب المعلم وحده نسبة الصحيح من نتائج البنود بدرس
-    الخانة ومستواها (`domain.readiness`)؛ الخانة بلا نتيجة في شعبة `rate: None` («لم تُقَس») لا صفر. `ResultsNotFoundError`
-    لجدول مجهول. لا تتقيد بالجداول المعروضة للتوليد: الخريطة للقياس ولو لم تكتمل مولّدات دروس الجدول. أعداد بلا أسماء."""
-    record = Blueprint.objects.filter(slug=blueprint).select_related("course").first()
+def course_sections(owner: AbstractBaseUser, course: Course) -> list[str]:
+    """شعب المعلم في مقرر (قرار المالك 2026-12-05): ما لها نتيجة بند واحدة على الأقل في دروسه، فلا تظهر في خريطة جدوله
+    شعب مقرر آخر (`SectionStudent` بلا مقرر). الشعبة التي لم تُدخل لها نتيجة في المقرر بعد لا تظهر حتى تُدخل."""
+    rows = ItemResult.objects.filter(student__owner=owner, lesson__course=course).order_by("student__section")
+    return list(rows.values_list("student__section", flat=True).distinct())
+
+
+def _blueprint(slug: str) -> Blueprint:
+    record = Blueprint.objects.filter(slug=slug).select_related("course").first()
     if record is None:
-        raise ResultsNotFoundError(f"لا جدول مواصفات بالمعرّف {blueprint}")
+        raise ResultsNotFoundError(f"لا جدول مواصفات بالمعرّف {slug}")
+    return record
+
+
+def _blueprint_readiness(owner: AbstractBaseUser, record: Blueprint, sections: Sequence[str]) -> list:
+    """قياس خانات الجدول بترتيبها في `sections` من نتائج المعلم وحده في مقرر الجدول (`domain.readiness`)."""
     cells = [
         Cell(i.question_number, i.position, i.lesson.code, i.kind, i.marks, i.level or None)
         for i in record.items.select_related("lesson").order_by("question_number", "position")
     ]
-    sections = owned_sections(owner)
     rows = (
         ItemResult.objects.filter(student__owner=owner, lesson__course=record.course)
-        .filter(lesson__code__in={c.lesson for c in cells})
+        .filter(lesson__code__in={c.lesson for c in cells}, student__section__in=sections)
         .values("student__section", "lesson__code", "level")
         .annotate(total=Count("id"), correct=Count("id", filter=Q(correct=True)))
         .order_by()
@@ -258,6 +270,16 @@ def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
     tallies = [
         Tally(r["student__section"], r["lesson__code"], r["level"], r["correct"], r["total"]) for r in rows
     ]
+    return readiness(cells, tallies, sections)
+
+
+def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
+    """خريطة الجاهزية (M4.1): لكل خانة في جدول المواصفات ولكل شعبة من شعب المعلم في مقرر الجدول (`course_sections`) نسبة
+    الصحيح من نتائج البنود بدرس الخانة ومستواها (`domain.readiness`)؛ الخانة بلا نتيجة في شعبة `rate: None` («لم تُقَس»)
+    لا صفر. `ResultsNotFoundError` لجدول مجهول. لا تتقيد بالجداول المعروضة للتوليد: الخريطة للقياس ولو لم تكتمل مولّدات
+    دروس الجدول. أعداد بلا أسماء."""
+    record = _blueprint(blueprint)
+    sections = course_sections(owner, record.course)
     return {
         "blueprint": record.slug,
         "title": record.title,
@@ -276,7 +298,80 @@ def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
                     for section, r in m.sections.items()
                 },
             }
-            for m in readiness(cells, tallies, sections)
+            for m in _blueprint_readiness(owner, record, sections)
+        ],
+    }
+
+
+def review_plan(
+    owner: AbstractBaseUser, blueprint: str, section: str, today: date, periods: int | None = None
+) -> dict:
+    """خطة مراجعة شعبة المعلم قبل اختبار جدول المواصفات (M4.2، قرار المالك 2026-12-05، `domain.review_plan`): آخر `periods`
+    أيام تدريس قبل الاختبار من تقويم فصل الجدول (بلا إغلاق ولا يوم فاقد في الخطة الفصلية)، وما قبل `today` منها يسقط؛
+    `periods` افتراضيًا حصص مراجعة نطاق الاختبار في الخطة الفصلية (صفر بلا خطة). دقائقها موزعة على دروس الجدول بوزن درجة
+    خاناتها وضعف الشعبة فيها. `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى، و`ResultsNotFoundError` لجدول مجهول
+    أو فصل بلا تقويم. أعداد بلا أسماء."""
+    section = section.strip()
+    if not section or not SectionStudent.objects.filter(owner=owner, section=section).exists():
+        raise SectionNotOwnedError(f"الشعبة {section} ليست من شعبك")
+    if periods is not None and periods < 0:
+        raise ValueError("عدد حصص المراجعة سالب")
+    record = _blueprint(blueprint)
+    try:
+        term = calendar_terms(record.academic_year)[term_id(record.semester)]
+    except KeyError as exc:
+        raise ResultsNotFoundError(f"لا تقويم لفصل الجدول {record.slug}") from exc
+    try:
+        plan = term_plan(record.course.slug)
+    except KeyError:
+        plan = None
+    scope = REVIEW_MIDTERM if record.assessment == REVIEW_MIDTERM else "final"
+    if periods is None:
+        periods = plan.periods_of(f"review:{scope}") if plan else 0
+    teaching = term_for_plan(term, plan) if plan else term
+    lost = [Closure(d, d, "other", "يوم فاقد") for d in plan.lost_days] if plan else []
+    before = exam_boundary(term, record.assessment)
+    days = review_days(teaching, before, periods, today, lost) if before else ()
+    readings = [(m.cell, m.sections[section]) for m in _blueprint_readiness(owner, record, [section])]
+    built = build_review_plan(readings, days, periods, reason="" if before else NO_EXAM_DATE)
+    return {
+        "blueprint": record.slug,
+        "title": record.title,
+        "course": record.course.slug,
+        "assessment": record.assessment,
+        "section": section,
+        "exam_before": before.isoformat() if before else None,
+        "days": [d.isoformat() for d in built.days],
+        "requested": built.requested,
+        "shortfall": built.shortfall,
+        "reason": built.reason or None,
+        "periods": [
+            {
+                "date": p.day.isoformat(),
+                "blocks": [{"lesson": b.lesson, "minutes": b.minutes} for b in p.blocks],
+            }
+            for p in built.periods
+        ],
+        "lessons": [
+            {
+                "lesson": share.lesson,
+                "minutes": share.minutes,
+                "weight": float(share.weight),
+                "measured": share.measured,
+                "cells": [
+                    {
+                        "question": c.cell.question,
+                        "position": c.cell.position,
+                        "kind": c.cell.kind,
+                        "marks": c.cell.marks,
+                        "level": c.cell.level,
+                        "rate": c.reading.rate,
+                        "weakness": float(c.weakness),
+                    }
+                    for c in share.cells
+                ],
+            }
+            for share in built.lessons
         ],
     }
 
