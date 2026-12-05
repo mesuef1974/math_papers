@@ -7,7 +7,10 @@
 الشكل `1/X/<مقرر>/<درس>/<حصة>/<مثال>/<بذرة>/<طالب>/<مولّد>/<صيغة>:<توقيع>`: نص قصير يصلح لـ QR صغير تقرؤه الكاميرا.
 ولكل تخطيط إصداره وحقوله (M7.1 ب، قرار المالك 2026-12-05): الورقة العلاجية `2/R/<مقرر>/<درس>/<طالب>/<مولّد>` تعرّف
 صاحبها ودرسها وحدهما (`StudentSheet`)، فأجزاؤها مقالية بلا درجات تُختار من أخطاء وقت البناء، وبذرتها تجزئة فيها رقم القيد.
-رموز `1/X` المطبوعة تبقى بايتًا بايتًا وتُقرأ كما هي.
+ونسخة الطالب من ورقة محفوظة (M7.1 ب2، قرار المالك 2026-12-06) `3/Q/<ورقة>/<نموذج>/<طالب>/<مولّد>/<بصمة>`: رقم
+`SavedPaper` والنموذج (A أو B) والطالب وبصمة المولّد عند الطباعة وبصمة النسخة المطبوعة (`SavedCopy`)، فالورقة المعدَّلة
+بعد الطباعة أو النموذج ب الذي غيّر المولّد نسخته لا تُصحَّح بمفتاح غير مفتاحها (`apps/planning/student_copies.py`).
+رموز `1/X` و`2/R` المطبوعة تبقى بايتًا بايتًا وتُقرأ كما هي.
 التوقيع HMAC-SHA256 من `SECRET_KEY` بملح خاص عبر `signing.Signer` بلا ختم زمني (فالوصفة نفسها رمز واحد في PDF وWord
 وكل إعادة بناء، والورقة المطبوعة لا تنتهي)، مقصوصًا إلى 22 محرفًا (132 بتًا)، ومفاتيح `SECRET_KEY_FALLBACKS` تقبل
 الرمز القديم بعد تدوير المفتاح. الرمز المعدَّل أو المختلق أو المخالف للشكل `InvalidSheetCodeError` واحد بلا تفصيل.
@@ -27,8 +30,8 @@ SIGNATURE_CHARS = 22
 FIELD_SEP = "/"
 EXIT = "exit"
 REMEDIAL = "remedial"
-# الاختبار القصير والتجريبي (M7.1 ب) يضيفان نوعيهما وتخطيطهما (رقم الورقة المحفوظة والنموذج والطالب)
-KIND_CODES = {EXIT: "X", REMEDIAL: "R"}
+QUIZ = "quiz"  # نوع `SavedPaper` نفسه؛ والاختبار التجريبي (`exam`) يُضاف إلى تخطيط النسخ نفسه
+KIND_CODES = {EXIT: "X", REMEDIAL: "R", QUIZ: "Q"}
 KINDS = {code: kind for kind, code in KIND_CODES.items()}
 QR_ERROR = "m"  # تصحيح 15%: ثنية الورقة أو بقعة حبر لا تُفسد القراءة، والرمز يبقى صغيرًا
 QR_QUIET = 4  # المنطقة الهادئة حول الرمز بالوحدات (معيار QR)
@@ -37,8 +40,17 @@ _NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 _NUMBER = re.compile(r"0|[1-9][0-9]{0,9}")
 _GENERATOR = re.compile(r"[0-9a-f]{12}")
 _VARIANT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}")
+_FORM = re.compile(r"[AB]")
+_DIGEST = re.compile(r"[0-9a-f]{12}")
 # شكل كل حقل باسمه في أي تخطيط؛ الحقل العددي (`int`) بـ `_NUMBER`
-_FIELD_PATTERNS = {"course": _NAME, "lesson": _NAME, "generator": _GENERATOR, "variant": _VARIANT}
+_FIELD_PATTERNS = {
+    "course": _NAME,
+    "lesson": _NAME,
+    "generator": _GENERATOR,
+    "variant": _VARIANT,
+    "form": _FORM,
+    "digest": _DIGEST,
+}
 # الرمز كما يُطبع بأي تخطيط: يلتقطه قارئ نص Word أو صورة النص تحت QR، وعدد الحقول يفحصه تخطيط النوع
 CODE_PATTERN = re.compile(rf"[1-9]/[A-Z](?:/[A-Za-z0-9_.-]+){{3,8}}:[A-Za-z0-9_-]{{{SIGNATURE_CHARS}}}")
 
@@ -74,11 +86,24 @@ class StudentSheet:
     generator: str  # `generator_version(course)` عند الطباعة
 
 
-Recipe = SheetRecipe | StudentSheet
+@dataclass(frozen=True)
+class SavedCopy:
+    """نسخة طالب من ورقة محفوظة (الاختبار القصير): الورقة ونموذجها وصاحبها، وبصمتان تربطان الرمز بما طُبع فعلًا."""
+
+    kind: str  # نوع `SavedPaper` نفسه
+    paper: int  # رقم `SavedPaper` الداخلي: حذفها يُبطل الرمز
+    form: str  # A لقطة الورقة كما هي، وB المبني منها
+    student: int  # رقم صف `SectionStudent` الداخلي: لا اسم ولا رقم قيد
+    generator: str  # `generator_version(course)` عند الطباعة
+    digest: str  # أول 12 محرفًا من بصمة النسخة المطبوعة (`papers.services.copy_digest`)
+
+
+Recipe = SheetRecipe | StudentSheet | SavedCopy
 # إصدار كل تخطيط وأنواعه: حقل جديد أو ترتيب آخر تخطيط جديد بإصدار جديد، والرموز المطبوعة بالقديم تبقى تُقرأ به
-LAYOUTS: dict[str, tuple[type[SheetRecipe] | type[StudentSheet], frozenset[str]]] = {
+LAYOUTS: dict[str, tuple[type[Recipe], frozenset[str]]] = {
     "1": (SheetRecipe, frozenset({EXIT})),
     "2": (StudentSheet, frozenset({REMEDIAL})),
+    "3": (SavedCopy, frozenset({QUIZ})),
 }
 _VERSION_OF = {layout: version for version, (layout, _) in LAYOUTS.items()}
 

@@ -7,7 +7,7 @@ from datetime import date
 from celery import shared_task
 from django.contrib.auth import get_user_model
 
-from . import cover_pack, exit_cards, package_build, weekly_report
+from . import cover_pack, exit_cards, package_build, student_copies, weekly_report
 from .services import build_period_deck_file, run_class_pack
 
 
@@ -51,6 +51,13 @@ def build_exit_cards_task(job_id: str, owner_id: int, course: str, lesson: str, 
     """يبني بطاقات الخروج بأسماء شعبة المعلم ورموزها (M7.1) في مهمة الملف `job_id` (يستدعيها مسار
     `preps/…/exit-cards`). إعدادات العامل كالحزمة العلاجية؛ الملف في الكاش المشترك مهلته وحدها."""
     return exit_cards.run(job_id, owner_id, course, lesson, k, section)
+
+
+@shared_task(name="planning.build_student_copies")
+def build_student_copies_task(job_id: str, owner_id: int, pk: int, section: str, form: str) -> str:
+    """يبني ملف نسخ الطلاب من الاختبار القصير المحفوظ في مهمة الملف المسجَّلة (يستدعيها مسار `saved/<رقم>/copies`،
+    M7.1 ب2). إعدادات العامل كالحزمة العلاجية؛ الملف في الكاش المشترك مهلته وحدها."""
+    return student_copies.run(job_id, owner_id, pk, section, form)
 
 
 @shared_task(name="planning.build_guardian_report")

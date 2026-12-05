@@ -22,6 +22,7 @@ const papers = ref<Paper[]>([]);
 const bundle = ref<{ plan: BundleEntry[]; seed: number } | null>(null);
 const students = ref<string[]>([]);
 const codes = ref<SheetCodeData[]>([]);
+const keys = ref<Paper[]>([]);
 const error = ref("");
 const pack = ref<LessonPackage | null>(null);
 const guardian = ref<GuardianReports | null>(null);
@@ -37,6 +38,7 @@ onMounted(async () => {
       PdfRequest & {
         students?: string[];
         codes?: SheetCodeData[];
+        keys?: Paper[];
         package?: LessonPackage | null;
         guardian?: GuardianReports | null;
       }
@@ -49,6 +51,7 @@ onMounted(async () => {
     bundle.value = payload.bundle ?? null;
     students.value = payload.students ?? [];
     codes.value = payload.codes ?? [];
+    keys.value = payload.keys ?? [];
     pack.value = payload.package ?? null;
     guardian.value = payload.guardian ?? null;
     papers.value = payload.papers;
@@ -86,5 +89,6 @@ const hasMcq = () => papers.value.some((paper) => paper.questions.some((q) => q.
     :bubble="print.bubble && hasMcq()"
     :students="students"
     :codes="codes"
+    :keys="keys"
   />
 </template>

@@ -26,7 +26,7 @@ describe("exitCards store: بطاقات الخروج بأسماء الشعبة",
     get.mockResolvedValueOnce({ id: "e1", status: "done", error: "", filename: "x.docx" });
     const open = vi.fn();
     const store = useExitCardsStore();
-    const run = store.download("g10-s1", "3.1", 2, "10/3", "docx", open);
+    const run = store.download({ course: "g10-s1", lesson: "3.1", k: 2, section: "10/3" }, "docx", open);
     expect(post).toHaveBeenCalledWith("/preps/g10-s1/3.1/2/exit-cards", { section: "10/3", format: "docx" });
     expect(store.busy).toBe(true);
     await vi.advanceTimersByTimeAsync(POLL_MS);
@@ -41,10 +41,10 @@ describe("exitCards store: بطاقات الخروج بأسماء الشعبة",
     post.mockResolvedValue({ id: "e2", status: "error", error: "بطاقة خروج هذه الحصة بلا بند موضوعي، فلا رمز لها", filename: "" });
     const open = vi.fn();
     const store = useExitCardsStore();
-    await store.download("g10-s1", "3.1", 2, "10/3", "pdf", open);
+    await store.download({ course: "g10-s1", lesson: "3.1", k: 2, section: "10/3" }, "pdf", open);
     expect(store.error).toContain("بلا بند موضوعي");
     post.mockRejectedValue(new ApiError(403, "الشعبة ليست من شعبك"));
-    await store.download("g10-s1", "3.1", 2, "10/9", "pdf", open);
+    await store.download({ course: "g10-s1", lesson: "3.1", k: 2, section: "10/9" }, "pdf", open);
     expect(store.error).toContain("ليست من شعبك");
     expect(open).not.toHaveBeenCalled();
   });
@@ -54,7 +54,7 @@ describe("exitCards store: بطاقات الخروج بأسماء الشعبة",
     get.mockResolvedValue({ id: "e3", status: "done", error: "", filename: "x.pdf" });
     const open = vi.fn();
     const store = useExitCardsStore();
-    const run = store.download("g10-s1", "3.1", 2, "10/3", "pdf", open);
+    const run = store.download({ course: "g10-s1", lesson: "3.1", k: 2, section: "10/3" }, "pdf", open);
     store.reset();
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await run;

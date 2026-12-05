@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import EmptyState from "@/components/EmptyState.vue";
+import StudentCopiesPanel from "@/components/StudentCopiesPanel.vue";
 import { useAuthStore } from "@/stores/auth";
 import { usePapersStore } from "@/stores/papers";
 import { useSavedStore, type SavedSummary } from "@/stores/saved";
@@ -16,6 +17,8 @@ const renaming = ref<number | null>(null);
 const newTitle = ref("");
 const confirming = ref<number | null>(null);
 const busy = ref<number | null>(null);
+// نسخ الطلاب بأسمائهم ورموزهم (M7.1 ب2): للاختبار القصير وحده، لوحة تحت صف الورقة
+const copying = ref<number | null>(null);
 
 onMounted(() => {
   if (auth.canGenerate) void saved.load();
@@ -41,6 +44,10 @@ async function open(item: SavedSummary) {
   await router.push({ name: "home" });
 }
 
+function toggleCopies(item: SavedSummary) {
+  copying.value = copying.value === item.id ? null : item.id;
+}
+
 function startRename(item: SavedSummary) {
   renaming.value = item.id;
   newTitle.value = item.title;
@@ -64,6 +71,7 @@ async function remove(item: SavedSummary) {
   await saved.remove(item.id);
   busy.value = null;
   confirming.value = null;
+  if (copying.value === item.id) copying.value = null;
   if (papers.savedId === item.id) papers.savedId = null;
 }
 </script>
@@ -92,7 +100,8 @@ async function remove(item: SavedSummary) {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="item in saved.items" :key="item.id" :class="{ current: papers.savedId === item.id }">
+        <template v-for="item in saved.items" :key="item.id">
+        <tr :class="{ current: papers.savedId === item.id }">
           <td class="title-cell">
             <form v-if="renaming === item.id" class="rename" @submit.prevent="rename(item)">
               <input v-model="newTitle" class="input" maxlength="200" required aria-label="الاسم الجديد" />
@@ -112,6 +121,16 @@ async function remove(item: SavedSummary) {
             <button type="button" class="btn btn-primary btn-small" :disabled="busy === item.id" @click="open(item)">
               فتح
             </button>
+            <button
+              v-if="item.kind === 'quiz'"
+              type="button"
+              class="btn btn-secondary btn-small"
+              :aria-expanded="copying === item.id"
+              data-test="copies-toggle"
+              @click="toggleCopies(item)"
+            >
+              نسخ الطلاب
+            </button>
             <button type="button" class="btn btn-secondary btn-small" @click="startRename(item)">تسمية</button>
             <button
               type="button"
@@ -124,6 +143,10 @@ async function remove(item: SavedSummary) {
             </button>
           </td>
         </tr>
+        <tr v-if="copying === item.id" class="copies-row">
+          <td colspan="5"><StudentCopiesPanel :pk="item.id" /></td>
+        </tr>
+        </template>
       </tbody>
     </table>
   </div>
@@ -164,6 +187,9 @@ async function remove(item: SavedSummary) {
   flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
+}
+.copies-row td {
+  background: var(--color-surface-sunken);
 }
 .danger {
   color: var(--color-danger);

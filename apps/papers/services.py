@@ -788,6 +788,42 @@ def delete_saved_paper(user: AbstractBaseUser, pk: int) -> bool:
     return True
 
 
+# نسخ الطلاب من ورقة محفوظة (M7.1 ب2): النسخة المطبوعة وبصمتها من مصدر واحد، يطبعها ملف النسخ ويقرأ به الرمز
+COPY_KINDS = frozenset({SavedPaper.Kind.QUIZ})  # والاختبار التجريبي بطاقته التالية
+COPY_FORMS = ("A", "B")
+COPY_KIND_ONLY = "نسخ الطلاب للاختبار القصير المحفوظ وحده"
+COPY_FORM_B_FAILED = "تعذّر بناء النموذج ب من هذه الورقة المحفوظة بالمولّدات الحالية: اختر النموذج أ"
+
+
+class CopyError(ValueError):
+    """نسخة لا تُبنى من الورقة المحفوظة، برسالة تبلغ المعلم كما هي."""
+
+
+def copy_paper(row: SavedPaper, form: str) -> dict:
+    """نسخة الورقة المحفوظة بنموذجها: أ لقطتها كما حُفظت، وب مبني من لقطتها نفسها (`build_form_b`) فيتبع استبدالاتها
+    ولا يُعاد من البذرة. حتمي من اللقطة والمولّدات. `CopyError` لنوع بلا نسخ، أو لقطة ليست نموذجًا أ، أو نموذج ب لا
+    تبنيه المولّدات الحالية (لقطة قديمة أو صيغة أُزيلت)."""
+    if row.kind not in COPY_KINDS:
+        raise CopyError(COPY_KIND_ONLY)
+    if form not in COPY_FORMS:
+        raise CopyError(f"نموذج غير معروف: {form}")
+    snapshot = row.snapshot
+    if form == "A":
+        return snapshot
+    if snapshot.get("form", "A") != "A":
+        raise CopyError(COPY_FORM_B_FAILED)
+    try:
+        return build_form_b(snapshot, row.course.slug)
+    except (LookupError, TypeError, ValueError) as error:  # ومنها نفاد المحاولات (`ExhaustedError`)
+        raise CopyError(COPY_FORM_B_FAILED) from error
+
+
+def copy_digest(paper: dict) -> str:
+    """بصمة النسخة المطبوعة في رمزها (12 محرفًا ست عشريًا): النسخة نفسها بصمة واحدة، وأي تغيير فيها يغيّرها."""
+    canonical = json.dumps(paper, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+
+
 # حزمة كل أوراق العمل: عدد كل درس من وزنه في جدول المواصفات (4 + 2×الدرجات، بين 6 و12)،
 # والمستويات بنسبها في الجدول مع مسألة واحدة على الأقل من كل مستوى متاح، بترتيب سهل ثم متوسط ثم عليا.
 BUNDLE_MIN, BUNDLE_MAX = 6, 12
