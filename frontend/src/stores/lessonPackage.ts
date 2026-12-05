@@ -2,8 +2,10 @@ import { defineStore } from "pinia";
 import { api, API_BASE, ApiError } from "@/api/client";
 import { accessMessage } from "@/stores/papers";
 import { prepPath } from "@/stores/preps";
+import { sectionQuery } from "@/stores/sections";
 
-// باقة الحصة: فهرسها قبل التنزيل، وبناء ملفها مهمة خلفية تُستطلع حالتها ثم يُنزَّل من التطبيق.
+// باقة الحصة: فهرسها قبل التنزيل، وبناء ملفها مهمة خلفية تُستطلع حالتها ثم يُنزَّل من التطبيق. ومع شعبة للمعلم (M5.2)
+// `?section=` في الحالة والطلب والتنزيل: باقتها بعرضها وتحضيرها بتهيئتها المعتمدة، وبلا شعبة الروابط كما كانت.
 export const POLL_MS = 2000;
 export const MAX_POLLS = 300; // عشر دقائق: ملف لكل ورقة
 
@@ -28,6 +30,7 @@ function stop() {
 export const useLessonPackageStore = defineStore("lessonPackage", {
   state: () => ({
     path: "",
+    query: "", // لاحقة الشعبة؛ فارغة بلا شعبة
     status: "idle" as PackageStatus,
     detail: "",
     sheets: [] as string[],
@@ -41,7 +44,7 @@ export const useLessonPackageStore = defineStore("lessonPackage", {
     busy: (state) => state.sending || state.status === "pending",
     url: (state) =>
       state.path && (state.status === "ready" || state.status === "stale")
-        ? `${API_BASE}${state.path}/download`
+        ? `${API_BASE}${state.path}/download${state.query}`
         : "",
   },
   actions: {
@@ -50,9 +53,10 @@ export const useLessonPackageStore = defineStore("lessonPackage", {
       stop();
       this.$reset();
     },
-    async select(course: string, lesson: string, k: number) {
+    async select(course: string, lesson: string, k: number, section = "") {
       this.reset();
       this.path = `${prepPath(course, lesson, k)}/package`;
+      this.query = sectionQuery(section);
       await this.poll();
     },
     async request() {
@@ -64,7 +68,7 @@ export const useLessonPackageStore = defineStore("lessonPackage", {
       this.error = "";
       this.polls = 0;
       try {
-        const out = await api.post<PackageOut>(this.path, {});
+        const out = await api.post<PackageOut>(`${this.path}${this.query}`, {});
         if (mine === ticket) this.apply(out);
       } catch (error) {
         if (mine === ticket) this.fail(error, "تعذر طلب باقة الحصة.");
@@ -92,7 +96,7 @@ export const useLessonPackageStore = defineStore("lessonPackage", {
         return;
       }
       try {
-        const out = await api.get<PackageOut>(this.path);
+        const out = await api.get<PackageOut>(`${this.path}${this.query}`);
         if (mine === ticket) this.apply(out);
       } catch (error) {
         if (mine === ticket) this.fail(error, "تعذر قراءة حالة باقة الحصة.");

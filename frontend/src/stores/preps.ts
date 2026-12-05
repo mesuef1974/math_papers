@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { api, API_BASE, ApiError } from "@/api/client";
 import { useCoursesStore } from "@/stores/courses";
 import { accessMessage, type Graph } from "@/stores/papers";
+import { sectionQuery } from "@/stores/sections";
 import type { PaperLink } from "@/utils/paperLink";
 
 // تحضير الحصة: حصص الدروس بترتيب الخطة الفصلية، وتحضير الحصة المختارة بمعاييره، وتنزيله في Word بنموذج الوزارة.
@@ -161,8 +162,9 @@ export function prepPath(course: string, lesson: string, k: number): string {
 export const periodKey = (p: { lesson: string; k: number }) =>
   `${p.lesson}/${p.k}`;
 
-export function wordUrl(course: string, lesson: string, k: number): string {
-  return `${API_BASE}${prepPath(course, lesson, k)}/word`;
+// مع شعبة: سؤالا التهيئة من تهيئتها المعتمدة (M5.2)؛ وبلا شعبة الرابط كما كان.
+export function wordUrl(course: string, lesson: string, k: number, section = ""): string {
+  return `${API_BASE}${prepPath(course, lesson, k)}/word${sectionQuery(section)}`;
 }
 
 export const usePrepsStore = defineStore("preps", {
@@ -175,10 +177,14 @@ export const usePrepsStore = defineStore("preps", {
     saving: false,
     error: "",
     editError: "",
+    // شعبة المعلم المختارة لتنزيل Word والباقة ولوحة التهيئة؛ الفارغة «بلا شعبة» كما كان
+    section: "",
   }),
   getters: {
     url: (state) =>
-      state.sheet ? wordUrl(state.sheet.course, state.sheet.lesson, state.sheet.k) : "",
+      state.sheet
+        ? wordUrl(state.sheet.course, state.sheet.lesson, state.sheet.k, state.section)
+        : "",
   },
   actions: {
     async load() {

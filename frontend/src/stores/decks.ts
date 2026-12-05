@@ -16,8 +16,9 @@ export interface DeckPeriod extends PrepPeriod {
   stale: boolean;
 }
 
-export function periodQuery(course: string, lesson: string, k: number): URLSearchParams {
-  return new URLSearchParams({ course, lesson, k: String(k) });
+// `section` شعبة المعلم (M5.2): عرضها بتهيئتها المعتمدة؛ بلا شعبة لا يُرسل فيبقى الطلب كما كان.
+export function periodQuery(course: string, lesson: string, k: number, section = ""): URLSearchParams {
+  return new URLSearchParams({ course, lesson, k: String(k), ...(section ? { section } : {}) });
 }
 
 export type DeckStatus = "idle" | "pending" | "ready" | "failed";
@@ -34,8 +35,8 @@ function message(error: unknown, fallback: string): string {
   return accessMessage(error) ?? fallback;
 }
 
-export function downloadUrl(course: string, lesson: string, k: number): string {
-  return `${API_BASE}/decks/download?${periodQuery(course, lesson, k)}`;
+export function downloadUrl(course: string, lesson: string, k: number, section = ""): string {
+  return `${API_BASE}/decks/download?${periodQuery(course, lesson, k, section)}`;
 }
 
 export const useDecksStore = defineStore("decks", {
@@ -49,13 +50,17 @@ export const useDecksStore = defineStore("decks", {
     course: "",
     lesson: "",
     k: 0,
+    // الشعبة المختارة؛ تغييرها يلغي الحالة كتغيير الحصة (`select`)
+    section: "",
     timer: null as ReturnType<typeof setTimeout> | null,
     polls: 0,
   }),
   getters: {
     busy: (state) => state.status === "pending",
     url: (state) =>
-      state.status === "ready" ? downloadUrl(state.course, state.lesson, state.k) : "",
+      state.status === "ready"
+        ? downloadUrl(state.course, state.lesson, state.k, state.section)
+        : "",
   },
   actions: {
     async load() {
@@ -104,11 +109,12 @@ export const useDecksStore = defineStore("decks", {
           course: this.course,
           lesson: this.lesson,
           k: this.k,
+          ...(this.section ? { section: this.section } : {}),
         });
-        // الخادم سجّل هذا الطلب آخرَ عرض للحصة، فلم يعد قديمًا
-        const period = this.periods.find(
-          (p) => p.lesson === this.lesson && p.k === this.k,
-        );
+        // الخادم سجّل هذا الطلب آخرَ عرض للحصة، فلم يعد قديمًا؛ وعرض الشعبة يُسجَّل وحده فلا يمسّ قِدم المشترك
+        const period = this.section
+          ? undefined
+          : this.periods.find((p) => p.lesson === this.lesson && p.k === this.k);
         if (period) period.stale = false;
         this.apply(out);
       } catch (error) {
@@ -135,7 +141,7 @@ export const useDecksStore = defineStore("decks", {
       try {
         this.apply(
           await api.get<DeckOut>(
-            `/decks/status?${periodQuery(this.course, this.lesson, this.k)}`,
+            `/decks/status?${periodQuery(this.course, this.lesson, this.k, this.section)}`,
           ),
         );
       } catch (error) {

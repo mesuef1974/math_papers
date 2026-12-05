@@ -81,6 +81,36 @@ describe("decks store", () => {
     expect(store.url).toBe("");
   });
 
+  it("الشعبة المختارة تدخل الطلب والاستطلاع والتنزيل، ولا تمسّ قِدم العرض المشترك", async () => {
+    calls.post.mockResolvedValue(out("pending"));
+    calls.get.mockResolvedValue(out("ready"));
+    const store = useDecksStore();
+    store.periods = [
+      { lesson: "2.6", title: "", unit: 2, k: 2, n: 3, week: 4, status: "pass", examples: 2, clips: true, stale: true },
+    ];
+    store.section = "10/3";
+    store.select("2.6", 2);
+    await store.request();
+    expect(calls.post).toHaveBeenCalledWith("/decks/", { course: "g10-s1", lesson: "2.6", k: 2, section: "10/3" });
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(calls.get).toHaveBeenCalledWith("/decks/status?course=g10-s1&lesson=2.6&k=2&section=10%2F3");
+    expect(store.url).toBe("/api/v1/decks/download?course=g10-s1&lesson=2.6&k=2&section=10%2F3");
+    expect(store.periods[0].stale).toBe(true); // عرض الشعبة يُسجَّل وحده
+  });
+
+  it("بلا شعبة لا يُرسل حقلها ويزول قِدم العرض المطلوب", async () => {
+    calls.post.mockResolvedValue(out("ready"));
+    const store = useDecksStore();
+    store.periods = [
+      { lesson: "2.6", title: "", unit: 2, k: 2, n: 3, week: 4, status: "pass", examples: 2, clips: true, stale: true },
+    ];
+    store.select("2.6", 2);
+    await store.request();
+    expect(calls.post.mock.calls[0][1]).not.toHaveProperty("section");
+    expect(store.url).not.toContain("section");
+    expect(store.periods[0].stale).toBe(false);
+  });
+
   it("رفض 422 يظهر رسالته العربية ولا يبقى معلقًا", async () => {
     calls.post.mockRejectedValue(new ApiError(422, "لا مقاطع منشورة للأمثلة 1، 2 من الدرس 2.6"));
     const store = useDecksStore();

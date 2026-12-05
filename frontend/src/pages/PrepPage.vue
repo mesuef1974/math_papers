@@ -8,6 +8,8 @@ import LetteredGraph from "@/components/LetteredGraph.vue";
 import ObjectiveEditor from "@/components/ObjectiveEditor.vue";
 import PrepOverridePanel from "@/components/PrepOverridePanel.vue";
 import LessonPackagePanel from "@/components/LessonPackagePanel.vue";
+import SectionSelect from "@/components/SectionSelect.vue";
+import WarmupPanel from "@/components/WarmupPanel.vue";
 import {
   usePrepObjectives,
   type ObjectiveDraft,
@@ -24,13 +26,16 @@ import {
   type SharedObjective,
   type SuggestionStatus,
 } from "@/stores/preps";
+import { useWarmupStore } from "@/stores/warmup";
 import { isolateNumberRanges } from "@/utils/bidi";
 import { paperRoute } from "@/utils/paperLink";
 
 // تحضير الحصة: المعلم يختار حصة من حصص الخطة بترتيبها، فيرى تحضيرها بمراحله ومعاييره، وينزّله Word بنموذج الوزارة.
 // الهدف الذي لم تُعتمد نصوص وحدته يظهر «معلَّقًا» بوصف مختصر يكمله المعلم. حصة غير الدرس (تهيئة، اختبار قصير، مراجعة،
 // اختبار، مشروع، دعم) تحضيرها مشترك بأنشطتها وروابط أوراقها في «أوراق»، بلا أهداف ولا تعديل.
+// اختيار الشعبة (M5.2) واحد لتنزيل Word وباقة الحصة ولوحة تهيئة الشعبة؛ «بلا شعبة» كل شيء كما كان.
 const preps = usePrepsStore();
+const warmup = useWarmupStore();
 const courses = useCoursesStore();
 const auth = useAuthStore();
 const route = useRoute();
@@ -160,7 +165,8 @@ watch(selected, (value, previous) => {
     <h1>تحضير الحصص</h1>
     <p class="lead">
       اختر حصة من حصص الخطة الفصلية بترتيبها، فترى تحضيرها بمراحله وأزمنتها
-      ومعاييره، وتنزّله ملف Word بنموذج الوزارة.
+      ومعاييره، وتنزّله ملف Word بنموذج الوزارة. واختر شعبتك لترى اقتراح تهيئتها
+      من نتائجها وتقرّره، فيدخل المعتمد ملف Word وباقة الحصة.
     </p>
   </header>
 
@@ -196,10 +202,25 @@ watch(selected, (value, previous) => {
           </optgroup>
         </select>
       </label>
+      <SectionSelect
+        v-model="preps.section"
+        :disabled="preps.opening || preps.saving"
+      />
       <a v-if="sheet" class="btn btn-primary" :href="preps.url" download>
-        <AppIcon name="print" />نزّل Word بنموذج الوزارة
+        <AppIcon name="print" />نزّل Word بنموذج الوزارة<template
+          v-if="preps.section"
+        >
+          للشعبة <bdi>{{ preps.section }}</bdi></template
+        >
       </a>
     </form>
+    <WarmupPanel
+      v-if="sheet && isLesson && preps.section"
+      :course="sheet.course"
+      :lesson="sheet.lesson"
+      :k="sheet.k"
+      :section="preps.section"
+    />
   </div>
 
   <article v-if="sheet" class="panel prep" aria-live="polite">
@@ -449,6 +470,8 @@ watch(selected, (value, previous) => {
       :lesson="sheet.lesson"
       :k="sheet.k"
       :version="sheet"
+      :section="preps.section"
+      :decision="warmup.decision"
     />
 
     <PrepOverridePanel
@@ -498,6 +521,10 @@ watch(selected, (value, previous) => {
 }
 .form .field {
   flex: 1 1 320px;
+}
+/* اختيار الشعبة أضيق من اختيار الحصة */
+.form .section {
+  flex: 0 1 200px;
 }
 .prep {
   margin-block-start: var(--space-4);

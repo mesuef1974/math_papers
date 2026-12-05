@@ -470,6 +470,58 @@ describe("PrepPage", () => {
     });
   });
 
+  it("بلا شعبة للمعلم لا يظهر اختيارها ولا لوحة التهيئة", async () => {
+    const wrapper = mount(PrepPage);
+    await flushPromises();
+    expect(wrapper.find('select[name="section"]').exists()).toBe(false);
+    expect(wrapper.find("#warmup-title").exists()).toBe(false);
+  });
+
+  it("الشعبة المختارة تدخل رابط Word والباقة وتُظهر لوحة تهيئتها فوق التحضير", async () => {
+    const warmupState = {
+      course: "g10-s1",
+      lesson: "1.2",
+      k: 1,
+      section: "10/3",
+      decision: null,
+      decided_at: null,
+      suggested: false,
+      reason: "no_results",
+      digest: "",
+      targets: [],
+    };
+    get.mockImplementation((url: string) => {
+      if (url === "/results/sections") return Promise.resolve(["10/1", "10/3"]);
+      if (url.includes("/warmup")) return Promise.resolve(warmupState);
+      if (url.includes("/package")) return Promise.resolve({ status: "idle", detail: "", sheets: [], notes: [] });
+      return Promise.resolve(url.endsWith("/1.2/1") ? sheet : periods);
+    });
+    const wrapper = mount(PrepPage);
+    await flushPromises();
+    const select = wrapper.find('select[name="section"]');
+    expect(select.findAll("option").map((o) => o.text())).toEqual(["بلا شعبة", "10/1", "10/3"]);
+    expect(wrapper.find("#warmup-title").exists()).toBe(false);
+
+    await select.setValue("10/3");
+    await flushPromises();
+    expect(wrapper.find("a.btn-primary").attributes("href")).toBe(
+      "/api/v1/preps/g10-s1/1.2/1/word?section=10%2F3",
+    );
+    expect(get).toHaveBeenCalledWith("/preps/g10-s1/1.2/1/warmup?section=10%2F3");
+    expect(get).toHaveBeenCalledWith("/preps/g10-s1/1.2/1/package?section=10%2F3");
+    const panel = wrapper.find("#warmup-title");
+    expect(panel.exists()).toBe(true);
+    // اللوحة في لوحة الاختيار والتنزيل فوق التحضير لا داخله
+    expect(panel.element.closest("article")).toBeNull();
+    expect(wrapper.find('[data-test="warmup-reason"]').text()).toContain("لا نتائج للشعبة");
+
+    await wrapper.find('select[name="section"]').setValue("");
+    await flushPromises();
+    expect(wrapper.find("a.btn-primary").attributes("href")).toBe("/api/v1/preps/g10-s1/1.2/1/word");
+    expect(wrapper.find("#warmup-title").exists()).toBe(false);
+    expect(get).toHaveBeenLastCalledWith("/preps/g10-s1/1.2/1/package");
+  });
+
   it("بلا صلاحية لا يطلب شيئًا", async () => {
     useAuthStore().user = { id: 1, username: "t", is_staff: false, admin_url: "", permissions: [] };
     const wrapper = mount(PrepPage);

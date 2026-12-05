@@ -3,18 +3,21 @@ import { onBeforeUnmount, watch } from "vue";
 import { useLessonPackageStore } from "@/stores/lessonPackage";
 
 // باقة الحصة: محتواها قبل التنزيل، ثم طلب بنائها وتنزيلها. `version` يتغير مع تعديل التحضير فتُقرأ الحالة من جديد.
+// `section` شعبة المعلم (M5.2) و`decision` قراره في تهيئتها: اعتمادها يغيّر عرض الباقة وتحضيرها فتُقرأ الحالة من جديد.
 const props = defineProps<{
   course: string;
   lesson: string;
   k: number;
   version?: unknown;
+  section?: string;
+  decision?: string | null;
 }>();
 
 const pack = useLessonPackageStore();
 
 watch(
-  () => [props.course, props.lesson, props.k, props.version],
-  () => void pack.select(props.course, props.lesson, props.k),
+  () => [props.course, props.lesson, props.k, props.version, props.section, props.decision],
+  () => void pack.select(props.course, props.lesson, props.k, props.section ?? ""),
   { immediate: true },
 );
 onBeforeUnmount(() => pack.reset());

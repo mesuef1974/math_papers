@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AppIcon from "@/components/AppIcon.vue";
 import CourseSelect from "@/components/CourseSelect.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import SectionSelect from "@/components/SectionSelect.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useCoursesStore } from "@/stores/courses";
 import { type DeckPeriod, useDecksStore } from "@/stores/decks";
 
 // عروض الحصص: المعلم يختار حصة من حصص الدروس، فيُبنى في الخادم عرضها من تحضيرها ومقاطع أمثلتها المنشورة، ثم ينزّل ملف PPTX.
+// ومع شعبة من شعبه (M5.2) عرضها بتهيئتها المعتمدة من صفحة التحضير؛ «بلا شعبة» العرض المشترك كما كان.
 const decks = useDecksStore();
 const courses = useCoursesStore();
 const auth = useAuthStore();
@@ -64,6 +66,12 @@ function changed() {
   if (current.value) decks.select(current.value.lesson, current.value.k);
 }
 
+// تغيير الشعبة كتغيير الحصة: لا يبقى رابط عرض شعبة أخرى ولا استطلاعه.
+function sectionChanged(section: string) {
+  decks.section = section;
+  changed();
+}
+
 async function build() {
   if (!current.value) return;
   decks.select(current.value.lesson, current.value.k);
@@ -78,7 +86,8 @@ async function build() {
     <p class="lead">
       اختر الحصة، فيُبنى عرضها من تحضيرها: أهدافها وأمثلة الكتاب وحلولها والتدريب
       والفحص والواجب، وجانب المعلم في ملاحظات المتحدث. تنزّله ملف PowerPoint يُعرض
-      من اليمين لليسار.
+      من اليمين لليسار. واختر شعبتك ليُبنى عرضها بتهيئتها التي اعتمدتها في صفحة
+      التحضير.
     </p>
   </header>
 
@@ -119,6 +128,11 @@ async function build() {
           </optgroup>
         </select>
       </label>
+      <SectionSelect
+        :model-value="decks.section"
+        :disabled="decks.busy"
+        @update:model-value="sectionChanged"
+      />
       <button
         type="submit"
         class="btn btn-primary"
@@ -146,6 +160,9 @@ async function build() {
         العرض جاهز: الدرس <bdi dir="ltr">{{ decks.lesson }}</bdi><template
           v-if="built"
           >، الحصة {{ built.k }} من {{ built.n }}</template
+        ><template v-if="decks.section"
+          >، للشعبة <bdi>{{ decks.section }}</bdi> (بتهيئتها إن اعتمدتَها في
+          صفحة التحضير)</template
         >.
       </p>
       <a class="btn btn-primary" :href="decks.url" download
@@ -172,6 +189,10 @@ async function build() {
 }
 .form .field {
   flex: 1 1 280px;
+}
+/* اختيار الشعبة أضيق من اختيار الحصة */
+.form .section {
+  flex: 0 1 200px;
 }
 .status {
   margin-block-start: var(--space-4);
