@@ -247,6 +247,16 @@ def course_sections(owner: AbstractBaseUser, course: Course) -> list[str]:
     return list(rows.values_list("student__section", flat=True).distinct())
 
 
+def readiness_blueprints() -> list[Blueprint]:
+    """جداول المواصفات كلها لصفحة الجاهزية (M4.3) بمقرراتها، مرتبة بالصف ثم ترتيب الجدول: الخريطة للقياس ولو لم تكتمل
+    مولّدات دروس الجدول، وجاهزيته للتوليد تُحسب في طبقة المسار."""
+    return list(
+        Blueprint.objects.select_related("course").order_by(
+            "course__grade", "course__slug", "-academic_year", "semester", "assessment", "slug"
+        )
+    )
+
+
 def _blueprint(slug: str) -> Blueprint:
     record = Blueprint.objects.filter(slug=slug).select_related("course").first()
     if record is None:
@@ -285,6 +295,7 @@ def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
         "title": record.title,
         "course": record.course.slug,
         "sections": sections,
+        "lesson_titles": dict(record.items.values_list("lesson__code", "lesson__title").distinct()),
         "cells": [
             {
                 "question": m.cell.question,
@@ -294,7 +305,7 @@ def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
                 "marks": m.cell.marks,
                 "level": m.cell.level,
                 "sections": {
-                    section: {"rate": r.rate, "correct": r.correct, "total": r.total}
+                    section: {"rate": r.rate, "correct": r.correct, "total": r.total, "mastery": r.mastery}
                     for section, r in m.sections.items()
                 },
             }

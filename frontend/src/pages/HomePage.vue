@@ -13,7 +13,7 @@ import { useCoursesStore } from "@/stores/courses";
 import CourseSelect from "@/components/CourseSelect.vue";
 import { LEVEL_NAMES, PURPOSE_LEVEL, PURPOSE_NAMES, usePapersStore, type Level, type Purpose } from "@/stores/papers";
 import { paperPrefill, type PaperPrefill } from "@/utils/paperLink";
-import { usePdfStore, type PdfRequest } from "@/stores/pdf";
+import { paperRequest, usePdfStore, type PdfRequest } from "@/stores/pdf";
 import { usePrintStore } from "@/stores/print";
 import { useSavedStore } from "@/stores/saved";
 
@@ -48,15 +48,11 @@ const view = ref<"paged" | "sheet" | "pdf">("paged");
 // طلب ملف الخادم (PDF وWord والمعاينة): النماذج المعروضة كما هي مع ترويسة المعلم وحقول هذه الطباعة وخياراتها.
 const serverRequest = computed<PdfRequest | null>(() =>
   store.paper || store.bundle
-    ? {
-        papers: store.bundle ?? forms.value,
-        profile: print.profile,
-        date: print.date,
-        section: print.section,
-        show_key: print.showKey,
-        bubble: !store.bundle && print.bubble && hasMcq.value,
-        bundle: store.bundle ? { plan: store.bundlePlan, seed: store.bundleSeed } : null,
-      }
+    ? paperRequest(
+        store.bundle ?? forms.value,
+        print,
+        store.bundle ? { plan: store.bundlePlan, seed: store.bundleSeed } : null,
+      )
     : null,
 );
 

@@ -16,6 +16,12 @@ export const router = createRouter({
       meta: { title: "لوحة سوء الفهم" },
     },
     {
+      path: "/readiness",
+      name: "readiness",
+      component: () => import("@/pages/ReadinessPage.vue"),
+      meta: { title: "صفحة الجاهزية" },
+    },
+    {
       path: "/results/entry",
       name: "results-entry",
       component: () => import("@/pages/ResultsEntryPage.vue"),

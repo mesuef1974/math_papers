@@ -367,3 +367,15 @@ def test_exam_boundary_and_review_days_follow_the_calendar():
     assert rp.review_days(term, date(2027, 3, 21), 4, date(2027, 3, 1), lost) == expected
     assert rp.review_days(term, date(2027, 3, 21), 4, date(2027, 3, 16), lost) == expected[2:]
     assert rp.review_days(term, date(2027, 3, 21), 0, date(2027, 3, 1), lost) == ()
+
+
+def test_reading_mastery_uses_the_feedback_thresholds():
+    """فئة الخانة في صفحة الجاهزية بعتبتي حلقة ما بعد الحصة نفسيهما (مصدر واحد)، و«لم تُقَس» بلا فئة."""
+    from apps.planning.domain.feedback import DEVELOPING_AT, MASTERED_AT, mastery_level
+
+    assert Reading(0, 0).mastery is None
+    for correct, total in [(4, 5), (3, 5), (1, 2), (2, 5), (0, 3), (5, 5)]:
+        assert Reading(correct, total).mastery == mastery_level(correct / total)
+    assert Reading(4, 5).mastery == "mastered" and MASTERED_AT == 0.8
+    assert Reading(1, 2).mastery == "developing" and DEVELOPING_AT == 0.5
+    assert Reading(2, 5).mastery == "not_yet"

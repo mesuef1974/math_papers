@@ -23,6 +23,9 @@
 - POST /remedial-packs/<مقرر>/<درس>             يطلب الحزمة العلاجية لشعبة المعلم (مهمة خلفية)؛ 503 بلا وسيط في الإنتاج
 - GET  /remedial-packs/<مقرر>/<درس>?section=    حالتها: idle | pending | ready | failed
 - GET  /remedial-packs/<مقرر>/<درس>/download?section=  ملف PDF من التطبيق، بمفتاح يشتقه الخادم
+- GET  /readiness                     جداول المواصفات بجاهزيتها للتوليد (صفحة الجاهزية)
+- GET  /readiness/<جدول>              خريطة الجاهزية: خانة × شعبة من شعب المعلم في مقرر الجدول
+- GET  /readiness/<جدول>/review?section=&periods=  خطة مراجعة شعبة المعلم قبل الاختبار؛ 403 لشعبة ليست له
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from dataclasses import asdict
 from datetime import datetime
 
 from django.http import HttpRequest, HttpResponse
+from django.utils import timezone
 from ninja import Field, Query, Router, Schema
 from ninja.errors import HttpError
 from ninja.throttling import UserRateThrottle
@@ -40,6 +44,8 @@ from ninja.throttling import UserRateThrottle
 from apps.assets.storage import StorageError, get_storage
 from apps.core.middleware import request_id_of
 from apps.core.services import record_audit
+from apps.curriculum.models import AssessmentSlot
+from apps.papers import services as paper_services
 from apps.papers.access import TeacherAuth
 from apps.papers.api import GraphOut
 from apps.papers.domain.item_bank import OPTION_COUNT
@@ -495,12 +501,21 @@ def record_results(request: HttpRequest, course: str, lesson: str, payload: Sect
 def _read_section(
     request: HttpRequest, response: HttpResponse, scope: str, read, counts, *where: str
 ) -> dict:
-    """قراءة بيانات شعبة في درس: 403 لشعبة ليست للمعلم و404 لدرس مجهول، وكل قراءة وكل رفض في سجل التدقيق بالأعداد
-    وحدها (`counts`) بلا أسماء ولا أرقام قيد، والرد لا يُخزَّن."""
+    """قراءة بيانات شعبة في درس: 403 لشعبة ليست للمعلم و404 لدرس مجهول (`_audited_read`)."""
     course, lesson, section = where
     target = services.results_target(course, lesson, section.strip()[:40])
+    return _audited_read(
+        request, response, scope, target, lambda: read(request.user, course, lesson, section), counts
+    )
+
+
+def _audited_read(
+    request: HttpRequest, response: HttpResponse, scope: str, target: str, read, counts
+) -> dict:
+    """قراءة مدققة لبيانات شعب المعلم: 403 لشعبة ليست له و404 لما لا يوجد، وكل قراءة وكل رفض في سجل التدقيق بالأعداد
+    وحدها (`counts`) بلا أسماء ولا أرقام قيد، والرد لا يُخزَّن."""
     try:
-        data = read(request.user, course, lesson, section)
+        data = read()
     except selectors.SectionNotOwnedError as error:
         record_audit(
             action=f"{scope}.denied", actor=request.user, target=target, request_id=request_id_of(request)
@@ -612,6 +627,163 @@ def misconception_board(request: HttpRequest, response: HttpResponse, course: st
         course,
         lesson,
         section,
+    )
+
+
+# ───── صفحة الجاهزية (M4.3) ─────
+
+MAX_REVIEW_PERIODS = 100  # سقف حصص المراجعة التي يطلبها المعلم: أيام تدريس الفصل كله دونه
+
+
+class ReadinessBlueprintOut(Schema):
+    """جدول مواصفات في صفحة الجاهزية. `ready`: يُعرض للتوليد؛ غير الجاهز خريطته للقياس وحدها بلا تنزيل اختبار."""
+
+    slug: str
+    title: str
+    course: str
+    course_title: str
+    assessment: str
+    assessment_label: str
+    total_marks: int
+    is_forecast: bool
+    ready: bool
+
+
+class ReadingOut(Schema):
+    rate: float | None  # None: «لم تُقَس»، لا صفر
+    correct: int
+    total: int
+    mastery: str | None  # mastered | developing | not_yet بعتبتي `feedback.mastery_level`، وNone حين لم تُقَس
+
+
+class ReadinessCellOut(Schema):
+    question: int
+    position: int
+    lesson: str
+    kind: str
+    kind_label: str
+    marks: int
+    level: str | None
+    sections: dict[str, ReadingOut]
+
+    @staticmethod
+    def resolve_kind_label(obj) -> str:
+        return AssessmentSlot.Kind(obj["kind"]).label
+
+
+class ReadinessMapOut(Schema):
+    blueprint: str
+    title: str
+    course: str
+    sections: list[str]
+    lesson_titles: dict[str, str]
+    cells: list[ReadinessCellOut]
+
+
+class ReviewQuery(Schema):
+    section: str = Field(max_length=40)
+    periods: int | None = Field(None, ge=0, le=MAX_REVIEW_PERIODS)
+
+
+class ReviewBlockOut(Schema):
+    lesson: str
+    minutes: int
+
+
+class ReviewPeriodOut(Schema):
+    date: str
+    blocks: list[ReviewBlockOut]
+
+
+class ReviewCellOut(Schema):
+    question: int
+    position: int
+    kind: str
+    marks: int
+    level: str | None
+    rate: float | None
+    weakness: float
+
+
+class ReviewLessonOut(Schema):
+    lesson: str
+    minutes: int
+    weight: float
+    measured: bool
+    cells: list[ReviewCellOut]
+
+
+class ReviewPlanOut(Schema):
+    blueprint: str
+    title: str
+    course: str
+    assessment: str
+    section: str
+    exam_before: str | None
+    days: list[str]
+    requested: int
+    shortfall: int
+    reason: str | None
+    periods: list[ReviewPeriodOut]
+    lessons: list[ReviewLessonOut]
+
+
+@router.get("readiness", response=list[ReadinessBlueprintOut])
+def readiness_blueprints(request: HttpRequest):
+    """جداول المواصفات كلها بجاهزيتها للتوليد (`papers.services.blueprint_ready`): الخريطة لكل جدول، والتنزيل للجاهز."""
+    ready = {row.slug for row in paper_services.ready_blueprints()}
+    return [
+        {
+            "slug": row.slug,
+            "title": row.title,
+            "course": row.course.slug,
+            "course_title": row.course.title,
+            "assessment": row.assessment,
+            "assessment_label": row.get_assessment_display(),
+            "total_marks": row.total_marks,
+            "is_forecast": row.is_forecast,
+            "ready": row.slug in ready,
+        }
+        for row in selectors.readiness_blueprints()
+    ]
+
+
+@router.get("readiness/{blueprint}", response=ReadinessMapOut)
+def readiness_map(request: HttpRequest, response: HttpResponse, blueprint: str):
+    """خريطة الجاهزية لشعب المعلم في مقرر الجدول (`selectors.readiness_map`)؛ 404 لجدول مجهول. السجل أعداد بلا أسماء."""
+    return _audited_read(
+        request,
+        response,
+        "readiness",
+        services.readiness_target(blueprint[:64]),
+        lambda: selectors.readiness_map(request.user, blueprint),
+        lambda data: {
+            "sections": len(data["sections"]),
+            "cells": len(data["cells"]),
+            "measured": sum(
+                1 for cell in data["cells"] if any(r["total"] for r in cell["sections"].values())
+            ),
+        },
+    )
+
+
+@router.get("readiness/{blueprint}/review", response=ReviewPlanOut)
+def readiness_review(request: HttpRequest, response: HttpResponse, blueprint: str, query: Query[ReviewQuery]):
+    """خطة مراجعة شعبة المعلم قبل اختبار الجدول (`selectors.review_plan`) من اليوم بتوقيت الخادم؛ 403 لشعبة ليست له
+    (ويُسجَّل)، و404 لجدول مجهول أو فصل بلا تقويم. السجل أعداد بلا أسماء."""
+    return _audited_read(
+        request,
+        response,
+        "readiness.review",
+        services.readiness_target(blueprint[:64], query.section.strip()[:40]),
+        lambda: selectors.review_plan(
+            request.user, blueprint, query.section, timezone.localdate(), query.periods
+        ),
+        lambda data: {
+            "requested": data["requested"],
+            "days": len(data["days"]),
+            "lessons": len(data["lessons"]),
+        },
     )
 
 
