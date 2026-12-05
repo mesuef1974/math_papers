@@ -17,6 +17,7 @@ from sympy.parsing.sympy_parser import (
     standard_transformations,
 )
 
+from apps.curriculum.courses import GRADE10_SLUG
 from apps.knowledge.domain.contract import read_source
 from apps.papers.domain.context_approvals import APPROVALS
 from apps.papers.domain.contexts import (
@@ -38,6 +39,7 @@ from apps.papers.tests.test_mcq_wording import constructive
 SEEDS = range(400)
 MIN_ACCEPTED = 10  # أضيق القوالب يقبل نحو مسألة من اثنتين وعشرين، فيقبل نحو 18 من 400 بذرة
 SCENE_SEEDS = range(200)  # أضيق المشاهد يقبل نحو مسألة من ثلاث وأربعين، فيقبل نحو 4 من 200
+APPROVED_TARGET = 30  # M8.2 في docs/innovation_plan.yaml
 RULES = (*standard_transformations, implicit_multiplication_application)
 CONTEXT_PARAMS = [pytest.param(context, id=name) for name, context in sorted(CONTEXTS.items())]
 SCENE_PARAMS = [
@@ -484,12 +486,15 @@ def test_every_scene_reads_one_wording_and_keeps_its_meaning(context, scene):
 @pytest.mark.parametrize("context", CONTEXT_PARAMS)
 def test_context_numbers_stay_within_their_declared_bounds(context):
     assert context.bounds and all(low <= high for low, high in context.bounds.values())
+    assert_numbers_within_bounds(context)
+
+
+def assert_numbers_within_bounds(context: Context) -> None:
     for seed in range(40):
         for kind in KINDS:
-            problem = generate_in(context, random.Random(seed), kind)
-            found = context.numbers(problem)
+            found = context.numbers(generate_in(context, random.Random(seed), kind))
             for name, (low, high) in context.bounds.items():
-                assert found[name] is not None and low <= found[name] <= high, (name, found)
+                assert found[name] is not None and low <= found[name] <= high, (context.name, name, found)
 
 
 @pytest.mark.parametrize("context", CONTEXT_PARAMS)
@@ -526,6 +531,18 @@ def test_approvals_match_current_wording():
             f"صياغة القالب {name} تغيّرت بعد اعتماده: أعِد اعتماده أو احذف سطره"
         )
         assert is_approved(CONTEXTS[name]) and approval.note
+
+
+def test_thirty_approved_contexts():
+    """M8.2 (قرار المالك 2026-12-05): ثلاثون قالبًا معتمدًا ببصمة صياغتها الحالية على الأقل، وقالب معتمد لكل درس
+    مختبَر من دروس العاشر، وأعداد كل قالب معتمد في حدوده المعلنة بنوعيه."""
+    approved = [context for context in CONTEXTS.values() if is_approved(context)]
+    assert len(approved) >= APPROVED_TARGET, sorted(context.name for context in approved)
+    examinable = {ref.code for ref in read_source(GRADE10_SLUG).lessons if ref.examinable}
+    covered = {context.lesson for context in approved if context.course == GRADE10_SLUG}
+    assert examinable and examinable <= covered, sorted(examinable - covered)
+    for context in approved:
+        assert_numbers_within_bounds(context)
 
 
 def test_wording_digest_follows_words_and_bounds_not_numbers():
