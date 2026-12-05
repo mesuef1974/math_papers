@@ -9,13 +9,18 @@ from apps.planning.selectors import lesson_preps
 pytestmark = pytest.mark.usefixtures("loaded_courses")
 
 COURSE = "g12-sci-s2"
-APPROVED_UNITS = {4}  # الوحدة 4 اعتمدها المالك في 2026-12-05
+APPROVED_UNITS = {4, 5}  # الوحدتان 4 و5 اعتمدهما المالك في 2026-12-05
+# أمثلة كل درس في الوحدتين، كلها غير إثرائية
+EXAMPLES = {
+    **dict.fromkeys(("4.1", "4.2", "4.3", "4.4", "4.5"), 5),
+    **{"5.1": 6, "5.2": 5, "5.3": 5, "5.4": 4, "5.5": 5, "5.6": 5},
+}
 
 
 def test_approved_units_pass_objectives_and_approval():
-    """عدد الحصص من الخطة المؤقتة (2025-2026 مزاحة): أربع لكل درس، والأخيرة لتدريبات الدرس بلا مثال."""
+    """عدد الحصص من الخطة المؤقتة (2025-2026 مزاحة): 20 للوحدة 4 و25 للوحدة 5، والأخيرة لتدريبات الدرس بلا مثال."""
     preps = [row for row in lesson_preps(COURSE) if row.prep.unit in APPROVED_UNITS]
-    assert len(preps) == 20
+    assert len(preps) == 45
     for row in preps:
         by = {r.code: r for r in row.checks}
         assert by["T2"].status == PASS, (row.prep.lesson, row.prep.k, by["T2"])
@@ -23,9 +28,11 @@ def test_approved_units_pass_objectives_and_approval():
     placed: dict[str, list[int]] = {}
     for row in preps:
         placed.setdefault(row.prep.lesson, []).extend(e.n for e in row.prep.examples)
-    assert placed == {lesson: [1, 2, 3, 4, 5] for lesson in ("4.1", "4.2", "4.3", "4.4", "4.5")}
+    assert placed == {lesson: list(range(1, n + 1)) for lesson, n in EXAMPLES.items()}
 
 
-def test_standards_of_the_approved_unit_appear():
-    codes = {"12A.5.1", "12A.5.2", "12A.5.4", "12A.5.5", "12A.5.6", "12A.5.7"}
+def test_standards_of_the_approved_units_appear():
+    unit4 = {"12A.5.1", "12A.5.2", "12A.5.4", "12A.5.5", "12A.5.6", "12A.5.7"}
+    unit5 = {"12A.5.3", "12A.6.1", "12A.6.2", "12A.4.4", "12A.6.3", "12A.6.4", "12A.6.5", "12A.6.6"}
+    codes = unit4 | unit5
     assert set(approved_standards(COURSE)) == codes
