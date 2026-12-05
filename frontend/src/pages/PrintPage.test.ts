@@ -130,6 +130,28 @@ describe("PrintPage: صفحة الطباعة للمتصفح الخادمي", () 
     expect(wrapper.findAll(".paper-header dt").map((dt) => dt.text())).not.toContain("النموذج");
   });
 
+  it("ملف تقارير الأسبوع: لكل طالب تقريره ثم ورقته ثم مفتاحها، وطالب بلا ورقة تقريره وحده", async () => {
+    const sheet: Paper = { ...paper, kind: "worksheet", title: "تدريب الأسبوع" };
+    const lessons = [{ code: "1.1", title: "مفهوم النهاية", level: "developing", label: "يتقدّم", error: "خطأ في الإشارة" }];
+    const guardian = {
+      grade: "الصف 12",
+      week_start: "2026-11-29",
+      week_end: "2026-12-03",
+      section: "12/3",
+      reports: [
+        { student: "طالب أول", enrollment_no: "1001", lessons, paper: sheet },
+        { student: "طالب ثان", enrollment_no: "1002", lessons, paper: null },
+      ],
+    };
+    get.mockResolvedValue({ ...payload, papers: [], guardian, bubble: false });
+    const wrapper = mount(PrintPage, { global: { stubs: { MathText: true, GraphPlot: true } } });
+    await flushPromises();
+    expect(wrapper.findAll(".guardian-report")).toHaveLength(2);
+    expect(wrapper.findAll(".answer-key")).toHaveLength(1);
+    expect(wrapper.text()).toContain("من 29/11/2026 إلى 03/12/2026");
+    expect(document.documentElement.dataset.printReady).toBe("1");
+  });
+
   it("رمز غير صالح: رسالة وإشارة خطأ حتى لا ينتظر الخادم المهلة كاملة", async () => {
     get.mockRejectedValue(new ApiError(404, "صفحة الطباعة غير متاحة"));
     const wrapper = mount(PrintPage);

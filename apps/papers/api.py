@@ -1,7 +1,7 @@
 """مسارات التوليد. قراءة فقط: GET يعطي الورقة نفسها لكل بذرة، وكلها للمعلمين المسجّلين، بمعدل محدود لكل مستخدم."""
 
 import io
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from django.http import FileResponse, HttpRequest
@@ -771,6 +771,32 @@ class PackagePrintOut(Schema):
     part: Literal["all", "sheets", "key"] = "all"  # أوراق بلا مفتاح، أو المفتاح وحده
 
 
+class GuardianLessonOut(Schema):
+    code: str = Field(max_length=20)
+    title: str = Field("", max_length=200)
+    level: Literal["mastered", "developing", "not_yet"]
+    label: str = Field(max_length=40)
+    error: str = Field("", max_length=200)  # عبارة الخطأ الأشيع، فارغة بلا خطأ
+
+
+class GuardianPrintReport(Schema):
+    student: str = Field(max_length=120)
+    enrollment_no: str = Field(max_length=40)
+    lessons: list[GuardianLessonOut]
+    paper: PaperOut | None = None  # ورقة التدريب الخمسية بمفتاحها، أو لا ورقة
+    blank_after: bool = False  # صفحة فارغة عمدًا بعده فيبدأ التالي ورقة جديدة على الوجهين
+
+
+class GuardianPrintOut(Schema):
+    """ملف تقارير الأسبوع لأولياء الأمور (`planning.weekly_report.payload`): بلا أوراق `papers`."""
+
+    grade: str = Field("", max_length=60)
+    week_start: date
+    week_end: date
+    section: str = Field("", max_length=40)
+    reports: list[GuardianPrintReport] = Field(min_length=1, max_length=MAX_BUNDLE_PAPERS)
+
+
 class PrintPayload(PdfIn):
     """ما تقرؤه صفحة الطباعة: `PdfIn` ومعه أسماء حزمة الشعبة العلاجية التي يبنيها الخادم وحده. مسارا `/pdf` و`/docx`
     يقبلان `PdfIn`، فلا يرسل العميل أسماء ولا يتجاوز بها حد النماذج."""
@@ -780,6 +806,8 @@ class PrintPayload(PdfIn):
     # باقة الحصة (يبنيها الخادم من لقطاتها المحفوظة): بلا أوراق `papers`
     papers: list[PaperOut] = Field([], max_length=MAX_BUNDLE_PAPERS)
     package: PackagePrintOut | None = None
+    # تقارير الأسبوع لأولياء الأمور (يبنيها الخادم لشعبة المعلم): بلا أوراق `papers`
+    guardian: GuardianPrintOut | None = None
 
     def max_papers(self) -> int:
         if not self.students:

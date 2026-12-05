@@ -9,10 +9,11 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, datetime, time, timedelta
 
 from django.contrib.auth.models import AbstractBaseUser
 from django.db.models import Count, Prefetch, Q, QuerySet
+from django.utils import timezone
 
 from apps.assets.models import Asset
 from apps.assets.selectors import asset_bytes
@@ -45,6 +46,7 @@ from .domain.calendar_engine import Closure, Plan, Slot, Term, allocate, parse_t
 from .domain.check_items import item_stem, option_text, period_items, reserve_exit
 from .domain.deck import ExampleClip, content_digest, deck_key_of, school_key
 from .domain.feedback import ClassOutcome, Decision, decide
+from .domain.guardian_report import Answer
 from .domain.lesson_package import LessonPackage, compose_package
 from .domain.non_lesson import KINDS as NON_LESSON_KINDS
 from .domain.non_lesson import NonLessonPrep, build_non_lesson, check_non_lesson
@@ -571,6 +573,76 @@ def consent_year(course: str) -> str:
     if year is None:
         raise ResultsNotFoundError(f"المقرر غير موجود: {course}")
     return year
+
+
+def year_courses(academic_year: str) -> list[str]:
+    """مقررات العام الدراسي: نطاق ما يُحذف بسحب موافقة تصحّ للعام كله."""
+    return list(Course.objects.filter(academic_year=academic_year).values_list("slug", flat=True))
+
+
+@dataclass(frozen=True)
+class WeekStudent:
+    """طالب له موافقة سارية ونتائج في أسبوع التقرير: هويته وصفوف نتائجه."""
+
+    student: SectionStudent
+    answers: tuple[Answer, ...]
+
+
+@dataclass(frozen=True)
+class WeekResults:
+    section: str
+    academic_year: str
+    consented: int  # طلاب الشعبة ذوو الموافقة السارية في العام
+    students: tuple[WeekStudent, ...]  # من له منهم نتائج في الأسبوع، بترتيب رقم القيد
+    titles: dict[str, str]  # عناوين دروس الأسبوع
+    signature: list  # ما يتغير به التقرير: الموافقون وصفوف أسبوعهم بتاريخ تعديلها، بلا اسم
+
+
+def week_results(owner: AbstractBaseUser, course: str, section: str, sunday: date) -> WeekResults:
+    """نتائج أسبوع التقرير لطلاب شعبة المعلم ذوي الموافقة السارية في عام المقرر (M9.2): صفوف أُدخلت أول مرة بين الأحد
+    00:00 والأحد التالي بتوقيت الخادم في دروس المقرر. `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى،
+    و`ResultsNotFoundError` لمقرر مجهول. الطالب بلا موافقة لا يُقرأ له صف."""
+    section, _ = owned_roster(owner, section)
+    year = consent_year(course)
+    consented = list(consented_students(owner, section, year))
+    start = timezone.make_aware(datetime.combine(sunday, time.min))
+    rows = (
+        ItemResult.objects.filter(
+            student__in=consented,
+            lesson__course__slug=course,
+            created_at__gte=start,
+            created_at__lt=start + timedelta(days=7),
+        )
+        .order_by("student__enrollment_no", "lesson__code", "example", "seed")
+        .values_list(
+            "student_id",
+            "id",
+            "updated_at",
+            "lesson__code",
+            "lesson__title",
+            "example",
+            "seed",
+            "variant",
+            "correct",
+            "error_kind",
+        )
+    )
+    answers: dict[int, list[Answer]] = {}
+    titles: dict[str, str] = {}
+    stamped: list = []
+    for student_id, row_id, updated, code, title, example, seed, variant, correct, kind in rows:
+        answers.setdefault(student_id, []).append(Answer(code, example, seed, variant, correct, kind))
+        titles[code] = title
+        stamped.append([student_id, row_id, updated.isoformat()])
+    students = tuple(WeekStudent(s, tuple(answers[s.pk])) for s in consented if s.pk in answers)
+    return WeekResults(
+        section=section,
+        academic_year=year,
+        consented=len(consented),
+        students=students,
+        titles=titles,
+        signature=[sunday.isoformat(), [s.pk for s in consented], stamped],
+    )
 
 
 def section_consents(owner: AbstractBaseUser, course: str, section: str) -> dict:

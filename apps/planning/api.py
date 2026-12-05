@@ -33,7 +33,10 @@
 - GET  /readiness/<جدول>/review?section=&periods=  خطة مراجعة شعبة المعلم قبل الاختبار؛ 403 لشعبة ليست له
 - GET  /consents/<مقرر>?section=       طلاب شعبة المعلم وحالة موافقة أولياء أمورهم في عام المقرر؛ 403 لشعبة ليست له
 - POST /consents/<مقرر>                وصول الموافقة الموقّعة لطلاب من الشعبة (idempotent؛ بلا بيان لولي الأمر)
-- POST /consents/<مقرر>/withdraw       سحب موافقة طالب (idempotent): لا تقرير يُبنى له بعدها
+- POST /consents/<مقرر>/withdraw       سحب موافقة طالب (idempotent): لا تقرير يُبنى له بعدها، ويُحذف ملف التقارير المبني
+- GET  /guardian-reports/<مقرر>?section=&week=  حالة ملف تقارير الأسبوع لأولياء الأمور وأعداده (M9.2)
+- POST /guardian-reports/<مقرر>        يطلب بناءه (مهمة خلفية)؛ 503 بلا وسيط، 422 لأسبوع ليس أحدًا أو لم يبدأ
+- GET  /guardian-reports/<مقرر>/download?section=&week=  ملف PDF الجاهز لهذا الأسبوع وحده
 """
 
 from __future__ import annotations
@@ -62,9 +65,10 @@ from apps.papers.access import TeacherAuth
 from apps.papers.api import GraphOut, PdfJobOut
 from apps.papers.domain.item_bank import OPTION_COUNT
 
-from . import cover_pack, exit_cards, package_build, selectors, services
+from . import cover_pack, exit_cards, package_build, selectors, services, weekly_report
 from .domain.calendar_engine import PlanningError
 from .domain.deck import DeckError
+from .domain.guardian_report import WeekError
 from .domain.item_results import MAX_ENTRIES, MAX_EXAMPLE, MAX_SEED, Entry, ResultsError
 from .domain.objective_text import ObjectiveLockedError, ObjectiveNotFoundError, ObjectiveTextError
 from .domain.prep_override import OverrideError
@@ -73,6 +77,7 @@ from .tasks import (
     build_class_pack_task,
     build_cover_pack_task,
     build_exit_cards_task,
+    build_guardian_report_task,
     build_lesson_package_task,
     build_period_deck_task,
 )
@@ -1098,9 +1103,9 @@ def request_lesson_package(request: HttpRequest, course: str, lesson: str, k: in
 
 
 def _enqueue_build(
-    scope: package_build.Scope, ready: Callable[[], bool], enqueue: Callable[[], object]
+    scope: package_build.BuildScope, ready: Callable[[], bool], enqueue: Callable[[], object]
 ) -> None:
-    """يرسل مهمة بناء ملف الحصة مرة واحدة (باقة الحصة وحزمة المعلم البديل) إلا إن كان جاهزًا أو مطلوبًا."""
+    """يرسل مهمة بناء ملف مرة واحدة (باقة الحصة وحزمة المعلم البديل وتقارير الأسبوع) إلا إن كان جاهزًا أو مطلوبًا."""
     package_build.clear_failure(scope)
     if ready() or not package_build.start(scope):
         return
@@ -1358,3 +1363,98 @@ def request_exit_cards(request: HttpRequest, course: str, lesson: str, k: int, p
         logger.error("تعذّر طلب بطاقات الخروج: %s", type(error).__name__)
         pdf.fail_job(meta["id"])
     return Status(202, pdf.job_status(request.user.pk, meta["id"]) or meta)
+
+
+# ───── تقارير الأسبوع لأولياء الأمور (M9.2، قرار المالك 2026-12-05) ─────
+
+GUARDIAN_UNAVAILABLE = "تقارير الأسبوع غير متاحة الآن: خدمة المهام الخلفية (Redis) غير مفعّلة على الخادم"
+
+
+class GuardianReportIn(Schema):
+    section: str = Field(max_length=40)
+    week: date
+
+
+class GuardianReportOut(Schema):
+    status: str
+    detail: str = ""
+    week_start: date
+    week_end: date
+    consented: int  # طلاب الشعبة ذوو الموافقة السارية في العام
+    reports: int  # من له منهم نتائج في الأسبوع: من يُبنى له تقرير
+
+
+def _report_view(request: HttpRequest, course: str, section: str, week: date) -> weekly_report.ReportView:
+    """403 لشعبة ليست للمعلم (ويُسجَّل `guardian.denied`)، و404 لمقرر مجهول، و422 لأسبوع ليس أحدًا أو لم يبدأ."""
+    target = services.consent_target(course, section.strip()[:40])
+    with _section_errors(request, "guardian", target):
+        try:
+            return weekly_report.view(request.user, course, section[:40], week)
+        except WeekError as error:
+            raise HttpError(422, str(error)) from error
+
+
+def _report_out(current: weekly_report.ReportView) -> dict:
+    status, detail = weekly_report.state(current)
+    return {
+        "status": status,
+        "detail": detail,
+        "week_start": current.scope.week,
+        "week_end": weekly_report.week_end(current.scope.week),
+        "consented": current.results.consented,
+        "reports": current.reports,
+    }
+
+
+@router.get("guardian-reports/{course}", response=GuardianReportOut)
+def guardian_report_status(request: HttpRequest, course: str, section: str, week: date):
+    current = _report_view(request, course, section, week)
+    _require_package_worker(GUARDIAN_UNAVAILABLE)
+    return _report_out(current)
+
+
+@router.post("guardian-reports/{course}", response=GuardianReportOut)
+def request_guardian_report(request: HttpRequest, course: str, payload: GuardianReportIn):
+    current = _report_view(request, course, payload.section, payload.week)
+    _require_package_worker(GUARDIAN_UNAVAILABLE)
+    scope = current.scope
+    record_audit(
+        action="guardian.request",
+        actor=request.user,
+        target=scope.target,
+        payload={"reports": current.reports},
+        request_id=request_id_of(request),
+    )
+    _enqueue_build(
+        scope,
+        lambda: weekly_report.state(current)[0] == "ready",
+        lambda: build_guardian_report_task.delay(
+            scope.owner_id, course, scope.section, scope.week.isoformat()
+        ),
+    )
+    return _report_out(current)
+
+
+@router.get("guardian-reports/{course}/download")
+def download_guardian_report(request: HttpRequest, course: str, section: str, week: date):
+    current = _report_view(request, course, section, week)
+    try:
+        data = weekly_report.file(current)
+    except StorageError as error:
+        raise HttpError(404, "تعذّرت قراءة التقارير: أعد طلبها") from error
+    if data is None:
+        raise HttpError(404, "تقارير هذا الأسبوع غير جاهزة: اطلبها أولًا")
+    record_audit(
+        action="guardian.download",
+        actor=request.user,
+        target=current.scope.target,
+        payload={"reports": current.reports},
+        request_id=request_id_of(request),
+    )
+    response = HttpResponse(data, content_type=services.PDF_CONTENT_TYPE)
+    response["Content-Disposition"] = (
+        f'attachment; filename="guardian-{course}-{current.scope.week.isoformat()}.pdf"'
+    )
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response

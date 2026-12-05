@@ -284,6 +284,28 @@ def _pack_folder(owner_id: int, course: str, lesson: str, section: str) -> str:
     return f"remedial/{_digest([owner_id, course, lesson, section])[:32]}"
 
 
+# ───── ملف تقارير الأسبوع لأولياء الأمور (M9.2): مجلده وحذفه هنا، وبناؤه في `weekly_report` ─────
+GUARDIAN_FILE, GUARDIAN_STAMP = "report.pdf", "stamp.json"
+
+
+def guardian_folder(owner_id: int, course: str, section: str) -> str:
+    """مجلد ملف تقارير (المعلم، المقرر، الشعبة): ملف واحد ثابت يستبدله كل أسبوع جديد، بتجزئة لا بيان فيها."""
+    return f"guardian/{_digest([owner_id, course, section])[:32]}"
+
+
+def delete_guardian_reports(scopes: Iterable[tuple[int, str, str]], storage: Storage) -> None:
+    """يحذف ملفات تقارير النطاقات (المعلم، المقرر، الشعبة)، الختم قبل الملف فلا يُقدَّم ملف بلا ختم؛ idempotent."""
+    for scope in scopes:
+        folder = guardian_folder(*scope)
+        storage.delete(f"{folder}/{GUARDIAN_STAMP}")
+        storage.delete(f"{folder}/{GUARDIAN_FILE}")
+
+
+def _withdrawn_reports(owner_id: int, section: str, year: str) -> list[tuple[int, str, str]]:
+    """نطاقات تقارير شعبة المعلم في كل مقررات عام الموافقة: الموافقة للعام لا للمقرر."""
+    return [(owner_id, course, section) for course in selectors.year_courses(year)]
+
+
 def class_pack_payload(
     owner: AbstractBaseUser, course: str, lesson: str, section: str, date: str = ""
 ) -> dict:
@@ -472,6 +494,8 @@ def purge_ended_results(today: date | None = None, *, write: bool = True) -> Res
             "student__owner_id", "lesson__course__slug", "lesson__code", "student__section"
         )
         _delete_class_packs(scopes.order_by().distinct(), get_storage())
+        reports = ended.values_list("student__owner_id", "lesson__course__slug", "student__section")
+        delete_guardian_reports(reports.order_by().distinct(), get_storage())
         ended.delete()
         consents.delete()
         leaving.delete()
@@ -560,8 +584,12 @@ def withdraw_consent(
     withdrawn = GuardianConsent.objects.filter(
         student=student, academic_year=year, withdrawn_on__isnull=True
     ).update(withdrawn_on=timezone.localdate(), withdrawn_by=owner, updated_at=timezone.now())
-    # ملفات تقارير الطالب المبنية تُحذف هنا مع السحب حين تُبنى التقارير (M9.2، قرار المالك 2026-12-05)
     if withdrawn:
+        # ملف تقارير الشعبة يحمل الطالب فيُحذف فورًا (قرار المالك 2026-12-05): داخل المعاملة ففشل التخزين يُبطل السحب
+        # فيُعاد، وبعد الالتزام ثانيةً فلا يبقى ملف كتبه بناء جارٍ قبل أن يرى السحب (`weekly_report.build` يفحص بعد كتابته)
+        scopes = _withdrawn_reports(owner.pk, section, year)
+        delete_guardian_reports(scopes, get_storage())
+        transaction.on_commit(lambda: delete_guardian_reports(scopes, get_storage()))
         record_audit(
             action="consent.withdraw",
             actor=owner,
