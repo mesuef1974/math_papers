@@ -307,7 +307,7 @@ initiatives:
         done_when: لا تقرير يُبنى لطالب بلا موافقة مسجَّلة، وسحبها يوقف الإرسال ويُسجَّل في AuditLog.
         probes:
           - {path: apps/planning/tests/test_guardian_consent.py, has: test_no_report_without_consent}
-        cards: []
+        cards: ["20261205-f9fafd", "20261205-b1d0a7"]
       - id: M9.2
         title: تقرير الطالب الأسبوعي PDF يسلّمه المعلم
         done_when: التقرير يُبنى بمهمة خلفية من نتائج الأسبوع، وورقته من خمس مسائل علاجية.
