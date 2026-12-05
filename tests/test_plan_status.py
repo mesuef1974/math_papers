@@ -214,3 +214,25 @@ def test_plan_doc_is_local_and_untracked():
     assert doc in (root / ".gitignore").read_text(encoding="utf-8").splitlines()
     tracked = subprocess.run(["git", "ls-files", doc], cwd=root, capture_output=True, text=True, check=True)
     assert tracked.stdout.strip() == ""
+
+
+def test_view_is_the_document_measurement(tmp_path):
+    """صفحة «الخطة» في المنصة تُبنى من قياس الوثيقة نفسه، فلا تفترق أرقامهما."""
+    tree = main_tree_with(tmp_path, plan_with(tmp_path, cards=["c1"]), a="def test_x(): ...")
+    doc = tmp_path / "doc.md"
+    ps.refresh(tree, doc, TODAY, lambda c: "pr_opened", local=tmp_path)
+    view = ps.view(tree, TODAY, lambda c: "pr_opened", local=tmp_path)
+    json.dumps(view)
+    first = view["initiatives"][0]["milestones"][0]
+    assert (first["status"], first["probes_ok"], first["probes_total"]) == (ps.ACTIVE, 1, 1)
+    assert first["cards"] == [{"id": "c1", "state": "pr_opened"}]
+    assert f"| {ps.LABEL[first['status']]} |" in row(doc, "A.1")
+    counts = view["summary"]
+    assert f"المعالم المنجزة: {counts['milestones_done']} من {counts['milestones_total']}" in doc.read_text(
+        encoding="utf-8"
+    )
+    assert view["waves"] == [
+        {"id": "W1", "title": "أولى", "due": "2026-12-24", "initiatives": ["A", "B"], "done": 0, "total": 2}
+    ]
+    assert view["initiatives"][1]["waiting_on"] == ["A.1"]
+    assert view["next"] == [], "للمعلَم بطاقة حيّة، والتالي ينتظره"

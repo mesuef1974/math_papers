@@ -38,6 +38,7 @@ const navItems = computed(() => {
   if (auth.user?.is_superuser) {
     items.push({ to: "/exercise-links", label: "ربط التمارين", icon: "curriculum" });
     items.push({ to: "/automation", label: "البث الحي", icon: "generate" });
+    items.push({ to: "/plan", label: "الخطة", icon: "level-challenge" });
   }
   items.push({ to: "/about", label: "عن المنصة", icon: "teacher" });
   return items;
