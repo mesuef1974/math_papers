@@ -206,6 +206,12 @@ async function save() {
       الطلاب. اكتب لكل طالب رقم الخيار الذي اختاره، ثم احفظ لتظهر الأخطاء في
       لوحة سوء الفهم.
     </p>
+    <RouterLink
+      v-if="auth.canGenerate"
+      class="btn btn-secondary btn-small"
+      to="/students"
+      >طلاب الشعبة</RouterLink
+    >
   </header>
 
   <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">

@@ -28,6 +28,12 @@ export const router = createRouter({
       meta: { title: "إدخال نتائج الطلاب" },
     },
     {
+      path: "/students",
+      name: "section-students",
+      component: () => import("@/pages/SectionStudentsPage.vue"),
+      meta: { title: "طلاب الشعبة" },
+    },
+    {
       path: "/exercise-links",
       name: "exercise-links",
       component: () => import("@/pages/ExerciseLinksPage.vue"),
