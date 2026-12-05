@@ -221,7 +221,7 @@ initiatives:
         done_when: الحزمة تُبنى لأي حصة لها تحضير، ومفتاحها مشتق من مدخلاتها فإعادة الطلب تعيد الملف نفسه.
         probes:
           - {path: apps/planning/tests/test_cover_pack.py, has: test_pack_key_is_stable}
-        cards: []
+        cards: ["20261205-fcf24c"]
       - id: M6.2
         title: زر الحزمة في صفحة الحصة
         done_when: المعلم ينزّل الحزمة من صفحة الحصة والحارس البصري أخضر.
@@ -230,7 +230,8 @@ initiatives:
         cards: []
     kpis:
       - {key: cover_pack_seconds_p95, title: زمن بناء الحزمة (المئين 95), unit: ث, baseline: null, target: 60, lower_is_better: true}
-    decisions: []
+    decisions:
+      - {text: "التحضير المختصر صفحة سير الحصة لغير المتخصص (الهدفان، والمراحل بدقائقها، والأمثلة بأرقامها، وما يوزَّع ومتى)، والأوراق الورقة الصفية وبطاقة الخروج ومفتاحهما مع العرض، ويطلبها المعلم لحصصه وحده ويرسلها لمن يغطّي، في ملف مضغوط واحد (المالك 2026-12-05)", status: decided}
     risks: []
 
   - id: M7

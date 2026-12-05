@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -50,14 +51,19 @@ from apps.papers.access import TeacherAuth
 from apps.papers.api import GraphOut
 from apps.papers.domain.item_bank import OPTION_COUNT
 
-from . import package_build, selectors, services
+from . import cover_pack, package_build, selectors, services
 from .domain.calendar_engine import PlanningError
 from .domain.deck import DeckError
 from .domain.item_results import MAX_ENTRIES, MAX_EXAMPLE, MAX_SEED, Entry, ResultsError
 from .domain.objective_text import ObjectiveLockedError, ObjectiveNotFoundError, ObjectiveTextError
 from .domain.prep_override import OverrideError
 from .prep_word import DOCX_CONTENT_TYPE, prep_docx, prep_filename
-from .tasks import build_class_pack_task, build_lesson_package_task, build_period_deck_task
+from .tasks import (
+    build_class_pack_task,
+    build_cover_pack_task,
+    build_lesson_package_task,
+    build_period_deck_task,
+)
 
 logger = logging.getLogger(__name__)
 router = Router(tags=["العروض"], auth=TeacherAuth(), throttle=[UserRateThrottle()])
@@ -930,17 +936,37 @@ def request_lesson_package(request: HttpRequest, course: str, lesson: str, k: in
     record_audit(
         action="package.request", actor=request.user, target=scope.target, request_id=request_id_of(request)
     )
-    package_build.clear_failure(scope)
-    if package_build.state(scope, view.signature)[0] != "ready" and package_build.start(scope):
-        try:
-            build_lesson_package_task.delay(scope.owner_id, course, lesson, k)
-        except package_build.PackageBusyError:  # الوضع الفوري: بناء آخر يمسك القفل
-            pass
-        except Exception:  # الوضع الفوري يرفع هنا، أو الوسيط لا يُبلغ
-            logger.exception("فشل بناء باقة الحصة %s", scope.target)
-            if package_build.state(scope, view.signature)[0] == "pending":
-                package_build.fail(scope)
+    _enqueue_build(
+        scope,
+        lambda: package_build.state(scope, view.signature)[0] == "ready",
+        lambda: build_lesson_package_task.delay(scope.owner_id, course, lesson, k),
+    )
     return _package_out(scope, view)
+
+
+def _enqueue_build(
+    scope: package_build.Scope, ready: Callable[[], bool], enqueue: Callable[[], object]
+) -> None:
+    """يرسل مهمة بناء ملف الحصة مرة واحدة (باقة الحصة وحزمة المعلم البديل) إلا إن كان جاهزًا أو مطلوبًا."""
+    package_build.clear_failure(scope)
+    if ready() or not package_build.start(scope):
+        return
+    try:
+        enqueue()
+    except package_build.PackageBusyError:  # الوضع الفوري: بناء آخر يمسك القفل
+        pass
+    except Exception:  # الوضع الفوري يرفع هنا، أو الوسيط لا يُبلغ
+        logger.exception("فشل بناء ملف الحصة %s", scope.target)
+        if (package_build.cached_state(scope) or ("",))[0] == "pending":
+            package_build.fail(scope)
+
+
+def _zip_response(data: bytes, filename: str) -> HttpResponse:
+    response = HttpResponse(data, content_type=package_build.ZIP_CONTENT_TYPE)
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @router.get("preps/{course}/{lesson}/{k}/package/download")
@@ -956,11 +982,7 @@ def download_lesson_package(request: HttpRequest, course: str, lesson: str, k: i
     record_audit(
         action="package.download", actor=request.user, target=scope.target, request_id=request_id_of(request)
     )
-    response = HttpResponse(data, content_type=package_build.ZIP_CONTENT_TYPE)
-    response["Content-Disposition"] = f'attachment; filename="package-{course}-{lesson}-k{k}.zip"'
-    response["Cache-Control"] = "private, no-store"
-    response["X-Content-Type-Options"] = "nosniff"
-    return response
+    return _zip_response(data, f"package-{course}-{lesson}-k{k}.zip")
 
 
 @router.get("preps/{course}/{lesson}/{k}/word")
@@ -979,3 +1001,72 @@ def prep_word(request: HttpRequest, course: str, lesson: str, k: int):
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+# ───── حزمة المعلم البديل (M6.1) ─────
+
+COVER_UNAVAILABLE = "حزمة المعلم البديل غير متاحة الآن: خدمة المهام الخلفية (Redis) غير مفعّلة على الخادم"
+
+
+class CoverPackOut(Schema):
+    status: str
+    detail: str = ""
+    sheets: list[str]
+    notes: list[str]
+
+
+def _cover_view(request: HttpRequest, course: str, lesson: str, k: int) -> cover_pack.CoverView:
+    """حصة المعلم بنسخته من التحضير وحدها: 404 لحصة مجهولة."""
+    try:
+        return cover_pack.view(request.user, course, lesson, k)
+    except selectors.PrepNotFoundError as error:
+        raise HttpError(404, str(error)) from error
+
+
+def _require_cover_worker() -> None:
+    if not services.class_pack_available():
+        raise HttpError(503, COVER_UNAVAILABLE)
+
+
+def _cover_out(scope: cover_pack.CoverScope, current: cover_pack.CoverView) -> dict:
+    status, detail = cover_pack.state(scope, current)
+    return {"status": status, "detail": detail, "sheets": list(current.sheets), "notes": list(current.notes)}
+
+
+@router.get("preps/{course}/{lesson}/{k}/cover-pack", response=CoverPackOut)
+def cover_pack_status(request: HttpRequest, course: str, lesson: str, k: int):
+    current = _cover_view(request, course, lesson, k)
+    _require_cover_worker()
+    return _cover_out(cover_pack.CoverScope(request.user.pk, course, lesson, k), current)
+
+
+@router.post("preps/{course}/{lesson}/{k}/cover-pack", response=CoverPackOut)
+def request_cover_pack(request: HttpRequest, course: str, lesson: str, k: int):
+    current = _cover_view(request, course, lesson, k)
+    _require_cover_worker()
+    scope = cover_pack.CoverScope(request.user.pk, course, lesson, k)
+    record_audit(
+        action="cover.request", actor=request.user, target=scope.target, request_id=request_id_of(request)
+    )
+    _enqueue_build(
+        scope,
+        lambda: cover_pack.state(scope, current)[0] == "ready",
+        lambda: build_cover_pack_task.delay(scope.owner_id, course, lesson, k),
+    )
+    return _cover_out(scope, current)
+
+
+@router.get("preps/{course}/{lesson}/{k}/cover-pack/download")
+def download_cover_pack(request: HttpRequest, course: str, lesson: str, k: int):
+    current = _cover_view(request, course, lesson, k)
+    target = cover_pack.CoverScope(request.user.pk, course, lesson, k).target
+    try:
+        data = cover_pack.file(current)
+    except StorageError as error:
+        raise HttpError(404, "تعذّرت قراءة الحزمة: أعد طلبها") from error
+    if data is None:
+        raise HttpError(404, "الحزمة غير جاهزة: اطلبها أولًا")
+    record_audit(
+        action="cover.download", actor=request.user, target=target, request_id=request_id_of(request)
+    )
+    return _zip_response(data, f"cover-{course}-{lesson}-k{k}.zip")

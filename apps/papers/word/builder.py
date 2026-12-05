@@ -1351,7 +1351,21 @@ def build_docx(payload: dict[str, Any]) -> bytes:
             key_pages(doc, paper, header, page_break=bool(index))
             if payload.get("bubble") and not bundle and any(q["kind"] == "mcq" for q in paper["questions"]):
                 answer_sheet(doc, paper, header, answers=True)
-    # أول فقرة في الوثيقة فارغة من python-docx قبل إضافة أي شيء؛ تُحذف إن كانت فارغة تمامًا.
+    _ = (Pt, to_omml)
+    return document_bytes(doc)
+
+
+def branded_document(footer_text: str):
+    """مستند «أوراق» فارغ بخطه المضمَّن وتذييل الهوية، لملف Word خارج الأوراق (صفحة سير الحصة في حزمة المعلم البديل)."""
+    doc = Document()
+    _setup(doc)
+    x.embed_fonts(doc)
+    _configure_section(doc.sections[0], footer_text)
+    return doc
+
+
+def document_bytes(doc) -> bytes:
+    """الملف النهائي: أول فقرة فارغة من python-docx قبل إضافة أي شيء تُحذف إن كانت فارغة تمامًا، وتُرقَّم الأشكال."""
     body = doc.element.body
     first = body[0]
     if first.tag.endswith("}p") and len(first) == 0:
@@ -1359,5 +1373,4 @@ def build_docx(payload: dict[str, Any]) -> bytes:
     x.number_shapes(doc)
     stream = BytesIO()
     doc.save(stream)
-    _ = (Pt, to_omml)
     return stream.getvalue()

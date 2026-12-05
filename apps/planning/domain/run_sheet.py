@@ -1,0 +1,118 @@
+"""صفحة سير الحصة للمعلم البديل (M6.1، قرار المالك 2026-12-05): صفحة واحدة لغير المتخصص من ورقة تحضير الحصة.
+
+الهدفان، والمراحل بدقائقها وما يُفعل في كل منها (الأمثلة بأرقامها وصفحاتها كما في التحضير)، وما يوزَّع ومتى. نقي حتمي
+بلا قاعدة: المصدر الوحيد `PrepSheet` الذي يبني منه تحضير Word، فلا يُكتب نص الحصة مرتين. أول سطر من كل حقل هو
+النشاط، وما بعده أدوار المعلم والطالب التي لا تتسع لها الصفحة.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from .lesson_package import CLASSWORK, EXIT
+from .prep_sheet import PrepSheet
+
+HAND_OUT_STAGE = {CLASSWORK: "independent", EXIT: "closing"}
+OTHER_STAGE = "activity"  # أوراق حصة غير الدرس تُوزَّع في نشاطها
+KEY_NOTE = "مفتاح الإجابة للمعلم وحده ولا يوزَّع."
+TITLE = "سير الحصة للمعلم البديل"
+
+
+@dataclass(frozen=True)
+class RunRow:
+    stage: str
+    minutes: int
+    tasks: tuple[str, ...]
+    hand_outs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class RunSheet:
+    lesson: str
+    lesson_title: str
+    grade: str
+    k: int
+    n: int
+    minutes: int
+    objectives: tuple[str, ...]
+    rows: tuple[RunRow, ...]
+    homework: str
+    notes: tuple[str, ...]
+
+    @property
+    def heading(self) -> str:
+        return f"{self.lesson_title} ({self.lesson})"
+
+    @property
+    def period(self) -> str:
+        return f"{self.grade} · الحصة {self.k} من {self.n} · {self.minutes} دقيقة"
+
+
+def objectives_label(count: int) -> str:
+    """«الهدفان» لحصة الهدفين (قاعدة هدفين على الأكثر)، و«هدف الحصة» لهدف واحد."""
+    return "الهدفين" if count == 2 else "هدف الحصة" if count == 1 else "أهداف الحصة"
+
+
+def _head(text: str) -> str:
+    return text.split("\n", 1)[0].strip()
+
+
+def _heads(texts: Sequence[str]) -> tuple[str, ...]:
+    return tuple(head for head in (_head(text) for text in texts) if head)
+
+
+def _tasks(sheet: PrepSheet, name: str, strategy: str) -> tuple[str, ...]:
+    objectives = sheet.objectives
+    if name == "warmup":
+        return _heads([sheet.warmup])
+    if name == "objectives":
+        terms = "، ".join(ar for ar, _ in sheet.terms)
+        read = f"يقرأ {objectives_label(len(objectives))} على الطلاب"
+        return (read,) + ((f"المصطلحات: {terms}",) if terms else ())
+    if name in ("direct", OTHER_STAGE):
+        return _heads([o.teach_activity for o in objectives])
+    if name == "guided":
+        return _heads([o.teach_assessment for o in objectives])
+    if name == "independent":
+        return _heads([o.check_activity for o in objectives])
+    if name == "closing":
+        return _heads([sheet.closing])
+    return (strategy,) if strategy else ()
+
+
+def _hand_out_stage(sheet: PrepSheet, kind: str) -> str:
+    """مرحلة توزيع الورقة: مرحلتها المعروفة إن كانت في الحصة، وإلا أطول مراحلها."""
+    names = [stage.name for stage in sheet.stages]
+    wanted = HAND_OUT_STAGE.get(kind, OTHER_STAGE)
+    if wanted in names or not names:
+        return wanted
+    return max(sheet.stages, key=lambda stage: stage.minutes).name
+
+
+def run_sheet(sheet: PrepSheet, hand_outs: Sequence[tuple[str, str]]) -> RunSheet:
+    """`hand_outs`: (نوع الورقة، عنوانها) لما في الحزمة بترتيبه؛ النوع غير المعروف ورقة حصة غير الدرس."""
+    placed: dict[str, list[str]] = {}
+    for kind, title in hand_outs:
+        placed.setdefault(_hand_out_stage(sheet, kind), []).append(title)
+    rows = tuple(
+        RunRow(
+            stage.label,
+            stage.minutes,
+            _tasks(sheet, stage.name, stage.strategy),
+            tuple(placed.get(stage.name, ())),
+        )
+        for stage in sheet.stages
+    )
+    return RunSheet(
+        lesson=sheet.lesson,
+        lesson_title=sheet.lesson_title,
+        grade=sheet.grade,
+        k=sheet.k,
+        n=sheet.n,
+        minutes=sheet.minutes,
+        objectives=tuple(o.text for o in sheet.objectives if o.text),
+        rows=rows,
+        homework=sheet.homework,
+        notes=(KEY_NOTE,) if hand_outs and sheet.kind == "lesson" else (),
+    )

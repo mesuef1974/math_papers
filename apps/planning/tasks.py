@@ -5,7 +5,7 @@ from __future__ import annotations
 from celery import shared_task
 from django.contrib.auth import get_user_model
 
-from . import package_build
+from . import cover_pack, package_build
 from .services import build_period_deck_file, run_class_pack
 
 
@@ -30,3 +30,9 @@ def build_class_pack_task(owner_id: int, course: str, lesson: str, section: str,
 def build_lesson_package_task(owner_id: int, course: str, lesson: str, k: int) -> str:
     """يبني الملف المضغوط لباقة الحصة (يستدعيها مسار `preps/…/package`). إعدادات العامل كالحزمة العلاجية."""
     return package_build.run(package_build.Scope(owner_id, course, lesson, k))
+
+
+@shared_task(name="planning.build_cover_pack")
+def build_cover_pack_task(owner_id: int, course: str, lesson: str, k: int) -> str:
+    """يبني حزمة المعلم البديل (يستدعيها مسار `preps/…/cover-pack`، M6.1). إعدادات العامل كالحزمة العلاجية."""
+    return cover_pack.run(cover_pack.CoverScope(owner_id, course, lesson, k))
