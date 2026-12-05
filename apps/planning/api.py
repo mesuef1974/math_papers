@@ -29,6 +29,9 @@
 - GET  /readiness                     جداول المواصفات بجاهزيتها للتوليد (صفحة الجاهزية)
 - GET  /readiness/<جدول>              خريطة الجاهزية: خانة × شعبة من شعب المعلم في مقرر الجدول
 - GET  /readiness/<جدول>/review?section=&periods=  خطة مراجعة شعبة المعلم قبل الاختبار؛ 403 لشعبة ليست له
+- GET  /consents/<مقرر>?section=       طلاب شعبة المعلم وحالة موافقة أولياء أمورهم في عام المقرر؛ 403 لشعبة ليست له
+- POST /consents/<مقرر>                وصول الموافقة الموقّعة لطلاب من الشعبة (idempotent؛ بلا بيان لولي الأمر)
+- POST /consents/<مقرر>/withdraw       سحب موافقة طالب (idempotent): لا تقرير يُبنى له بعدها
 """
 
 from __future__ import annotations
@@ -37,7 +40,8 @@ import logging
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
+from typing import Annotated
 
 from django.contrib.auth.models import AbstractBaseUser
 from django.http import HttpRequest, HttpResponse
@@ -616,6 +620,96 @@ def section_results(request: HttpRequest, response: HttpResponse, course: str, l
         lesson,
         section,
     )
+
+
+# ───── موافقة ولي الأمر (M9.1، قرار المالك 2026-12-05) ─────
+
+MAX_CONSENTS = 60  # طلاب دفعة تسجيل واحدة: أكبر من أي شعبة
+
+
+class ConsentStudentOut(Schema):
+    enrollment_no: str
+    first_name: str
+    last_name: str
+    status: str  # active | withdrawn | none
+    received_on: date | None = None
+    withdrawn_on: date | None = None
+
+
+class SectionConsentsOut(Schema):
+    course: str
+    academic_year: str
+    section: str
+    consented: int
+    students: list[ConsentStudentOut]
+
+
+class ConsentsIn(Schema):
+    """وصول الموافقة الموقّعة لطلاب من الشعبة. لا حقل لولي الأمر: النموذج الورقي عند المدرسة."""
+
+    section: str = Field(max_length=40)
+    received_on: date
+    enrollment_nos: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=MAX_CONSENTS)
+
+
+class ConsentWithdrawIn(Schema):
+    section: str = Field(max_length=40)
+    enrollment_no: str = Field(max_length=40)
+
+
+class ConsentsChangedOut(Schema):
+    students: int
+
+
+@contextmanager
+def _consent_errors(request: HttpRequest, course: str, section: str):
+    """403 لشعبة ليست للمعلم (ويُسجَّل `consent.denied`)، و404 لمقرر مجهول أو رقم قيد ليس فيها، و422 لتاريخ بعد اليوم."""
+    with _section_errors(request, "consent", services.consent_target(course, section.strip()[:40])):
+        try:
+            yield
+        except selectors.StudentNotFoundError as error:
+            raise HttpError(404, str(error)) from error
+        except services.ConsentDateError as error:
+            raise HttpError(422, str(error)) from error
+
+
+@router.get("consents/{course}", response=SectionConsentsOut)
+def section_consents(request: HttpRequest, response: HttpResponse, course: str, section: str):
+    """طلاب شعبة من شعب المعلم وحالة موافقة أولياء أمورهم في عام المقرر؛ 403 لشعبة ليست له."""
+    target = services.consent_target(course, section.strip()[:40])
+    return _audited_read(
+        request,
+        response,
+        "consent",
+        target,
+        lambda: selectors.section_consents(request.user, course, section),
+        lambda data: {"students": len(data["students"]), "consented": data["consented"]},
+    )
+
+
+@router.post("consents/{course}", response=ConsentsChangedOut)
+def record_consents(request: HttpRequest, course: str, payload: ConsentsIn):
+    """وصول موافقة ولي الأمر لطلاب من شعبة المعلم (idempotent)؛ يعيد عدد ما تغيّر."""
+    with _consent_errors(request, course, payload.section):
+        changed = services.record_consents(
+            request.user,
+            course,
+            payload.section,
+            payload.enrollment_nos,
+            payload.received_on,
+            request_id=request_id_of(request),
+        )
+    return {"students": changed}
+
+
+@router.post("consents/{course}/withdraw", response=ConsentsChangedOut)
+def withdraw_consent(request: HttpRequest, course: str, payload: ConsentWithdrawIn):
+    """سحب موافقة ولي أمر طالب من شعبة المعلم (idempotent): لا تقرير يُبنى له بعدها."""
+    with _consent_errors(request, course, payload.section):
+        withdrawn = services.withdraw_consent(
+            request.user, course, payload.section, payload.enrollment_no, request_id=request_id_of(request)
+        )
+    return {"students": int(withdrawn)}
 
 
 class BoardStudentOut(Schema):

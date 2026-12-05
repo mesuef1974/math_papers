@@ -322,7 +322,10 @@ def test_purge_removes_only_ended_year_results_and_keeps_aggregates(
     assert ClassOutcomeRecord.objects.count() == 2
     assert ClassOutcomeRecord.objects.get(lesson=ended_lesson).correct == 20
     log = AuditLog.objects.get(action="results.purge")
-    assert (log.target, log.payload) == (ENDED_YEAR, {"students": 1, "results": 2, "decisions": 0})
+    assert (log.target, log.payload) == (
+        ENDED_YEAR,
+        {"students": 1, "results": 2, "decisions": 0, "consents": 0},
+    )
 
     again = services.purge_ended_results(today)
     assert (again.students, again.results) == (0, 0)

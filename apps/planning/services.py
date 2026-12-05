@@ -61,6 +61,7 @@ from .models import (
     AssignmentItem,
     ClassOutcomeRecord,
     DeckBuild,
+    GuardianConsent,
     ItemResult,
     LessonRunRecord,
     ObjectiveOverride,
@@ -442,13 +443,14 @@ class ResultsPurged:
     students: int
     results: int
     decisions: int = 0  # قرارات التهيئة المتكيّفة (`WarmupDecision`) المشتقة من نتائج تلك السنوات
+    consents: int = 0  # موافقات أولياء الأمور (`GuardianConsent`) لتلك السنوات
 
 
 @transaction.atomic
 def purge_ended_results(today: date | None = None, *, write: bool = True) -> ResultsPurged:
     """يحذف نتائج البنود لمقررات انتهت سنتها الأكاديمية (آخر فصل في `AcademicCalendar` قبل اليوم) وطلابها الذين لم تبقَ
-    لهم نتيجة في سنة جارية، وقرارات التهيئة المتكيّفة لدروسها (مشتقة من النتائج، فلا يرثها اسم شعبة يتكرر)؛ idempotent،
-    و`write=False` يعدّ بلا حذف.
+    لهم نتيجة ولا موافقة ولي أمر في سنة جارية، وقرارات التهيئة المتكيّفة لدروسها (مشتقة من النتائج، فلا يرثها اسم شعبة
+    يتكرر)، وموافقات أولياء الأمور لتلك السنوات (M9.1: تُطلب كل عام)؛ idempotent، و`write=False` يعدّ بلا حذف.
 
     أعداد `ClassOutcomeRecord` المجمَّعة لا تُمسّ: لا بيان فرديًا فيها. سنة بلا تقويم لا تُعدّ منتهية فلا يُحذف منها شيء."""
     years = tuple(curriculum.ended_academic_years(today or timezone.localdate()))
@@ -456,24 +458,118 @@ def purge_ended_results(today: date | None = None, *, write: bool = True) -> Res
         return ResultsPurged((), 0, 0)
     ended = ItemResult.objects.filter(lesson__course__academic_year__in=years)
     current = ItemResult.objects.exclude(lesson__course__academic_year__in=years)
-    leaving = SectionStudent.objects.exclude(pk__in=current.values("student_id"))
+    consents = GuardianConsent.objects.filter(academic_year__in=years)
+    # الطالب الذي له موافقة لسنة جارية يبقى ولو بلا نتيجة فيها بعد، وإلا محا حذفُه موافقته السارية بالتتالي
+    live = GuardianConsent.objects.exclude(academic_year__in=years)
+    leaving = SectionStudent.objects.exclude(pk__in=current.values("student_id")).exclude(
+        pk__in=live.values("student_id")
+    )
     decisions = WarmupDecision.objects.filter(lesson__course__academic_year__in=years)
-    purged = ResultsPurged(years, leaving.count(), ended.count(), decisions.count())
-    if write and (purged.students or purged.results or purged.decisions):
+    purged = ResultsPurged(years, leaving.count(), ended.count(), decisions.count(), consents.count())
+    if write and (purged.students or purged.results or purged.decisions or purged.consents):
         # ملفات الحزم العلاجية تحمل أسماء الطلاب فتُحذف معها؛ فشل التخزين يُبقي الصفوف فيُعاد المحو كله
         scopes = ended.values_list(
             "student__owner_id", "lesson__course__slug", "lesson__code", "student__section"
         )
         _delete_class_packs(scopes.order_by().distinct(), get_storage())
         ended.delete()
+        consents.delete()
         leaving.delete()
         decisions.delete()
         record_audit(
             action="results.purge",
             target=",".join(years),
-            payload={"students": purged.students, "results": purged.results, "decisions": purged.decisions},
+            payload={
+                "students": purged.students,
+                "results": purged.results,
+                "decisions": purged.decisions,
+                "consents": purged.consents,
+            },
         )
     return purged
+
+
+# ───── موافقة ولي الأمر (M9.1، قرار المالك 2026-12-05) ─────
+
+
+class ConsentDateError(ValueError):
+    """تاريخ وصول الموافقة بعد اليوم."""
+
+
+REVIVED_FIELDS = ("received_on", "recorded_by", "withdrawn_on", "withdrawn_by")  # إعادة تسجيل موافقة مسحوبة
+
+
+def consent_target(course: str, section: str) -> str:
+    """هدف سجل التدقيق لموافقات شعبة في عام مقرر: المقرر والشعبة، بلا طالب."""
+    return f"{course}@{section}"
+
+
+@transaction.atomic
+def record_consents(
+    owner: AbstractBaseUser,
+    course: str,
+    section: str,
+    enrollment_nos: Iterable[str],
+    received_on: date,
+    *,
+    request_id: str = "",
+) -> int:
+    """يسجّل وصول موافقة ولي الأمر الموقّعة لطلاب من شعبة المعلم في عام المقرر، ويعيد عدد ما تغيّر؛ idempotent: السارية
+    لا تُمسّ، والمسحوبة تعود سارية بتاريخ الوصول الجديد ومن سجّلها.
+
+    `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، و`StudentNotFoundError` لرقم قيد ليس فيها،
+    و`ResultsNotFoundError` لمقرر مجهول، و`ConsentDateError` لتاريخ بعد اليوم. السجل في AuditLog عدد الطلاب بلا أسماء
+    ولا أرقام قيد، ولا سجل حين لا تغيير."""
+    section, students = selectors.roster_students(owner, section, enrollment_nos)
+    year = selectors.consent_year(course)
+    if received_on > timezone.localdate():
+        raise ConsentDateError("تاريخ وصول الموافقة لا يكون بعد اليوم")
+    changed = 0
+    for student in students:
+        # طلبان متزامنان لطالب جديد: الثاني يجد صف الأول (القيد الفريد) فلا خطأ ولا تكرار
+        row, created = GuardianConsent.objects.select_for_update().get_or_create(
+            student=student, academic_year=year, defaults={"received_on": received_on, "recorded_by": owner}
+        )
+        if not created:
+            if row.withdrawn_on is None:  # السارية لا تُمسّ
+                continue
+            row.received_on, row.recorded_by = received_on, owner
+            row.withdrawn_on = row.withdrawn_by = None
+            row.save(update_fields=[*REVIVED_FIELDS, "updated_at"])
+        changed += 1
+    if changed:
+        record_audit(
+            action="consent.record",
+            actor=owner,
+            target=consent_target(course, section),
+            payload={"students": changed},
+            request_id=request_id,
+        )
+    return changed
+
+
+@transaction.atomic
+def withdraw_consent(
+    owner: AbstractBaseUser, course: str, section: str, enrollment_no: str, *, request_id: str = ""
+) -> bool:
+    """يسحب موافقة ولي أمر طالب من شعبة المعلم في عام المقرر: الصف يبقى بتاريخ السحب ومن سجّله فيرفضه `ensure_consent`
+    بعدها؛ idempotent: سحب المسحوبة أو ما لا موافقة له لا شيء. الأخطاء كـ `record_consents`، والسجل في AuditLog بلا اسم
+    ولا رقم قيد. يعيد هل تغيّر شيء."""
+    section, (student,) = selectors.roster_students(owner, section, [enrollment_no])
+    year = selectors.consent_year(course)
+    withdrawn = GuardianConsent.objects.filter(
+        student=student, academic_year=year, withdrawn_on__isnull=True
+    ).update(withdrawn_on=timezone.localdate(), withdrawn_by=owner, updated_at=timezone.now())
+    # ملفات تقارير الطالب المبنية تُحذف هنا مع السحب حين تُبنى التقارير (M9.2، قرار المالك 2026-12-05)
+    if withdrawn:
+        record_audit(
+            action="consent.withdraw",
+            actor=owner,
+            target=consent_target(course, section),
+            payload={"students": withdrawn},
+            request_id=request_id,
+        )
+    return bool(withdrawn)
 
 
 @dataclass(frozen=True)

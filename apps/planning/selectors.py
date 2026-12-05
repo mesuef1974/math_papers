@@ -88,6 +88,7 @@ from .example_clips import merge_groups, piece_sizes
 from .models import (
     ClassOutcomeRecord,
     DeckBuild,
+    GuardianConsent,
     ItemResult,
     LessonRunRecord,
     ObjectiveOverride,
@@ -507,6 +508,93 @@ def class_errors(owner: AbstractBaseUser, course: str, lesson: str, section: str
             {"lesson": record.code, "example": example, "error_kind": kind, "seed": seed, "variant": variant}
         )
     return list(students.values())
+
+
+# ───── موافقة ولي الأمر (M9.1، قرار المالك 2026-12-05) ─────
+
+
+class ConsentRequiredError(PermissionError):
+    """لا موافقة سارية لولي أمر الطالب في العام: لا تقرير يُبنى له."""
+
+
+def ensure_consent(student: SectionStudent, academic_year: str) -> GuardianConsent:
+    """الحارس الواحد قبل أي تقرير لولي الأمر (M9.2): الموافقة السارية للطالب في العام، و`ConsentRequiredError` لطالب بلا
+    موافقة أو بموافقة مسحوبة أو بموافقة عام آخر. الصلاحية هنا لا في الحذف: سنة بلا تقويم لا تنتهي في
+    `purge_ended_results`، لكن موافقتها لا تصحّ لعام بعدها."""
+    consent = GuardianConsent.objects.filter(
+        student=student, academic_year=academic_year, withdrawn_on__isnull=True
+    ).first()
+    if consent is None:
+        raise ConsentRequiredError(f"لا موافقة سارية لولي أمر الطالب في العام {academic_year}")
+    return consent
+
+
+def consented_students(owner: AbstractBaseUser, section: str, academic_year: str) -> QuerySet[SectionStudent]:
+    """طلاب شعبة المعلم ذوو الموافقة السارية في العام، بترتيب رقم القيد: مصدر دفعة التقارير (M9.2)."""
+    return SectionStudent.objects.filter(
+        owner=owner,
+        section=section.strip(),
+        consents__academic_year=academic_year,
+        consents__withdrawn_on__isnull=True,
+    ).order_by("enrollment_no")
+
+
+def roster_students(
+    owner: AbstractBaseUser, section: str, enrollment_nos: Iterable[str]
+) -> tuple[str, list[SectionStudent]]:
+    """طلاب من شعبة المعلم بأرقام قيدهم: `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى، و`StudentNotFoundError`
+    لرقم قيد ليس فيها (الرسالة بلا رقم القيد)."""
+    section, roster = _owned_roster(owner, section)
+    wanted = {number.strip() for number in enrollment_nos}
+    students = list(roster.filter(enrollment_no__in=wanted))
+    if not wanted or len(students) != len(wanted):
+        raise StudentNotFoundError(f"رقم قيد ليس في الشعبة {section}")
+    return section, students
+
+
+def consent_year(course: str) -> str:
+    """العام الدراسي لموافقة من مقرر المسار (`Course.academic_year`، الحقل الذي يحذف به `purge_ended_results`) لا من
+    تاريخ اليوم؛ `ResultsNotFoundError` لمقرر مجهول."""
+    year = (
+        Course.objects.filter(slug=course).values_list("academic_year", flat=True).first() if course else None
+    )
+    if year is None:
+        raise ResultsNotFoundError(f"المقرر غير موجود: {course}")
+    return year
+
+
+def section_consents(owner: AbstractBaseUser, course: str, section: str) -> dict:
+    """طلاب شعبة المعلم وحالة موافقة أولياء أمورهم في عام المقرر: `active` بتاريخ وصولها، و`withdrawn` بتاريخ سحبها،
+    و`none`. `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى، و`ResultsNotFoundError` لمقرر مجهول."""
+    section, roster = _owned_roster(owner, section)
+    year = consent_year(course)
+    students = roster.prefetch_related(
+        Prefetch(
+            "consents", queryset=GuardianConsent.objects.filter(academic_year=year), to_attr="year_consents"
+        )
+    )
+    rows, consented = [], 0
+    for student in students:
+        consent = student.year_consents[0] if student.year_consents else None
+        status = "none" if consent is None else "withdrawn" if consent.withdrawn_on else "active"
+        consented += status == "active"
+        rows.append(
+            {
+                "enrollment_no": student.enrollment_no,
+                "first_name": student.first_name,
+                "last_name": student.last_name,
+                "status": status,
+                "received_on": consent.received_on if consent else None,
+                "withdrawn_on": consent.withdrawn_on if consent else None,
+            }
+        )
+    return {
+        "course": course,
+        "academic_year": year,
+        "section": section,
+        "consented": consented,
+        "students": rows,
+    }
 
 
 def adaptive_warmup(

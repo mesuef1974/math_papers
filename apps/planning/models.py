@@ -14,6 +14,7 @@ from django.db import models
 from django.db.models import F, Q
 
 from apps.core.models import TimeStampedModel
+from apps.curriculum.models import ACADEMIC_YEAR_LENGTH
 
 
 class ClassOutcomeRecord(TimeStampedModel):
@@ -385,6 +386,54 @@ class ItemResult(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.student_id} · {self.lesson_id} مثال {self.example}: {self.choice}"
+
+
+class GuardianConsent(TimeStampedModel):
+    """موافقة ولي أمر الطالب على تقاريره لعام دراسي (M9.1، قرار المالك 2026-12-05): المعلم يسجّل وصول النموذج الموقّع
+    وتاريخه، والنموذج الورقي عند المدرسة. لا بيان عن ولي الأمر (لا اسم ولا هاتف ولا بريد).
+
+    العام نص `Course.academic_year` نفسه، فتصحّ لعامها وحده وتُطلب كل عام، ويحذفها `services.purge_ended_results` مع نتائج
+    سنتها. السحب يُبقي الصف بتاريخه ومن سجّله (`withdrawn_on`)، والسارية ما لا سحب فيها (`selectors.ensure_consent`)."""
+
+    student = models.ForeignKey(
+        SectionStudent, on_delete=models.CASCADE, related_name="consents", verbose_name="الطالب"
+    )
+    academic_year = models.CharField(max_length=ACADEMIC_YEAR_LENGTH, verbose_name="العام الدراسي")
+    received_on = models.DateField(verbose_name="تاريخ وصول الموافقة")
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="سجّلها",
+    )
+    withdrawn_on = models.DateField(null=True, blank=True, verbose_name="تاريخ السحب")
+    withdrawn_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="سجّل السحب",
+    )
+
+    class Meta:
+        verbose_name = "موافقة ولي أمر"
+        verbose_name_plural = "موافقات أولياء الأمور"
+        ordering = ["student_id", "-academic_year"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "academic_year"], name="planning_consent_one_per_year"
+            ),
+            models.CheckConstraint(
+                condition=Q(withdrawn_on__isnull=True) | Q(withdrawn_on__gte=F("received_on")),
+                name="planning_consent_withdrawn_after_received",
+            ),
+        ]
+
+    def __str__(self) -> str:  # بلا اسم ولا رقم قيد
+        return f"{self.student_id} · {self.academic_year}: {'مسحوبة' if self.withdrawn_on else 'سارية'}"
 
 
 class Assignment(TimeStampedModel):
