@@ -29,9 +29,14 @@ def build_class_pack_task(owner_id: int, course: str, lesson: str, section: str,
 
 
 @shared_task(name="planning.build_lesson_package")
-def build_lesson_package_task(owner_id: int, course: str, lesson: str, k: int) -> str:
-    """يبني الملف المضغوط لباقة الحصة (يستدعيها مسار `preps/…/package`). إعدادات العامل كالحزمة العلاجية."""
-    return package_build.run(package_build.Scope(owner_id, course, lesson, k))
+def build_lesson_package_task(owner_id: int, course: str, lesson: str, k: int, section: str = "") -> str:
+    """يبني الملف المضغوط لباقة الحصة (يستدعيها مسار `preps/…/package`). إعدادات العامل كالحزمة العلاجية. مع `section`
+    (M5.2) نطاقها من `package_build.scope_of` كالمسار: بتهيئة الشعبة المعتمدة؛ آخر المعاملات فتبقى المهام المصطفّة قبله
+    صالحة."""
+    if not section:
+        return package_build.run(package_build.Scope(owner_id, course, lesson, k))
+    owner = get_user_model().objects.get(pk=owner_id)
+    return package_build.run(package_build.scope_of(owner, course, lesson, k, section))
 
 
 @shared_task(name="planning.build_cover_pack")

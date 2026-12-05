@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, watch } from "vue";
 import GraphPlot from "@/components/GraphPlot.vue";
 import OptionValue from "@/components/OptionValue.vue";
 import { REASON_TEXT, useWarmupStore } from "@/stores/warmup";
+import { bookRef } from "@/utils/bookRef";
 import { ITEM_LETTERS } from "@/utils/options";
 
 // لوحة تهيئة الشعبة (M5.2) فوق التحضير بجانب التنزيل: حال القرار، والاقتراح بسؤاليه وسبب كلٍّ منهما أعدادًا، وزرّا
@@ -76,7 +77,7 @@ const state = computed(() => {
         <li v-for="target in data.targets" :key="target.position" class="target">
           <h4>سؤال التهيئة {{ target.position + 1 }}</h4>
           <p class="reason">
-            المثال {{ target.example }} من الدرس
+            {{ bookRef("المثال", target.example, target.page) }} من الدرس
             <bdi dir="ltr">{{ target.lesson }}</bdi>: الإجابات الصحيحة
             {{ target.correct }} من {{ target.total }}<template
               v-if="target.misconception"

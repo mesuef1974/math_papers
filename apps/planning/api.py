@@ -9,9 +9,10 @@
 - GET  /preps/<مقرر>/<درس>/<k>/word[?section=]  التحضير في Word بنموذج الوزارة (بنسخة المعلم من أهدافه، وبتهيئة الشعبة المعتمدة)
 - GET  /preps/<مقرر>/<درس>/<k>/warmup?section=  التهيئة المتكيّفة لشعبة المعلم: قراره أو الاقتراح الحالي بأعداده وبنوده
 - POST /preps/<مقرر>/<درس>/<k>/warmup  اعتماد الاقتراح كله أو رفضه للشعبة (نهائي؛ 409 لعكسه أو لاعتماد بلا اقتراح)
-- GET  /preps/<مقرر>/<درس>/<k>/package         فهرس باقة الحصة وحالتها: idle | pending | ready | stale | failed
-- POST /preps/<مقرر>/<درس>/<k>/package         يطلب بناء ملفها المضغوط (مهمة خلفية)؛ 503 بلا وسيط في الإنتاج
-- GET  /preps/<مقرر>/<درس>/<k>/package/download  الملف المضغوط
+- GET  /preps/<مقرر>/<درس>/<k>/package[?section=]  فهرس باقة الحصة وحالتها: idle | pending | ready | stale | failed
+- POST /preps/<مقرر>/<درس>/<k>/package[?section=]  يطلب بناء ملفها المضغوط (مهمة خلفية)؛ 503 بلا وسيط في الإنتاج
+- GET  /preps/<مقرر>/<درس>/<k>/package/download[?section=]  الملف المضغوط؛ مع شعبة المعلم بعرضها وتحضيرها بتهيئتها
+  المعتمدة (403 لشعبة ليست له)
 - PUT  /preps/<مقرر>/<درس>/<k>/objectives/<مثال>  نسخة المعلم من شرط الهدف ومعياره، واقتراحها اختياريًا
 - DELETE /preps/<مقرر>/<درس>/<k>/objectives/<مثال>  استرجاع النص المعتمد
 - POST /preps/<مقرر>/<درس>/<k>/review  علامة «راجعتُ أهداف الحصة»
@@ -933,6 +934,17 @@ def _require_package_worker(unavailable: str = PACKAGE_UNAVAILABLE) -> None:
         raise HttpError(503, unavailable)
 
 
+def _package_scope(
+    request: HttpRequest, course: str, lesson: str, k: int, section: str
+) -> package_build.Scope:
+    """نطاق باقة المعلم، ولشعبته بتهيئتها المعتمدة (M5.2): 403 لشعبة ليست له قبل أي قراءة أخرى (ويُسجَّل
+    `package.denied`)؛ وبلا شعبة أو بلا قرار معتمد النطاق كما كان."""
+    section = section.strip()[:40]
+    target = f"{course}/{lesson}/{k}" + (f"/{section}" if section else "")
+    with _section_errors(request, "package", target):
+        return package_build.scope_of(request.user, course, lesson, k, section)
+
+
 def _period_view[V](
     view: Callable[[AbstractBaseUser, str, str, int], V],
     request: HttpRequest,
@@ -962,24 +974,27 @@ def _package_out(scope: package_build.Scope, view: package_build.PackageView) ->
 
 
 @router.get("preps/{course}/{lesson}/{k}/package", response=LessonPackageOut)
-def lesson_package_status(request: HttpRequest, course: str, lesson: str, k: int):
+def lesson_package_status(request: HttpRequest, course: str, lesson: str, k: int, section: str = ""):
+    scope = _package_scope(request, course, lesson, k, section)
     view = _package_view(request, course, lesson, k)
     _require_package_worker()
-    return _package_out(package_build.Scope(request.user.pk, course, lesson, k), view)
+    return _package_out(scope, view)
 
 
 @router.post("preps/{course}/{lesson}/{k}/package", response=LessonPackageOut)
-def request_lesson_package(request: HttpRequest, course: str, lesson: str, k: int):
+def request_lesson_package(request: HttpRequest, course: str, lesson: str, k: int, section: str = ""):
+    scope = _package_scope(request, course, lesson, k, section)
     view = _package_view(request, course, lesson, k)
     _require_package_worker()
-    scope = package_build.Scope(request.user.pk, course, lesson, k)
     record_audit(
         action="package.request", actor=request.user, target=scope.target, request_id=request_id_of(request)
     )
     _enqueue_build(
         scope,
         lambda: package_build.state(scope, view.signature)[0] == "ready",
-        lambda: build_lesson_package_task.delay(scope.owner_id, course, lesson, k),
+        lambda: build_lesson_package_task.delay(
+            scope.owner_id, course, lesson, k, *((scope.section,) if scope.section else ())
+        ),
     )
     return _package_out(scope, view)
 
@@ -1010,9 +1025,9 @@ def _zip_response(data: bytes, filename: str) -> HttpResponse:
 
 
 @router.get("preps/{course}/{lesson}/{k}/package/download")
-def download_lesson_package(request: HttpRequest, course: str, lesson: str, k: int):
+def download_lesson_package(request: HttpRequest, course: str, lesson: str, k: int, section: str = ""):
+    scope = _package_scope(request, course, lesson, k, section)
     _package_view(request, course, lesson, k)
-    scope = package_build.Scope(request.user.pk, course, lesson, k)
     try:
         data = package_build.file(scope)
     except StorageError as error:
@@ -1068,6 +1083,7 @@ class WarmupTargetOut(Schema):
     position: int
     lesson: str
     example: int
+    page: int | None = None  # صفحة المثال المطبوعة (`book_ref`)؛ None حين لا تُعرف
     kind: str | None
     misconception: str | None
     correct: int

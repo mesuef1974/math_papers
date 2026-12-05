@@ -24,7 +24,7 @@ from apps.knowledge.domain.course_index import LessonIndex
 from apps.knowledge.domain.exercise_pages import page_map
 from apps.knowledge.domain.unit_prep import approved_standards, unit_prep
 from apps.knowledge.models import BookExerciseLink
-from apps.knowledge.selectors import course_index, example_numbers, lesson_index, lesson_terms
+from apps.knowledge.selectors import course_index, example_numbers, example_page, lesson_index, lesson_terms
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import Item
 from apps.papers.domain.remedial import StudentError, original_fingerprints
@@ -581,12 +581,23 @@ def warmup_pins(
     return decision_pins(warmup_decision(owner, course, lesson, k, section)[2])
 
 
-def _warmup_target(target: WarmupTarget | PinnedTarget, item: Item) -> dict:
-    """هدف تهيئة للعرض على المعلم: مثاله وأعداد سببه (بلا أسماء)، وبنده كما يظهر على الشريحة."""
+def section_pins(
+    owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str
+) -> tuple[PinnedTarget, ...]:
+    """أهداف تهيئة الشعبة المعتمدة لباقة الحصة (M5.2): `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، وفارغة
+    بلا قرار معتمد أو لحصة غير الدرس (لا درس برمزها) فتبقى الباقة كما هي، لا 404 كـ `warmup_pins`."""
+    section, _ = _owned_roster(owner, section)
+    record = Lesson.objects.filter(course__slug=course, code=lesson).first()
+    return decision_pins(_decision_row(owner, section, record, k)) if record is not None else ()
+
+
+def _warmup_target(course: str, target: WarmupTarget | PinnedTarget, item: Item) -> dict:
+    """هدف تهيئة للعرض على المعلم: مثاله وصفحته وأعداد سببه (بلا أسماء)، وبنده كما يظهر على الشريحة."""
     return {
         "position": target.position,
         "lesson": target.lesson,
         "example": target.example,
+        "page": example_page(course, target.lesson, target.example),
         "kind": target.kind,
         "misconception": ERROR_KINDS.get(target.kind) if target.kind else None,
         "correct": target.correct,
@@ -625,7 +636,7 @@ def warmup_state(owner: AbstractBaseUser, course: str, lesson: str, k: int, sect
         "suggested": row is None and bool(shown),
         "reason": reason,
         "digest": pins_digest(pins),
-        "targets": [_warmup_target(target, item) for target, item in shown],
+        "targets": [_warmup_target(course, target, item) for target, item in shown],
     }
 
 

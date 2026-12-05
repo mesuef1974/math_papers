@@ -9,6 +9,7 @@ const target = (position: number) => ({
   position,
   lesson: "1.2",
   example: 1 + position,
+  page: position ? null : 12,
   kind: "direction",
   misconception: "عكس اتجاه أو جانب",
   correct: 2,
@@ -47,7 +48,8 @@ describe("WarmupPanel", () => {
     expect(wrapper.find('[data-test="warmup-state"]').text()).toBe("اقتراح ينتظر قرارك");
     const items = wrapper.findAll('[data-test="warmup-targets"] > li');
     expect(items).toHaveLength(2);
-    expect(items[0].text()).toContain("المثال 1 من الدرس");
+    expect(items[0].text()).toContain("المثال 1 (ص 12) من الدرس");
+    expect(items[1].text()).toContain("المثال 2 من الدرس"); // بلا صفحة معروفة لا تُخمَّن
     expect(items[0].text()).toContain("الإجابات الصحيحة 2 من 5");
     expect(items[0].text()).toContain("«عكس اتجاه أو جانب»");
     expect(items[0].text()).toContain("سؤال 1: أوجد رأس القطع");

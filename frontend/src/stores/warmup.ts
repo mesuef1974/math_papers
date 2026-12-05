@@ -14,6 +14,7 @@ export interface WarmupTarget {
   position: number; // موضع السؤال في التهيئة: 0 الأول، 1 الثاني
   lesson: string;
   example: number;
+  page?: number | null; // صفحة المثال المطبوعة
   kind: string | null;
   misconception: string | null; // نوع الخطأ الأشيع بالعربية
   correct: number;
