@@ -2,8 +2,8 @@
  "schema_version": 1,
  "course": "g12-sci-s2",
  "unit": 8,
- "status": "draft",
- "approval": null,
+ "status": "approved",
+ "approval": "اعتُمد من المالك — 2026-12-05",
  "audience": "طالب الصف الثاني عشر العلمي والتكنولوجي",
  "lessons": [
   {
