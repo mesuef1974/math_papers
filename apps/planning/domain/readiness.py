@@ -64,7 +64,7 @@ def _counts(cell: Cell, tallies: Iterable[Tally], section: str) -> Reading:
 def readiness(
     cells: Sequence[Cell], tallies: Iterable[Tally], sections: Sequence[str]
 ) -> list[CellReadiness]:
-    """لكل خانة بترتيبها قياسها في كل شعبة من `sections` (شعب المعلم كلها، ولو بلا نتيجة فتظهر «لم تُقَس»)."""
+    """لكل خانة بترتيبها قياسها في كل شعبة من `sections` (الشعبة بلا نتيجة في الخانة تظهر «لم تُقَس»)."""
     tallies = [t for t in tallies if t.total]
     return [
         CellReadiness(cell, {section: _counts(cell, tallies, section) for section in sections})

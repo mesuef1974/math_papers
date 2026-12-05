@@ -15,7 +15,7 @@ from django.core.management import call_command
 
 from apps.core.models import AuditLog
 from apps.curriculum.courses import GRADE10_SLUG, GRADE12_SLUG
-from apps.curriculum.models import Lesson
+from apps.curriculum.models import Blueprint, Lesson
 from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import exit_ticket_named
@@ -241,13 +241,34 @@ def test_review_plan_defaults_to_plan_review_periods_and_drops_past_days(teacher
 
 
 @pytest.mark.usefixtures("loaded_courses")
+def test_midterm_review_ends_before_the_exam_closure(teacher, entered):
+    """منتصف الفصل: الحد بداية إغلاق الاختبارات في التقويم (13 أكتوبر) ولو كانت الخطة تعقد حصصًا فيه، فالحصتان قبله."""
+    final = Blueprint.objects.get(slug=BLUEPRINT)
+    Blueprint.objects.create(
+        slug="g10-s1-test-midterm",
+        course=final.course,
+        title="منتصف الفصل",
+        academic_year=final.academic_year,
+        semester=final.semester,
+        assessment="midterm",
+        total_marks=0,
+    )
+    plan = selectors.review_plan(teacher, "g10-s1-test-midterm", FIRST, date(2026, 10, 1))
+    term = selectors.calendar_terms("2026-2027")["t1"]
+    exam = min(c.start for c in term.closures if c.kind == "exam")
+    assert plan["exam_before"] == exam.isoformat() == "2026-10-13"
+    assert plan["requested"] == selectors.term_plan(GRADE10_SLUG).periods_of("review:midterm") == 2
+    assert plan["days"] == ["2026-10-11", "2026-10-12"]
+
+
+@pytest.mark.usefixtures("loaded_courses")
 def test_review_plan_weighs_the_sections_results(teacher, entered):
     """الشعبة الأولى أخطأت في الدرس 1.1 بعض الخطأ فينال وزنه من نتائجها، وبقية الدروس لم تُقَس فتأخذ متوسط ضعفها."""
     plan = selectors.review_plan(teacher, BLUEPRINT, FIRST, date(2026, 11, 1))
     lessons = {lesson["lesson"]: lesson for lesson in plan["lessons"]}
     assert lessons[LESSON]["measured"] and not any(v["measured"] for k, v in lessons.items() if k != LESSON)
     measured = [c["weakness"] for c in lessons[LESSON]["cells"] if c["rate"] is not None]
-    prior = sum(measured) / len(measured)
+    prior = pytest.approx(sum(measured) / len(measured))
     assert all(c["weakness"] == prior for k, v in lessons.items() if k != LESSON for c in v["cells"])
     assert "سالم" not in str(plan) and "المري" not in str(plan)
 

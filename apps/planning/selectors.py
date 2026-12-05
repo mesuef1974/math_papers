@@ -341,6 +341,7 @@ def review_plan(
         "assessment": record.assessment,
         "section": section,
         "exam_before": before.isoformat() if before else None,
+        "days": [d.isoformat() for d in built.days],
         "requested": built.requested,
         "shortfall": built.shortfall,
         "reason": built.reason or None,
