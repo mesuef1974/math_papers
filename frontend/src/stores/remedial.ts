@@ -26,6 +26,13 @@ function path({ course, lesson }: Scope): string {
 
 const query = ({ section }: Scope) => new URLSearchParams({ section });
 
+// رابط تنزيل الحزمة: PDF افتراضًا، أو Word بالأوراق والأسماء والرموز نفسها (M7.1 ب)
+const download = (scope: Scope, word = false) => {
+  const params = query(scope);
+  if (word) params.set("format", "docx");
+  return `${API_BASE}${path(scope)}/download?${params}`;
+};
+
 // رقم الاختيار الحالي: رد متأخر لاختيار سابق يُهمل.
 let ticket = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -48,9 +55,9 @@ export const useRemedialStore = defineStore("remedial", {
   getters: {
     busy: (state) => state.sending || state.status === "pending",
     url: (state) =>
-      state.status === "ready" && state.scope
-        ? `${API_BASE}${path(state.scope)}/download?${query(state.scope)}`
-        : "",
+      state.status === "ready" && state.scope ? download(state.scope) : "",
+    wordUrl: (state) =>
+      state.status === "ready" && state.scope ? download(state.scope, true) : "",
   },
   actions: {
     reset() {

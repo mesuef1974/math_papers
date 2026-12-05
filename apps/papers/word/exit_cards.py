@@ -3,13 +3,12 @@
 الحمولة حمولة صفحة الطباعة نفسها (`apps/planning/exit_cards.payload`): ورقة بطاقة الخروج من لقطة الباقة و`cards` بطالب
 ورمز لكل بطاقة، فالبند ونص الرمز واحد في PDF وWord. البطاقة جدول من صف واحد لا ينقسم بين صفحتين: المحتوى يمينًا
 (العنوان والاسم والشعبة، ثم السؤال ورسمه وبدائله بحروف البنود العربية كما في العرض وإدخال النتائج)، والرمز يسارًا.
-QR صورة PNG من segno (`sheet_code.qr_png`)، ونص الرمز فقرة لاتينية خارج `isolate_number_ranges`: يُقرأ من نص الملف كما هو."""
+الرمز من `builder.sheet_code_figure` المشترك مع أوراق الطلاب: QR وتحته نصه يُقرأ من نص الملف كما هو."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from .. import sheet_code
 from . import ooxml as x
 from .builder import (
     CONTENT_CM,
@@ -20,12 +19,11 @@ from .builder import (
     graph_picture,
     option_value,
     rich,
+    sheet_code_figure,
 )
 
 LETTERS = ("أ", "ب", "ج", "د")  # حروف بنود الفحص والخروج: `OPTION_LETTERS` في planning/domain/check_items.py
 CODE_COLUMN_CM = 3.6
-QR_CM = 2.8
-CODE_PT = 6.5
 CARD_PAD_CM = 0.25
 CONTENT_COLUMN_CM = CONTENT_CM - CODE_COLUMN_CM
 DASHED = {"val": "dashed", "sz": 6, "color": x.RULE}
@@ -74,13 +72,6 @@ def _options(cell, entry: dict[str, Any]) -> None:
             )
 
 
-def _code(cell, code: str) -> None:
-    x.add_picture(
-        x.new_paragraph(cell, rtl=False, align="center", after=1, line=None), sheet_code.qr_png(code), QR_CM
-    )
-    x.add_text(x.new_paragraph(cell, rtl=False, align="center", after=0, line=None), code, size=CODE_PT)
-
-
 def _card(doc, head: str, section: str, entries: list[dict[str, Any]], card: dict[str, Any]) -> None:
     table = x.make_table(
         doc, 1, [CONTENT_COLUMN_CM, CODE_COLUMN_CM], borders=CARD_EDGES, cell_margin_cm=CARD_PAD_CM
@@ -105,7 +96,7 @@ def _card(doc, head: str, section: str, entries: list[dict[str, Any]], card: dic
             graph_picture(content, entry["graph"], True, cap_cm=GRAPH_CM)
         if entry.get("options"):
             _options(content, entry)
-    _code(code, card["code"])
+    sheet_code_figure(code, card["code"])
     x.spacer(doc, 6)
 
 

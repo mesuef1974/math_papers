@@ -27,12 +27,14 @@ from apps.curriculum.models import Lesson
 from apps.knowledge.domain.contract import COURSES_DIR
 from apps.knowledge.domain.unit_prep import PREP_DIR, UnitPrep, course_standards, unit_prep, unit_problems
 from apps.knowledge.selectors import course_index
-from apps.papers import pdf
+from apps.papers import pdf, sheet_code
 from apps.papers import services as papers
 from apps.papers.domain.book_source import number_list
 from apps.papers.domain.item_bank import ItemBankError, exit_ticket_named
 from apps.papers.domain.remedial import StudentError, remedial_recipe
 from apps.papers.selectors import print_profile
+from apps.papers.sheet_code import StudentSheet
+from apps.papers.word.builder import build_docx
 
 from . import selectors
 from .domain.adaptive_prep import PinnedTarget, effective_items, pin, pins_digest
@@ -73,6 +75,7 @@ from .models import (
 )
 from .pptx_checks import check_pptx
 from .pptx_export import build_period_pptx
+from .prep_word import DOCX_CONTENT_TYPE
 
 MAX_PACK_STUDENTS = 40  # حد أوراق صفحة الطباعة (`MAX_BUNDLE_PAPERS` في papers/api.py)
 # أسئلة ورقة الطالب في الحزمة: صفحة واحدة. قيس بـ Chromium على دروس العاشر: سؤالان صفحة، وثلاثة تفيض في أغلبها
@@ -258,8 +261,10 @@ def record_item_results(
 
 
 # ───── حزمة الشعبة العلاجية (M2.2): ملف PDF واحد، صفحة لكل طالب أخطأ، ثم مفاتيحهم مجمَّعة ─────
+# ونظيره Word بالأوراق والأسماء والرموز نفسها (M7.1 ب)؛ البصمة بعد الملفين فلا يُقدَّم أحدهما بلا الآخر
 PDF_CONTENT_TYPE = "application/pdf"
 PACK_FILE, PACK_STAMP = "pack.pdf", "digest"
+PACK_FILES = {"pdf": (PACK_FILE, PDF_CONTENT_TYPE), "docx": ("pack.docx", DOCX_CONTENT_TYPE)}
 PACK_LOCK_SECONDS = 600
 PACK_STATE_SECONDS = 3600
 PACK_BUSY = "الحزمة قيد البناء"
@@ -309,10 +314,13 @@ def _withdrawn_reports(owner_id: int, section: str, year: str) -> list[tuple[int
 def class_pack_payload(
     owner: AbstractBaseUser, course: str, lesson: str, section: str, date: str = ""
 ) -> dict:
-    """حمولة طباعة الحزمة: ورقة لكل طالب أخطأ في الدرس (بترتيب رقم القيد) واسمه بجوارها لا داخلها. حتمية من مدخلاتها.
+    """حمولة طباعة الحزمة: ورقة لكل طالب أخطأ في الدرس (بترتيب رقم القيد) واسمه ورمز ورقته بجوارها لا داخلها. حتمية
+    من مدخلاتها.
 
-    الطالب الذي لا صيغة لأي من أخطائه بلا ورقة. `PlanningError` حين لا ورقة تُبنى أو تجاوز عددها حد الملف."""
-    sheets, names = [], []
+    الرمز (M7.1 ب) يعرّف صاحب الورقة ودرسها وحدهما (`StudentSheet`): رقم صفه الداخلي لا اسمه ولا رقم قيده، ولا بذرة
+    ورقته (تجزئة فيها رقم القيد). الطالب الذي لا صيغة لأي من أخطائه بلا ورقة. `PlanningError` حين لا ورقة تُبنى أو
+    تجاوز عددها حد الملف."""
+    sheets, names, codes = [], [], []
     for student in selectors.class_errors(owner, course, lesson, section):
         number = student["enrollment_no"]
         seed = int(_digest([course, lesson, section, number])[:12], 16) % papers.MAX_SEED
@@ -320,8 +328,13 @@ def class_pack_payload(
         recipe = remedial_recipe(course, errors, seed, max_parts=PACK_MAX_PARTS)
         if recipe.empty:
             continue
-        sheets.append(papers.remedial_paper(recipe, lesson))
+        paper = papers.remedial_paper(recipe, lesson)
+        code = sheet_code.encode(
+            StudentSheet(sheet_code.REMEDIAL, course, lesson, student["student"], paper["generator_version"])
+        )
+        sheets.append(paper)
         names.append(f"{student['first_name']} {student['last_name']} ({number})")
+        codes.append({"code": code, "qr": list(sheet_code.qr_rows(code))})
     if not sheets:
         raise PlanningError("لا أخطاء في هذا الدرس تُبنى منها أوراق علاجية")
     if len(sheets) > MAX_PACK_STUDENTS:
@@ -329,6 +342,7 @@ def class_pack_payload(
     return {
         "papers": sheets,
         "students": names,
+        "codes": codes,
         "profile": print_profile(owner),
         "date": date,
         "section": section,
@@ -346,9 +360,10 @@ def build_class_pack(
     *,
     storage: Storage | None = None,
 ) -> str:
-    """يبني ملف الحزمة ويضعه في التخزين ويعيد مفتاحه. idempotent: تجزئة الحمولة تُحفظ بجانبه، فالمدخلات نفسها لا تعيد بناءه.
+    """يبني ملفي الحزمة (PDF وWord) ويضعهما في التخزين ويعيد مفتاح PDF. idempotent: تجزئة الحمولة تُحفظ بجانبهما،
+    فالمدخلات نفسها لا تعيد بناءهما.
 
-    ملف واحد للشعبة في الدرس بمفتاح ثابت: تغيّر المدخلات يستبدله، وزوال ما تُبنى منه الأوراق يحذفه، ويحذفه
+    ملفا الشعبة في الدرس بمفتاحين ثابتين: تغيّر المدخلات يستبدلهما، وزوال ما تُبنى منه الأوراق يحذفهما، ويحذفهما
     `purge_ended_results` مع النتائج. قفل في الكاش المشترك يمنع بناءين معًا للملف نفسه. سجل التدقيق عدد الأوراق وحده."""
     storage = storage or get_storage()
     section = _section(section)
@@ -364,12 +379,18 @@ def build_class_pack(
             _delete_class_packs([scope], storage)  # لا ملف قديمًا بأسماء وأخطاء لم تعد قائمة
             raise
         key, stamp, digest = f"{folder}/{PACK_FILE}", f"{folder}/{PACK_STAMP}", _digest(payload)
-        if storage.exists(stamp) and storage.get(stamp).decode("ascii") == digest and storage.exists(key):
+        files = {f"{folder}/{name}": kind for name, kind in PACK_FILES.values()}
+        if (
+            storage.exists(stamp)
+            and storage.get(stamp).decode("ascii") == digest
+            and all(storage.exists(name) for name in files)
+        ):
             return key
-        data = pdf.render_payload(payload)
-        # البصمة تُزال قبل الملف وتُكتب بعده: موت العامل بينهما يعيد البناء ولا يترك ملفًا لا يعرفه الحذف
+        built = {"pdf": pdf.render_payload(payload), "docx": build_docx(payload)}
+        # البصمة تُزال قبل الملفين وتُكتب بعدهما: موت العامل بينهما يعيد البناء ولا يترك ملفًا لا يعرفه الحذف
         storage.delete(stamp)
-        storage.put(key, data, PDF_CONTENT_TYPE)
+        for fmt, (name, content_type) in PACK_FILES.items():
+            storage.put(f"{folder}/{name}", built[fmt], content_type)
         storage.put(stamp, digest.encode("ascii"), "text/plain")
     finally:
         cache.delete(lock)
@@ -438,15 +459,15 @@ def run_class_pack(owner_id: int, course: str, lesson: str, section: str, date: 
 
 
 def class_pack_file(
-    owner_id: int, course: str, lesson: str, section: str, storage: Storage | None = None
+    owner_id: int, course: str, lesson: str, section: str, storage: Storage | None = None, fmt: str = "pdf"
 ) -> bytes | None:
-    """ملف الحزمة المكتمل (بصمته بجانبه) بمفتاح يشتقه الخادم وحده؛ None ما لم يكن آخر طلب `ready`: فشل إعادة البناء
-    لا يترك الملف السابق يُقدَّم."""
+    """ملف الحزمة المكتمل بصيغته (`PACK_FILES`، وبصمته بجانبه) بمفتاح يشتقه الخادم وحده؛ None ما لم يكن آخر طلب
+    `ready`: فشل إعادة البناء لا يترك الملف السابق يُقدَّم."""
     if class_pack_state(owner_id, course, lesson, section)[0] != "ready":
         return None
     storage = storage or get_storage()
     folder = _pack_folder(owner_id, course, lesson, section)
-    key = f"{folder}/{PACK_FILE}"
+    key = f"{folder}/{PACK_FILES[fmt][0]}"
     if not (storage.exists(f"{folder}/{PACK_STAMP}") and storage.exists(key)):
         return None
     return storage.get(key)
@@ -456,7 +477,8 @@ def _delete_class_packs(scopes: Iterable[tuple[int, str, str, str]], storage: St
     for scope in scopes:
         folder = _pack_folder(*scope)
         storage.delete(f"{folder}/{PACK_STAMP}")
-        storage.delete(f"{folder}/{PACK_FILE}")
+        for name, _ in PACK_FILES.values():
+            storage.delete(f"{folder}/{name}")
 
 
 @dataclass(frozen=True)

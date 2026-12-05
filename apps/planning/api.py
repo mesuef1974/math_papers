@@ -997,10 +997,13 @@ def class_pack_status(request: HttpRequest, course: str, lesson: str, section: s
 
 
 @router.get("remedial-packs/{course}/{lesson}/download")
-def download_class_pack(request: HttpRequest, course: str, lesson: str, section: str):
+def download_class_pack(
+    request: HttpRequest, course: str, lesson: str, section: str, format: Literal["pdf", "docx"] = "pdf"
+):
+    """ملف الحزمة بصيغته: PDF أو Word بالأوراق والأسماء والرموز نفسها (M7.1 ب)."""
     section = _pack_section(request, course, lesson, section)
     try:
-        data = services.class_pack_file(request.user.pk, course, lesson, section)
+        data = services.class_pack_file(request.user.pk, course, lesson, section, fmt=format)
     except StorageError as error:
         raise HttpError(404, "تعذّرت قراءة الحزمة: أعد طلبها") from error
     if data is None:
@@ -1009,10 +1012,11 @@ def download_class_pack(request: HttpRequest, course: str, lesson: str, section:
         action="remedial.pack.download",
         actor=request.user,
         target=services.results_target(course, lesson, section),
+        payload={"format": format},
         request_id=request_id_of(request),
     )
-    response = HttpResponse(data, content_type=services.PDF_CONTENT_TYPE)
-    response["Content-Disposition"] = f'attachment; filename="remedial-{course}-{lesson}.pdf"'
+    response = HttpResponse(data, content_type=services.PACK_FILES[format][1])
+    response["Content-Disposition"] = f'attachment; filename="remedial-{course}-{lesson}.{format}"'
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response

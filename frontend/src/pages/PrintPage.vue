@@ -11,7 +11,7 @@ import type { BundleEntry, Paper } from "@/stores/papers";
 import type { PdfRequest } from "@/stores/pdf";
 import { usePrintStore } from "@/stores/print";
 import type { GuardianReports } from "@/types/guardianReport";
-import type { LessonPackage } from "@/types/lessonPackage";
+import type { LessonPackage, SheetCodeData } from "@/types/lessonPackage";
 import { ensurePrintFonts } from "@/utils/printFonts";
 
 // صفحة الطباعة للمتصفح الخادمي: تقرأ الحمولة برمز موقّع قصير العمر (بلا جلسة) وتعرض الأوراق بالمكونات
@@ -21,6 +21,7 @@ const print = usePrintStore();
 const papers = ref<Paper[]>([]);
 const bundle = ref<{ plan: BundleEntry[]; seed: number } | null>(null);
 const students = ref<string[]>([]);
+const codes = ref<SheetCodeData[]>([]);
 const error = ref("");
 const pack = ref<LessonPackage | null>(null);
 const guardian = ref<GuardianReports | null>(null);
@@ -32,7 +33,14 @@ function signal(state: "1" | "error") {
 onMounted(async () => {
   try {
     const token = String(route.params.token ?? "");
-    const payload = await api.get<PdfRequest & { students?: string[]; package?: LessonPackage | null; guardian?: GuardianReports | null }>(`/pdf/print/${encodeURIComponent(token)}`);
+    const payload = await api.get<
+      PdfRequest & {
+        students?: string[];
+        codes?: SheetCodeData[];
+        package?: LessonPackage | null;
+        guardian?: GuardianReports | null;
+      }
+    >(`/pdf/print/${encodeURIComponent(token)}`);
     print.profile = payload.profile;
     print.date = payload.date;
     print.section = payload.section;
@@ -40,6 +48,7 @@ onMounted(async () => {
     print.bubble = payload.bubble;
     bundle.value = payload.bundle ?? null;
     students.value = payload.students ?? [];
+    codes.value = payload.codes ?? [];
     pack.value = payload.package ?? null;
     guardian.value = payload.guardian ?? null;
     papers.value = payload.papers;
@@ -76,5 +85,6 @@ const hasMcq = () => papers.value.some((paper) => paper.questions.some((q) => q.
     :show-key="print.showKey"
     :bubble="print.bubble && hasMcq()"
     :students="students"
+    :codes="codes"
   />
 </template>

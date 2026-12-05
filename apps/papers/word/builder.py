@@ -18,6 +18,7 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 from docx.shared import Cm, Pt
 
+from .. import sheet_code
 from ..domain.bidi import arabic_prose, isolate_number_ranges
 from ..domain.book_source import source_cells
 from ..domain.generators import ERROR_KINDS
@@ -56,6 +57,8 @@ LOGO = (Path(__file__).parent / "assets" / "lockup.png").read_bytes()
 # شريط النمط (patterns/motif-soft.svg) بعرض المحتوى؛ تحويل نقطي بدقة 300dpi وخلفية شفافة، يُحدَّث مع كل إصدار من سِمة
 PATTERN_BAND = (Path(__file__).parent / "assets" / "pattern_band.png").read_bytes()
 HEADER_CM = [3.0, 10.6, 4.2]  # الشعار، العنوان، المدرسة والمعلم
+SHEET_CODE_QR_CM = 2.8  # رمز الورقة (M7.1) بعرض `.sheet-code` في SheetCode.vue
+SHEET_CODE_PT = 6.5
 SIDE_GRAPH_CM = 5.4
 LINE_CM = 0.8
 FORECAST_NOTE = "هذا الاختبار للتدريب ولا يغطي جميع موضوعات الفصل."
@@ -125,7 +128,8 @@ def split_math(text: str) -> list[tuple[bool, bool, str]]:
     return out
 
 
-def header_of(paper: dict, profile: dict, date: str, section: str, multi: bool) -> dict:
+def header_of(paper: dict, profile: dict, date: str, section: str, multi: bool, student: str = "") -> dict:
+    """ترويسة الورقة؛ `student` اسم صاحب ورقة الطالب (الحزمة العلاجية) في ترويستها ومفتاحها، فلا تُعدّ الأوراق نماذج."""
     kind = paper["kind"]
     minutes = profile["exam_minutes"] if kind == "exam" else QUIZ_MINUTES if kind == "quiz" else None
     instructions = profile["worksheet_instructions"] if kind == "worksheet" else profile["exam_instructions"]
@@ -140,7 +144,8 @@ def header_of(paper: dict, profile: dict, date: str, section: str, multi: bool) 
         "section": section,
         "total": paper["total_marks"],
         "instructions": instructions,
-        "form": FORM_LABELS.get(paper.get("form", "A"), "") if multi else "",
+        "form": FORM_LABELS.get(paper.get("form", "A"), "") if multi and not student else "",
+        "student": student,
     }
 
 
@@ -330,10 +335,17 @@ def paper_header(doc, header: dict, *, compact: bool = False, page_break: bool =
         x.set_cell(cell, meta_widths[index], borders=None)
         x.add_text(x.new_paragraph(cell, align="center", after=0), label, size=8.5, color=x.BRAND_STRONG)
         x.add_text(x.new_paragraph(cell, align="center", after=0), value, size=10.5, bold=True)
+    if compact and header.get("student"):
+        # مفتاح ورقة الطالب: اسمه وشعبته فوق جداوله، فيعرف المعلم صاحب كل مفتاح في الحزمة
+        who = x.new_paragraph(doc, before=4, after=2)
+        labelled(who, f"اسم الطالب: {header['student']}", size=10.5)
+        if header["section"]:
+            x.add_text(who, " " * 6, size=10.5)
+            labelled(who, f"الشعبة: {header['section']}", size=10.5)
     if not compact:
         student = x.make_table(doc, 1, [9.0, 4.4, 4.4], borders=None)
         cells = [
-            f"اسم الطالب: {DOTS}{DOTS}",
+            f"اسم الطالب: {header.get('student') or DOTS + DOTS}",
             f"الشعبة: {header['section'] or DOTS}",
             f"الدرجة: ........ / {header['total']}" if header["total"] else "",
         ]
@@ -348,6 +360,19 @@ def paper_header(doc, header: dict, *, compact: bool = False, page_break: bool =
             x.add_text(par, "تعليمات: ", size=10, bold=True, color=x.BRAND_STRONG)
             x.add_text(par, header["instructions"], size=10)
     x.new_paragraph(doc, before=0, after=6, line=None, exact_pt=2, bottom=("single", 20, x.BRAND))
+
+
+def sheet_code_figure(container, code: str, *, align: str = "center") -> None:
+    """رمز الورقة الموقَّع (M7.1): QR صورة PNG من segno (`sheet_code.qr_png`) وتحته نص الرمز نفسه فقرةً لاتينية خارج
+    `isolate_number_ranges`، يُقرأ من نص الملف كما هو. المصدر الواحد لبطاقات الخروج وأوراق الطلاب."""
+    x.add_picture(
+        x.new_paragraph(container, rtl=False, align=align, after=1, line=None),
+        sheet_code.qr_png(code),
+        SHEET_CODE_QR_CM,
+    )
+    x.add_text(
+        x.new_paragraph(container, rtl=False, align=align, after=0, line=None), code, size=SHEET_CODE_PT
+    )
 
 
 def accent_bar(doc, width_cm: float = 2.6) -> None:
@@ -1303,8 +1328,11 @@ def build_docx(payload: dict[str, Any]) -> bytes:
     doc = school.new_document() if school_template else Document()
     _setup(doc)
     x.embed_fonts(doc)
+    students = payload.get("students") or [""] * len(papers)
+    codes = payload.get("codes") or []
     headers = [
-        header_of(p, profile, payload.get("date", ""), payload.get("section", ""), multi) for p in papers
+        header_of(p, profile, payload.get("date", ""), payload.get("section", ""), multi, student)
+        for p, student in zip(papers, students, strict=True)
     ]
     if payload.get("key_only"):
         # المفتاح وحده في ملف مستقل: لكل نموذج أو ورقة ترويسة قالب المدرسة ثم جداول المفتاح
@@ -1347,6 +1375,9 @@ def build_docx(payload: dict[str, Any]) -> bytes:
             )
             _configure_section(section, footer)
             sheet(doc, paper, header)
+            if codes:
+                # رمز ورقة الطالب (M7.1 ب) بعد ختامها عند طرف السطر كما في صفحة الطباعة
+                sheet_code_figure(doc, codes[index]["code"], align="left")
             if payload.get("bubble") and any(q["kind"] == "mcq" for q in paper["questions"]):
                 answer_sheet(doc, paper, header, answers=False)
     # ملف الأسئلة بقالب المدرسة بلا مفتاح: المفتاح ملفه المستقل (key_only)

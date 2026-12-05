@@ -742,13 +742,18 @@ class PackageEntryOut(Schema):
 QrRow = Annotated[str, Field(pattern=r"^[01]{21,177}$")]
 
 
-class SheetCardOut(Schema):
-    """بطاقة طالب (M7.1): اسمه ورمز ورقته الموقَّع ومصفوفة QR من الخادم (segno)، صف لكل سطر وحدات و«1» للداكنة. لا
-    يرسلها العميل: يبنيها العامل في حمولة الطباعة وحدها."""
+class SheetCodeOut(Schema):
+    """رمز ورقة طالب الموقَّع (M7.1) ومصفوفة QR من الخادم (segno)، صف لكل سطر وحدات و«1» للداكنة. لا يرسله العميل:
+    يبنيه الخادم في حمولة الطباعة وحدها."""
 
-    student: str = Field(max_length=120)
     code: str = Field(pattern=f"^{sheet_code.CODE_PATTERN.pattern}$")
     qr: list[QrRow] = Field(max_length=177)
+
+
+class SheetCardOut(SheetCodeOut):
+    """بطاقة طالب (بطاقات الخروج بالأسماء): اسمه ورمز ورقته."""
+
+    student: str = Field(max_length=120)
 
 
 class PackageSheetOut(Schema):
@@ -803,6 +808,8 @@ class PrintPayload(PdfIn):
 
     # اسم صاحب كل ورقة بترتيب `papers` (في ترويسة ورقته ومفتاحها)؛ فارغة لغير الحزمة العلاجية
     students: list[Annotated[str, Field(max_length=120)]] = Field([], max_length=MAX_BUNDLE_PAPERS)
+    # رمز ورقة كل طالب بترتيب `papers` (M7.1 ب، على ورقته لا مفتاحها)؛ فارغة لما لا رمز له
+    codes: list[SheetCodeOut] = Field([], max_length=MAX_BUNDLE_PAPERS)
     # باقة الحصة (يبنيها الخادم من لقطاتها المحفوظة): بلا أوراق `papers`
     papers: list[PaperOut] = Field([], max_length=MAX_BUNDLE_PAPERS)
     package: PackagePrintOut | None = None
@@ -810,6 +817,8 @@ class PrintPayload(PdfIn):
     guardian: GuardianPrintOut | None = None
 
     def max_papers(self) -> int:
+        if self.codes and len(self.codes) != len(self.students):
+            raise ValueError("الرموز لأوراق الطلاب بأسمائهم وحدها")
         if not self.students:
             return super().max_papers()
         if len(self.students) != len(self.papers):

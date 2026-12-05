@@ -116,4 +116,22 @@ describe("PaperSet", () => {
     expect(wrapper.findAll(".part-tools")).toHaveLength(3); // الاستبدال على أ فقط
     expect(wrapper.findAll(".paper-header").filter((h) => h.text().includes("ب")).length).toBeGreaterThan(0);
   });
+
+  it("حزمة الطلاب: رمز كل طالب على ورقته بترتيبها، لا في مفتاحها (M7.1 ب)", () => {
+    const worksheet = (): Paper => ({ ...paper("A"), kind: "worksheet" });
+    const codes = [
+      { code: "2/R/g10-s1/1.1/7/a1b2c3d4e5f6:AAAAAAAAAAAAAAAAAAAAAA", qr: ["101", "010", "101"] },
+      { code: "2/R/g10-s1/1.1/8/a1b2c3d4e5f6:BBBBBBBBBBBBBBBBBBBBBB", qr: ["110", "011", "101"] },
+    ];
+    const wrapper = mount(PaperSet, {
+      props: { papers: [worksheet(), worksheet()], header, showKey: true, students: ["سالم", "مريم"], codes },
+    });
+    const sheets = wrapper.findAll(".sheet:not(.answer-key):not(.answer-sheet)");
+    expect(sheets).toHaveLength(2);
+    expect(sheets.map((s) => s.find("[data-test='sheet-code'] figcaption").text())).toEqual(codes.map((c) => c.code));
+    expect(wrapper.findAll(".answer-key [data-test='sheet-code']")).toHaveLength(0);
+    // بلا رموز لا رمز (النماذج والأوراق القديمة كما كانت)
+    const plain = mount(PaperSet, { props: { papers: [paper("A")], header, showKey: true } });
+    expect(plain.findAll("[data-test='sheet-code']")).toHaveLength(0);
+  });
 });

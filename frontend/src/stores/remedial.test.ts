@@ -52,10 +52,15 @@ describe("remedial store", () => {
     expect(store.busy).toBe(true);
     expect(store.detail).toBe("الحزمة قيد البناء");
     expect(store.url).toBe("");
+    expect(store.wordUrl).toBe("");
     get.mockResolvedValue({ status: "ready", detail: "" });
     await vi.advanceTimersByTimeAsync(POLL_MS);
     expect(store.url).toBe(
       `${API_BASE}/remedial-packs/g10-s1/1.1/download?section=10%2F3`,
+    );
+    // Word بالأوراق والأسماء والرموز نفسها (M7.1 ب)
+    expect(store.wordUrl).toBe(
+      `${API_BASE}/remedial-packs/g10-s1/1.1/download?section=10%2F3&format=docx`,
     );
   });
 
