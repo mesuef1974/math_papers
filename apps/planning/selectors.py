@@ -18,7 +18,7 @@ from apps.assets.models import Asset
 from apps.assets.selectors import asset_bytes
 from apps.assets.storage import Storage
 from apps.curriculum.courses import GRADE10_SLUG, grade_label
-from apps.curriculum.models import Course, Lesson
+from apps.curriculum.models import Blueprint, Course, Lesson
 from apps.curriculum.selectors import calendar_data, lessons, term_plan_data
 from apps.knowledge.domain.course_index import LessonIndex
 from apps.knowledge.domain.exercise_pages import page_map
@@ -52,6 +52,7 @@ from .domain.prep import allocate as allocate_examples
 from .domain.prep_checks import CheckResult, check_lesson, check_prep
 from .domain.prep_override import LessonOverride, OverrideError, parse_override
 from .domain.prep_sheet import PrepSheet, non_lesson_sheet, prep_sheet
+from .domain.readiness import Cell, Tally, readiness
 from .domain.semester_plan import (
     TermPlan,
     check_catalog,
@@ -231,6 +232,51 @@ def misconception_board(owner: AbstractBaseUser, course: str, lesson: str, secti
                 "students": list(members[kind].values()),
             }
             for kind in sorted(counts, key=lambda kind: (-counts[kind], order.get(kind, len(order))))
+        ],
+    }
+
+
+def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
+    """خريطة الجاهزية (M4.1): لكل خانة في جدول المواصفات ولكل شعبة من شعب المعلم وحده نسبة الصحيح من نتائج البنود بدرس
+    الخانة ومستواها (`domain.readiness`)؛ الخانة بلا نتيجة في شعبة `rate: None` («لم تُقَس») لا صفر. `ResultsNotFoundError`
+    لجدول مجهول. لا تتقيد بالجداول المعروضة للتوليد: الخريطة للقياس ولو لم تكتمل مولّدات دروس الجدول. أعداد بلا أسماء."""
+    record = Blueprint.objects.filter(slug=blueprint).select_related("course").first()
+    if record is None:
+        raise ResultsNotFoundError(f"لا جدول مواصفات بالمعرّف {blueprint}")
+    cells = [
+        Cell(i.question_number, i.position, i.lesson.code, i.kind, i.marks, i.level or None)
+        for i in record.items.select_related("lesson").order_by("question_number", "position")
+    ]
+    sections = owned_sections(owner)
+    rows = (
+        ItemResult.objects.filter(student__owner=owner, lesson__course=record.course)
+        .filter(lesson__code__in={c.lesson for c in cells})
+        .values("student__section", "lesson__code", "level")
+        .annotate(total=Count("id"), correct=Count("id", filter=Q(correct=True)))
+        .order_by()
+    )
+    tallies = [
+        Tally(r["student__section"], r["lesson__code"], r["level"], r["correct"], r["total"]) for r in rows
+    ]
+    return {
+        "blueprint": record.slug,
+        "title": record.title,
+        "course": record.course.slug,
+        "sections": sections,
+        "cells": [
+            {
+                "question": m.cell.question,
+                "position": m.cell.position,
+                "lesson": m.cell.lesson,
+                "kind": m.cell.kind,
+                "marks": m.cell.marks,
+                "level": m.cell.level,
+                "sections": {
+                    section: {"rate": r.rate, "correct": r.correct, "total": r.total}
+                    for section, r in m.sections.items()
+                },
+            }
+            for m in readiness(cells, tallies, sections)
         ],
     }
 

@@ -5,6 +5,8 @@
 GRADE12_SLUG = "g12-sci-s1"
 GRADE12_TITLE = "الرياضيات: الثاني عشر العلمي والتكنولوجي، الفصل الأول"
 DEFAULT_COURSE = GRADE12_SLUG
+# الثاني عشر العلمي، الفصل الثاني: صيغه في `apps/papers/domain/integration_problems.py` وما بعدها.
+GRADE12_S2_SLUG = "g12-sci-s2"
 # العاشر، الفصل الأول: كتابه الثاني في المنصة؛ معرفته عددية مشتقة (apps/knowledge/domain/contract.py).
 GRADE10_SLUG = "g10-s1"
 

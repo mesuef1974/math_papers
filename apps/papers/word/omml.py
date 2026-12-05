@@ -20,6 +20,7 @@ WORD_RUN_PROPS = f'<w:rPr><w:rFonts w:ascii="{MATH_FONT}" w:hAnsi="{MATH_FONT}"/
 
 SYMBOLS = {
     "infty": "∞",
+    "int": "∫",
     "cdot": "⋅",
     "to": "→",
     "rightarrow": "→",

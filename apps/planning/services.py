@@ -30,6 +30,7 @@ from apps.knowledge.selectors import course_index
 from apps.papers import pdf
 from apps.papers import services as papers
 from apps.papers.domain.book_source import number_list
+from apps.papers.domain.item_bank import ItemBankError, exit_ticket_named
 from apps.papers.domain.remedial import StudentError, remedial_recipe
 from apps.papers.selectors import print_profile
 
@@ -174,8 +175,9 @@ def record_item_results(
 ) -> ResultsSaved:
     """يحفظ نتائج شعبة في بنود درس دفعة واحدة؛ idempotent: إعادة الإدخال نفسه لا تضيف صفًّا ولا تغيّر صفًّا.
 
-    الطالب مفتاحه (المعلم، الشعبة، رقم القيد) واسمه يُحدَّث، والنتيجة مفتاحها (الطالب، الدرس، المثال، البذرة) وخيارها
-    يُحدَّث. الصحة ونوع الخطأ من بنك البنود وحده (`item_results.mark`). السجل في AuditLog أعداد فقط بلا أسماء ولا أرقام قيد."""
+        الطالب مفتاحه (المعلم، الشعبة، رقم القيد) واسمه يُحدَّث، والنتيجة مفتاحها (الطالب، الدرس، المثال، البذرة) وخيارها
+        يُحدَّث. الصحة ونوع الخطأ ومستوى البند من بنك البنود وحده (`item_results.mark`)، وإعادة إدخال صف قديم بلا مستوى تملؤه.
+    السجل في AuditLog أعداد فقط بلا أسماء ولا أرقام قيد."""
     section = _section(section)
     record = _lesson(course, lesson)
     entries = clean_entries(entries)
@@ -184,16 +186,16 @@ def record_item_results(
     except PlanningError:  # مقرر بلا خطة: بنود بالصيغة الأولى كما قبل حفظ الصيغة
         variants = {}
     stored = {
-        (no, example, seed): (choice, variant)
-        for no, example, seed, choice, variant in ItemResult.objects.filter(
+        (no, example, seed): (choice, variant, level)
+        for no, example, seed, choice, variant, level in ItemResult.objects.filter(
             student__owner=owner,
             student__section=section,
             student__enrollment_no__in={e.enrollment_no for e in entries},
             lesson=record,
-        ).values_list("student__enrollment_no", "example", "seed", "choice", "variant")
+        ).values_list("student__enrollment_no", "example", "seed", "choice", "variant", "level")
     }
     # الصف المحفوظ يبقى على صيغته (ولو فارغة قبل حفظ الصيغة) وإن تغيّر بند الحصة بعده
-    marked = mark(course, record.code, entries, variants, {key: v for key, (_, v) in stored.items()})
+    marked = mark(course, record.code, entries, variants, {key: v for key, (_, v, _) in stored.items()})
     wanted = {m.entry.enrollment_no: (m.entry.first_name, m.entry.last_name) for m in marked}
     roster = SectionStudent.objects.filter(owner=owner, section=section, enrollment_no__in=wanted)
     known = {s.enrollment_no: (s.first_name, s.last_name) for s in roster}
@@ -212,7 +214,7 @@ def record_item_results(
     for m in marked:
         student = students[m.entry.enrollment_no]
         previous = stored.get((m.entry.enrollment_no, m.entry.example, m.entry.seed))
-        if previous == (m.entry.choice, m.variant):
+        if previous == (m.entry.choice, m.variant, m.level):
             continue
         created += previous is None
         rows.append(
@@ -225,13 +227,14 @@ def record_item_results(
                 correct=m.correct,
                 error_kind=m.error_kind,
                 variant=m.variant,
+                level=m.level,
             )
         )
     ItemResult.objects.bulk_create(
         rows,
         update_conflicts=True,
         unique_fields=["student", "lesson", "example", "seed"],
-        update_fields=["choice", "correct", "error_kind", "variant", "updated_at"],
+        update_fields=["choice", "correct", "error_kind", "variant", "level", "updated_at"],
     )
     saved = ResultsSaved(
         students=len(wanted), results=len(marked), created=created, updated=len(rows) - created
@@ -460,6 +463,42 @@ def purge_ended_results(today: date | None = None, *, write: bool = True) -> Res
             payload={"students": purged.students, "results": purged.results},
         )
     return purged
+
+
+@dataclass(frozen=True)
+class LevelsFilled:
+    filled: int
+    missing: int  # صفوف لم يعد بندها في البنك (صيغة حُذفت): تبقى بلا مستوى فلا تُقاس بها خانة ذات مستوى
+
+
+@transaction.atomic
+def fill_result_levels(*, write: bool = True) -> LevelsFilled:
+    """يملأ مستوى البند (`ItemResult.level`) للصفوف المحفوظة قبله من بنك البنود نفسه الذي يصحّحها (المقرر والدرس والمثال
+    والبذرة واسم الصيغة)؛ idempotent: يمسّ الصف الفارغ وحده، فالتشغيل الثاني لا يجد ما يملؤه. `write=False` يعدّ بلا كتابة.
+
+    البند يُبنى مرة لكل مفتاح لا لكل طالب. السجل في AuditLog أعداد بلا أسماء ولا أرقام قيد."""
+    rows = ItemResult.objects.filter(level__isnull=True).select_related("lesson__course")
+    levels: dict[tuple[str, str, int, int, str | None], str | None] = {}
+    changed, missing = [], 0
+    for row in rows.only("id", "example", "seed", "variant", "lesson__code", "lesson__course__slug"):
+        key = (row.lesson.course.slug, row.lesson.code, row.example, row.seed, row.variant)
+        if key not in levels:
+            try:
+                levels[key] = exit_ticket_named(*key[:3], seed=row.seed, variant=row.variant).level or None
+            except ItemBankError:
+                levels[key] = None
+        if levels[key] is None:
+            missing += 1
+            continue
+        row.level = levels[key]
+        changed.append(row)
+    filled = LevelsFilled(len(changed), missing)
+    if write and changed:
+        ItemResult.objects.bulk_update(changed, ["level"], batch_size=500)
+        record_audit(
+            action="results.fill_levels", payload={"filled": filled.filled, "missing": filled.missing}
+        )
+    return filled
 
 
 # ───── عرض الحصة من تحضيرها ومقاطع الأصول المنشورة (المرحلة 4 من docs/lesson_prep_plan.md) ─────
