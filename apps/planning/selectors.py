@@ -26,10 +26,20 @@ from apps.knowledge.domain.unit_prep import approved_standards, unit_prep
 from apps.knowledge.models import BookExerciseLink
 from apps.knowledge.selectors import course_index, example_numbers, lesson_index, lesson_terms
 from apps.papers.domain.generators import ERROR_KINDS
+from apps.papers.domain.item_bank import Item
 from apps.papers.domain.remedial import StudentError, original_fingerprints
 from apps.papers.selectors import print_profile
 
-from .domain.adaptive_prep import ExampleTally, WarmupSuggestion, suggest_warmup
+from .domain.adaptive_prep import (
+    ExampleTally,
+    PinnedTarget,
+    WarmupSuggestion,
+    WarmupTarget,
+    effective_warmup,
+    pin,
+    pins_digest,
+    suggest_warmup,
+)
 from .domain.calendar_engine import Closure, Plan, Slot, Term, allocate, parse_terms, sessions
 from .domain.check_items import item_stem, option_text, period_items, reserve_exit
 from .domain.deck import ExampleClip, content_digest, deck_key_of, school_key
@@ -85,6 +95,7 @@ from .models import (
     PeriodPrepOverride,
     PrepReview,
     SectionStudent,
+    WarmupDecision,
 )
 
 PLAN_COURSE = GRADE10_SLUG  # المقرر الافتراضي للتخطيط: أول مقرر له خطة فصلية في الجداول
@@ -160,14 +171,20 @@ def owned_sections(owner: AbstractBaseUser) -> list[str]:
     return list(rows.values_list("section", flat=True).distinct())
 
 
-def _owned_lesson(
-    owner: AbstractBaseUser, course: str, lesson: str, section: str
-) -> tuple[str, QuerySet[SectionStudent], Lesson]:
-    """شعبة المعلم ودرسها: `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى، و`ResultsNotFoundError` لدرس مجهول."""
+def _owned_roster(owner: AbstractBaseUser, section: str) -> tuple[str, QuerySet[SectionStudent]]:
+    """شعبة المعلم وطلابها: `SectionNotOwnedError` لشعبة ليست له (لا طالب له فيها)."""
     section = section.strip()
     roster = SectionStudent.objects.filter(owner=owner, section=section)
     if not section or not roster.exists():
         raise SectionNotOwnedError(f"الشعبة {section} ليست من شعبك")
+    return section, roster
+
+
+def _owned_lesson(
+    owner: AbstractBaseUser, course: str, lesson: str, section: str
+) -> tuple[str, QuerySet[SectionStudent], Lesson]:
+    """شعبة المعلم ودرسها: `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى، و`ResultsNotFoundError` لدرس مجهول."""
+    section, roster = _owned_roster(owner, section)
     record = Lesson.objects.filter(course__slug=course, code=lesson).first()
     if record is None:
         raise ResultsNotFoundError(f"الدرس {lesson} غير موجود في المقرر {course}")
@@ -449,10 +466,7 @@ def student_errors(
 
     `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، و`StudentNotFoundError` لرقم قيد ليس فيها. الطالب بلا
     أخطاء قائمة فارغة."""
-    section = section.strip()
-    roster = SectionStudent.objects.filter(owner=owner, section=section)
-    if not section or not roster.exists():
-        raise SectionNotOwnedError(f"الشعبة {section} ليست من شعبك")
+    section, roster = _owned_roster(owner, section)
     student = roster.filter(enrollment_no=enrollment_no.strip()).first()
     if student is None:
         raise StudentNotFoundError(f"لا طالب بهذا رقم القيد في الشعبة {section}")
@@ -535,6 +549,84 @@ def adaptive_warmup(
         course, (StudentError(window, n, "", seed, variant) for n, seed, variant in sorted(items, key=str))
     )
     return suggest_warmup(prep, tallies, section=section, seen=seen)
+
+
+# ───── اعتماد التهيئة المتكيّفة (M5.2، قرار المالك 2026-12-05) ─────
+
+
+def _decision_row(owner: AbstractBaseUser, section: str, record: Lesson, k: int) -> WarmupDecision | None:
+    return WarmupDecision.objects.filter(owner=owner, section=section, lesson=record, k=k).first()
+
+
+def decision_pins(row: WarmupDecision | None) -> tuple[PinnedTarget, ...]:
+    """لقطة الأهداف المعتمدة؛ فارغة بلا قرار أو برفض."""
+    if row is None or row.status != WarmupDecision.Status.APPROVED:
+        return ()
+    return tuple(PinnedTarget(**target) for target in row.targets)
+
+
+def warmup_decision(
+    owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str
+) -> tuple[str, Lesson, WarmupDecision | None]:
+    """شعبة المعلم ودرسها وقراره في تهيئة الحصة `k` لها (None بلا قرار). `SectionNotOwnedError` لشعبة ليست له قبل أي
+    قراءة أخرى، و`ResultsNotFoundError` لدرس مجهول."""
+    section, _, record = _owned_lesson(owner, course, lesson, section)
+    return section, record, _decision_row(owner, section, record, k)
+
+
+def warmup_pins(
+    owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str
+) -> tuple[PinnedTarget, ...]:
+    """أهداف التهيئة المعتمدة لشعبة المعلم في الحصة `k`: منها عرضها وورقة تحضيرها، وفارغة بلا قرار أو برفض."""
+    return decision_pins(warmup_decision(owner, course, lesson, k, section)[2])
+
+
+def _warmup_target(target: WarmupTarget | PinnedTarget, item: Item) -> dict:
+    """هدف تهيئة للعرض على المعلم: مثاله وأعداد سببه (بلا أسماء)، وبنده كما يظهر على الشريحة."""
+    return {
+        "position": target.position,
+        "lesson": target.lesson,
+        "example": target.example,
+        "kind": target.kind,
+        "misconception": ERROR_KINDS.get(target.kind) if target.kind else None,
+        "correct": target.correct,
+        "total": target.total,
+        "stem": item_stem(item),
+        "options": [option_text(option.text) for option in item.options],
+        "graph": item.graph,
+        "option_graphs": list(item.option_graphs),
+    }
+
+
+def warmup_state(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str) -> dict:
+    """حال تهيئة الحصة `k` لشعبة المعلم: قراره (None أو approved أو rejected)، والاقتراح الحالي حين لا قرار وحده
+    (`adaptive_warmup`)، وأهدافه بأعدادها وبنودها كما تُعرض. بنود المعتمد من `effective_warmup` نفسه الذي يبني العرض
+    وWord، والمرفوض بلا اقتراح ولا أهداف ولو جاءت نتائج جديدة. و`digest` بصمة الأهداف المعروضة (`pins_digest`، أساس لاحقة
+    مفتاح العرض): يرسلها الاعتماد فيُرفض إن تغيّر الاقتراح بعد عرضه. أعداد بلا أسماء؛ الأخطاء كـ `adaptive_warmup`."""
+    section, _, row = warmup_decision(owner, course, lesson, k, section)
+    reason, pins = None, ()
+    if row is None:
+        suggestion = adaptive_warmup(owner, course, lesson, k, section)
+        shown = [(t, suggestion.warmup[t.position]) for t in suggestion.targets]
+        reason, pins = suggestion.reason, pin(suggestion)
+    elif row.status == WarmupDecision.Status.REJECTED:
+        shown = []
+    else:
+        pins = decision_pins(row)
+        warmup = effective_warmup(period_item(course, lesson, k, owner).prep, pins)
+        shown = [(p, warmup[p.position]) for p in pins if p.position < len(warmup)]
+    return {
+        "course": course,
+        "lesson": lesson,
+        "k": k,
+        "section": section,
+        "decision": None if row is None else row.status,
+        "decided_at": None if row is None else row.decided_at,
+        "suggested": row is None and bool(shown),
+        "reason": reason,
+        "digest": pins_digest(pins),
+        "targets": [_warmup_target(target, item) for target, item in shown],
+    }
 
 
 def _course_plan(course: str) -> tuple[Course, TermPlan]:
@@ -875,7 +967,7 @@ def deck_periods(course: str, owner: AbstractBaseUser | None = None) -> list[dic
         by_lesson.setdefault(asset.lesson.code, []).append(asset)
     built: dict[tuple[str, int], str] = {}
     if owner is not None:
-        builds = DeckBuild.objects.filter(owner=owner, lesson__course__slug=course)
+        builds = DeckBuild.objects.filter(owner=owner, lesson__course__slug=course, section="")
         built = {(code, k): key for code, k, key in builds.values_list("lesson__code", "k", "key")}
     out = []
     school = deck_school(owner)
@@ -971,7 +1063,9 @@ def plan_marks(course: str, lesson: str, week: int) -> tuple[tuple[str, ...], tu
     )
 
 
-def _render(course: str, item: PreparedPeriod, prep: PeriodPrep) -> PrepSheet:
+def _render(
+    course: str, item: PreparedPeriod, prep: PeriodPrep, warmup: Sequence[Item] | None = None
+) -> PrepSheet:
     found = _plan_course(course)
     title = lessons(found).filter(code=prep.lesson).values_list("title", flat=True).first() or ""
     competencies, core_values = plan_marks(course, prep.lesson, item.period.week)
@@ -989,6 +1083,7 @@ def _render(course: str, item: PreparedPeriod, prep: PeriodPrep) -> PrepSheet:
         standard_texts=approved_standards(course),
         competencies=competencies,
         core_values=core_values,
+        warmup=warmup,
     )
 
 
@@ -1090,12 +1185,18 @@ def teacher_sheet(
     lesson: str,
     k: int,
     owner: AbstractBaseUser,
+    section: str = "",
     *,
     preps: Sequence[PreparedPeriod] | None = None,
 ) -> TeacherSheet:
     """ورقة الحصة بنسخة المعلم: الشرط والمعيار من نسخته حين تختلف عن المعتمد، والمعايير T1 إلى T13 كما هي
     (السلوك وفعله وعمقه لا تتغير). الوحدة غير المعتمدة لا تُعدَّل فتظهر كما هي. حصة غير الدرس مشتركة بلا تعديل.
-    `preps`: حصص المعلم نفسه (`owner_preps`) إن بُنيت في الطلب."""
+
+    `section` شعبة من شعب المعلم (M5.2): سؤالا التهيئة من تهيئتها المعتمدة (`effective_warmup`، كعرضها)، وبلا قرار معتمد
+    كما هي؛ `SectionNotOwnedError` لشعبة ليست له قبل أي قراءة أخرى. `preps`: حصص المعلم نفسه (`owner_preps`) إن
+    بُنيت في الطلب."""
+    if section:
+        section, _ = _owned_roster(owner, section)
     other = non_lesson_sheet_of(course, lesson, k)
     if other is not None:
         return TeacherSheet(other, {}, None)
@@ -1152,7 +1253,9 @@ def teacher_sheet(
                 else None
             ),
         )
-    sheet = _render(course, item, replace(prep, objectives=tuple(personal)))
+    pins = decision_pins(_decision_row(owner, section, record, k)) if section and record is not None else ()
+    warmup = effective_warmup(prep, pins) if pins else None
+    sheet = _render(course, item, replace(prep, objectives=tuple(personal)), warmup)
     review = None
     if record is not None:
         mark = PrepReview.objects.filter(owner=owner, lesson=record, k=k).first()
