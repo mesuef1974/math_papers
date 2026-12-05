@@ -144,6 +144,18 @@ def test_cover_key_is_todays_without_section_or_approval(teacher_client, teacher
     )
 
 
+def test_non_lesson_period_with_a_section_is_todays_cover_pack(teacher_client, teacher, roster):
+    """اختيار الشعبة يشمل الصفحة كلها فيصل حصص غير الدرس: حزمتها كما هي بلا شعبة."""
+    prep = next(p.prep for p in selectors.non_lesson_preps(GRADE10_SLUG) if p.prep.kind == "quiz")
+    url = f"/api/v1/preps/{GRADE10_SLUG}/{prep.slug}/{prep.k}/cover-pack"
+    current = cover_pack.view(teacher, GRADE10_SLUG, prep.slug, prep.k, SECTION)
+    assert current.scope == cover_pack.CoverScope(teacher.pk, GRADE10_SLUG, prep.slug, prep.k)
+    assert current.key == cover_pack.view(teacher, GRADE10_SLUG, prep.slug, prep.k).key
+    assert teacher_client.get(with_section(url)).status_code == 200
+    assert teacher_client.post(with_section(url)).json()["status"] == "ready"
+    assert teacher_client.get(with_section(f"{url}/download")).status_code == 200
+
+
 def test_cover_task_builds_what_the_route_reads(teacher, roster, published):
     """المهمة بالشعبة آخرَ معاملاتها: بلا شعبة مفتاح اليوم، ومعها مفتاح الشعبة المعتمدة الذي يقرؤه المسار."""
     plain = cover_pack.view(teacher, GRADE10_SLUG, LESSON, PERIOD)
