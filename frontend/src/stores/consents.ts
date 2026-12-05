@@ -57,6 +57,8 @@ export const useConsentsStore = defineStore("consents", {
   state: () => ({
     target: null as Target | null,
     data: null as SectionConsents | null,
+    // يزيد مع كل قراءة ناجحة: ما يتبع الشعبة (لوحة تقرير الأسبوع) يعيد قراءته بعد كل تسجيل أو سحب
+    reads: 0,
     loading: false,
     saving: false,
     // خطأ القراءة وحده؛ خطأ التسجيل أو السحب في `actionError` فيبقى ظاهرًا بعد إعادة القراءة التي تليه.
@@ -90,7 +92,10 @@ export const useConsentsStore = defineStore("consents", {
         const data = await api.get<SectionConsents>(
           `${path(target.course)}?${new URLSearchParams({ section: target.section })}`,
         );
-        if (mine === ticket) this.data = data;
+        if (mine === ticket) {
+          this.data = data;
+          this.reads += 1;
+        }
       } catch (error) {
         if (mine === ticket) {
           this.data = null;
