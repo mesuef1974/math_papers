@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import CourseSelect from "@/components/CourseSelect.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import GuardianReportPanel from "@/components/GuardianReportPanel.vue";
 import SectionSelect from "@/components/SectionSelect.vue";
 import { useAuthStore } from "@/stores/auth";
 import {
@@ -14,7 +15,7 @@ import { useSectionsStore } from "@/stores/sections";
 
 // طلاب الشعبة وموافقة أولياء أمورهم (M9.1، قرار المالك 2026-12-05): المعلم يختار المقرر (يحدد العام الدراسي) وشعبة من
 // شعبه، فيرى طلابها وحالة الموافقة، ويسجّل وصول النموذج الموقّع لمختارين أو يسحب موافقة طالب. الطالب يظهر بعد أول
-// إدخال لنتائجه، ولا إضافة طلاب ولا حقول لولي الأمر من هنا.
+// إدخال لنتائجه، ولا إضافة طلاب ولا حقول لولي الأمر من هنا. وتحت الجدول لوحة تقرير الأسبوع لأولياء الأمور (M9.2 ب).
 const auth = useAuthStore();
 const courses = useCoursesStore();
 const sections = useSectionsStore();
@@ -261,6 +262,14 @@ const STATUS_LABEL = {
               </tbody>
             </table>
           </div>
+
+          <GuardianReportPanel
+            :course="data.course"
+            :section="data.section"
+            :students="students.length"
+            :consented="data.consented"
+            :version="store.reads"
+          />
         </template>
       </template>
     </template>
