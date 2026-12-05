@@ -9,7 +9,7 @@ from django.core.cache import cache
 from django.test import Client
 from docx import Document
 
-from apps.assets.storage import StorageError, get_storage
+from apps.assets.storage import StorageError, StorageNotFoundError, get_storage
 from apps.core.models import AuditLog
 from apps.curriculum import selectors as curriculum_selectors
 from apps.curriculum.courses import GRADE10_SLUG
@@ -215,6 +215,21 @@ def test_transient_deck_storage_error_fails_and_stores_nothing(teacher_client, m
     assert teacher_client.get(f"{url}/download").status_code == 404
     monkeypatch.setattr(services, "build_period_deck_file", deck)
     assert teacher_client.post(url).json()["status"] == "ready"
+
+
+@pytest.mark.parametrize("which", FILES)
+def test_published_clip_without_its_file_still_delivers_without_the_deck(teacher_client, monkeypatch, which):
+    """«لا ملف بالمفتاح» سبب دائم لا يزول بالإعادة: الملف يُسلَّم بلا عرض ويذكر فهرسه السبب كما كان."""
+    url = FILES[which][0]
+
+    def missing(*args, **kwargs):
+        raise StorageNotFoundError("لا ملف بالمفتاح assets/x.png")
+
+    monkeypatch.setattr(services, "build_period_deck_file", missing)
+    assert teacher_client.post(url).json()["status"] == "ready"
+    archive = zipfile.ZipFile(io.BytesIO(teacher_client.get(f"{url}/download").content))
+    index = cover_pack.INDEX_NAME if which == "cover" else package_build.INDEX_NAME
+    assert "العرض غير مرفق: تعذّرت قراءته من التخزين" in archive.read(index).decode("utf-8-sig")
 
 
 @pytest.mark.parametrize("which", FILES)

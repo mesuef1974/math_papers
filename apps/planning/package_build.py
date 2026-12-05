@@ -16,7 +16,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractBaseUser
 from django.core.cache import cache
 
-from apps.assets.storage import Storage, get_storage
+from apps.assets.storage import Storage, StorageNotFoundError, get_storage
 from apps.core.services import record_audit
 from apps.papers import pdf
 from apps.papers.domain.generators import generator_version
@@ -162,14 +162,15 @@ def _non_lesson_view(owner: AbstractBaseUser, course: str, slug: str, k: int) ->
 
 
 def deck_file(owner: AbstractBaseUser, scope: Scope, storage: Storage) -> tuple[bytes | None, str]:
-    """ملف العرض أو سبب غيابه الدائم (`PlanningError`، كمقاطع غير منشورة): الملف يُسلَّم دونه ويذكر الفهرس السبب.
-    خطأ التخزين العابر (`StorageError`) يُفشل البناء في مرحلة «العرض» فلا يُحفظ ملف بلا عرض تحت بصمة مدخلاته
-    فيبقى جاهزًا، ويعيده طلب المعلم."""
+    """ملف العرض أو سبب غيابه الدائم: الملف يُسلَّم دونه ويذكر الفهرس السبب. الدائم `PlanningError` (كمقاطع غير
+    منشورة) و`StorageNotFoundError` (مقطع منشور بلا ملف). وغيرهما من أخطاء التخزين عابر يُفشل البناء في مرحلة «العرض»
+    فلا يُحفظ ملف بلا عرض تحت بصمة مدخلاته فيبقى جاهزًا، ويعيده طلب المعلم."""
     try:
         key = services.build_period_deck_file(scope.course, scope.lesson, scope.k, storage, owner)
-    except PlanningError as error:
-        return None, f"العرض غير مرفق: {error}"
-    return storage.get(key), ""
+        return storage.get(key), ""
+    except (PlanningError, StorageNotFoundError) as error:
+        reason = str(error) if isinstance(error, PlanningError) else "تعذّرت قراءته من التخزين"
+        return None, f"العرض غير مرفق: {reason}"
 
 
 def sheet_pdfs(payload: dict) -> list[tuple[str, bytes]]:

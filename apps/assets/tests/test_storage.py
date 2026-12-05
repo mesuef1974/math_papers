@@ -8,7 +8,14 @@ from urllib.parse import unquote, urlsplit
 import pytest
 
 from apps.assets import sigv4
-from apps.assets.storage import LocalStorage, S3Storage, StorageError, check_key, get_storage
+from apps.assets.storage import (
+    LocalStorage,
+    S3Storage,
+    StorageError,
+    StorageNotFoundError,
+    check_key,
+    get_storage,
+)
 
 AWS_ACCESS = "AKIAIOSFODNN7EXAMPLE"
 AWS_SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # pragma: allowlist secret — مثال وثائق AWS
@@ -74,7 +81,7 @@ def test_local_roundtrip_and_overwrite(tmp_path):
     store.delete("a/b.png")
     store.delete("a/b.png")  # حذف ما لا وجود له لا يفشل
     assert not store.exists("a/b.png")
-    with pytest.raises(StorageError):
+    with pytest.raises(StorageNotFoundError):
         store.get("a/b.png")
 
 
@@ -181,7 +188,7 @@ def test_s3_roundtrip_with_verified_signatures(fake_s3):
     store.delete("assets/g10/1.1/example1-0-abc.png")
     store.delete("assets/g10/1.1/example1-0-abc.png")
     assert not store.exists("assets/g10/1.1/example1-0-abc.png")
-    with pytest.raises(StorageError, match="404"):
+    with pytest.raises(StorageNotFoundError, match="404"):
         store.get("assets/g10/1.1/example1-0-abc.png")
 
 
@@ -191,6 +198,10 @@ def test_s3_wrong_secret_is_rejected(fake_s3):
         bad.put("k/a.png", b"x", "image/png")
     with pytest.raises(StorageError, match="403"):
         bad.exists("k/a.png")
+    # رفض الصلاحية ليس «لا ملف»: لا يُعامل سببًا دائمًا
+    with pytest.raises(StorageError, match="403") as refused:
+        bad.get("k/a.png")
+    assert not isinstance(refused.value, StorageNotFoundError)
     assert FakeS3.objects == {}
 
 
