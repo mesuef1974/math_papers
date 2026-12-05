@@ -245,6 +245,13 @@ def pin(suggestion: WarmupSuggestion) -> tuple[PinnedTarget, ...]:
     )
 
 
+def pins_digest(pins: Iterable[PinnedTarget]) -> str:
+    """بصمة قصيرة لأهداف التهيئة من هوية بنودها (لا أعداد سببها): لاحقة مفتاح عرض الشعبة، وحارس اعتماد ما عُرض؛ فارغة
+    بلا أهداف."""
+    identities = sorted(p.identity for p in pins)
+    return hashlib.sha256("|".join(identities).encode()).hexdigest()[:8] if identities else ""
+
+
 def effective_warmup(prep: PeriodPrep, pins: Iterable[PinnedTarget]) -> tuple[Item, ...]:
     """سؤالا التهيئة المستعملان فعلًا: الافتراضي (`period_items`)، وفي كل موضع معتمد بنده من صيغته وبذرته كما يضعه
     `suggest_warmup`. الصيغة التي حُذفت (`ItemBankError`) يبقى موضعها على الافتراضي. بلا أهداف: الافتراضي نفسه."""

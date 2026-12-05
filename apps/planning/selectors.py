@@ -36,6 +36,8 @@ from .domain.adaptive_prep import (
     WarmupSuggestion,
     WarmupTarget,
     effective_warmup,
+    pin,
+    pins_digest,
     suggest_warmup,
 )
 from .domain.calendar_engine import Closure, Plan, Slot, Term, allocate, parse_terms, sessions
@@ -556,7 +558,7 @@ def _decision_row(owner: AbstractBaseUser, section: str, record: Lesson, k: int)
     return WarmupDecision.objects.filter(owner=owner, section=section, lesson=record, k=k).first()
 
 
-def _pins(row: WarmupDecision | None) -> tuple[PinnedTarget, ...]:
+def decision_pins(row: WarmupDecision | None) -> tuple[PinnedTarget, ...]:
     """لقطة الأهداف المعتمدة؛ فارغة بلا قرار أو برفض."""
     if row is None or row.status != WarmupDecision.Status.APPROVED:
         return ()
@@ -576,7 +578,7 @@ def warmup_pins(
     owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str
 ) -> tuple[PinnedTarget, ...]:
     """أهداف التهيئة المعتمدة لشعبة المعلم في الحصة `k`: منها عرضها وورقة تحضيرها، وفارغة بلا قرار أو برفض."""
-    return _pins(warmup_decision(owner, course, lesson, k, section)[2])
+    return decision_pins(warmup_decision(owner, course, lesson, k, section)[2])
 
 
 def _warmup_target(target: WarmupTarget | PinnedTarget, item: Item) -> dict:
@@ -599,17 +601,18 @@ def _warmup_target(target: WarmupTarget | PinnedTarget, item: Item) -> dict:
 def warmup_state(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str) -> dict:
     """حال تهيئة الحصة `k` لشعبة المعلم: قراره (None أو approved أو rejected)، والاقتراح الحالي حين لا قرار وحده
     (`adaptive_warmup`)، وأهدافه بأعدادها وبنودها كما تُعرض. بنود المعتمد من `effective_warmup` نفسه الذي يبني العرض
-    وWord، والمرفوض بلا اقتراح ولا أهداف ولو جاءت نتائج جديدة. أعداد بلا أسماء؛ الأخطاء كـ `adaptive_warmup`."""
+    وWord، والمرفوض بلا اقتراح ولا أهداف ولو جاءت نتائج جديدة. و`digest` بصمة الأهداف المعروضة (`pins_digest`، أساس لاحقة
+    مفتاح العرض): يرسلها الاعتماد فيُرفض إن تغيّر الاقتراح بعد عرضه. أعداد بلا أسماء؛ الأخطاء كـ `adaptive_warmup`."""
     section, _, row = warmup_decision(owner, course, lesson, k, section)
-    reason = None
+    reason, pins = None, ()
     if row is None:
         suggestion = adaptive_warmup(owner, course, lesson, k, section)
         shown = [(t, suggestion.warmup[t.position]) for t in suggestion.targets]
-        reason = suggestion.reason
+        reason, pins = suggestion.reason, pin(suggestion)
     elif row.status == WarmupDecision.Status.REJECTED:
         shown = []
     else:
-        pins = _pins(row)
+        pins = decision_pins(row)
         warmup = effective_warmup(period_item(course, lesson, k, owner).prep, pins)
         shown = [(p, warmup[p.position]) for p in pins if p.position < len(warmup)]
     return {
@@ -621,6 +624,7 @@ def warmup_state(owner: AbstractBaseUser, course: str, lesson: str, k: int, sect
         "decided_at": None if row is None else row.decided_at,
         "suggested": row is None and bool(shown),
         "reason": reason,
+        "digest": pins_digest(pins),
         "targets": [_warmup_target(target, item) for target, item in shown],
     }
 
@@ -1232,7 +1236,7 @@ def teacher_sheet(
                 else None
             ),
         )
-    pins = _pins(_decision_row(owner, section, record, k)) if section and record is not None else ()
+    pins = decision_pins(_decision_row(owner, section, record, k)) if section and record is not None else ()
     warmup = effective_warmup(prep, pins) if pins else None
     sheet = _render(course, item, replace(prep, objectives=tuple(personal)), warmup)
     review = None

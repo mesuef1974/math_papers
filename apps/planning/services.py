@@ -35,7 +35,7 @@ from apps.papers.domain.remedial import StudentError, remedial_recipe
 from apps.papers.selectors import print_profile
 
 from . import selectors
-from .domain.adaptive_prep import PinnedTarget, effective_items, pin
+from .domain.adaptive_prep import PinnedTarget, effective_items, pin, pins_digest
 from .domain.calendar_engine import PlanningError
 from .domain.deck import DeckError, build_period_deck, school_key, warmup_key
 from .domain.deck_checks import check_deck
@@ -441,12 +441,14 @@ class ResultsPurged:
     years: tuple[str, ...]
     students: int
     results: int
+    decisions: int = 0  # قرارات التهيئة المتكيّفة (`WarmupDecision`) المشتقة من نتائج تلك السنوات
 
 
 @transaction.atomic
 def purge_ended_results(today: date | None = None, *, write: bool = True) -> ResultsPurged:
     """يحذف نتائج البنود لمقررات انتهت سنتها الأكاديمية (آخر فصل في `AcademicCalendar` قبل اليوم) وطلابها الذين لم تبقَ
-    لهم نتيجة في سنة جارية؛ idempotent، و`write=False` يعدّ بلا حذف.
+    لهم نتيجة في سنة جارية، وقرارات التهيئة المتكيّفة لدروسها (مشتقة من النتائج، فلا يرثها اسم شعبة يتكرر)؛ idempotent،
+    و`write=False` يعدّ بلا حذف.
 
     أعداد `ClassOutcomeRecord` المجمَّعة لا تُمسّ: لا بيان فرديًا فيها. سنة بلا تقويم لا تُعدّ منتهية فلا يُحذف منها شيء."""
     years = tuple(curriculum.ended_academic_years(today or timezone.localdate()))
@@ -455,8 +457,9 @@ def purge_ended_results(today: date | None = None, *, write: bool = True) -> Res
     ended = ItemResult.objects.filter(lesson__course__academic_year__in=years)
     current = ItemResult.objects.exclude(lesson__course__academic_year__in=years)
     leaving = SectionStudent.objects.exclude(pk__in=current.values("student_id"))
-    purged = ResultsPurged(years, leaving.count(), ended.count())
-    if write and (purged.students or purged.results):
+    decisions = WarmupDecision.objects.filter(lesson__course__academic_year__in=years)
+    purged = ResultsPurged(years, leaving.count(), ended.count(), decisions.count())
+    if write and (purged.students or purged.results or purged.decisions):
         # ملفات الحزم العلاجية تحمل أسماء الطلاب فتُحذف معها؛ فشل التخزين يُبقي الصفوف فيُعاد المحو كله
         scopes = ended.values_list(
             "student__owner_id", "lesson__course__slug", "lesson__code", "student__section"
@@ -464,10 +467,11 @@ def purge_ended_results(today: date | None = None, *, write: bool = True) -> Res
         _delete_class_packs(scopes.order_by().distinct(), get_storage())
         ended.delete()
         leaving.delete()
+        decisions.delete()
         record_audit(
             action="results.purge",
             target=",".join(years),
-            payload={"students": purged.students, "results": purged.results},
+            payload={"students": purged.students, "results": purged.results, "decisions": purged.decisions},
         )
     return purged
 
@@ -641,6 +645,10 @@ class WarmupNotSuggestedError(PlanningError):
     """لا اقتراح لتهيئة الحصة يُعتمد."""
 
 
+class WarmupChangedError(PlanningError):
+    """الاعتماد لاقتراح غير الذي عُرض: تغيّرت بصمته منذ عرضه."""
+
+
 def warmup_target(course: str, lesson: str, k: int, section: str) -> str:
     """هدف سجل التدقيق لتهيئة حصة شعبة: المقرر والدرس والحصة والشعبة، بلا طالب."""
     return f"{course}/{lesson}/{k}/{section}"
@@ -655,11 +663,13 @@ def decide_warmup(
     section: str,
     approve: bool,
     *,
+    digest: str | None = None,
     request_id: str = "",
 ) -> WarmupDecision:
     """قرار المعلم في اقتراح تهيئة الحصة `k` لشعبته كله بضغطة: الاعتماد يحفظ لقطة أهداف الاقتراح الحالي (`pin`)، والرفض
     يغلق الحصة للشعبة فلا اقتراح بعده. قرار واحد للحصة والشعبة: تكراره لا يغيّر شيئًا ويعيد السجل، وعكسه
-    `WarmupDecidedError`، والاعتماد بلا اقتراح `WarmupNotSuggestedError`.
+    `WarmupDecidedError`، والاعتماد بلا اقتراح `WarmupNotSuggestedError`. و`digest` (بصمة ما عرضته `warmup_state`) مع
+    الاعتماد يرفض `WarmupChangedError` حين تخالف بصمة الأهداف التي ستُعتمد أو اعتُمدت؛ بلا بصمة لا فحص.
 
     `SectionNotOwnedError` لشعبة ليست للمعلم قبل أي قراءة أخرى، و`ResultsNotFoundError` لدرس مجهول، و`PrepNotFoundError`
     لحصة ليست في خطته. السجل في AuditLog الحالة وعدد الأهداف بلا أسماء ولا أرقام قيد."""
@@ -687,6 +697,9 @@ def decide_warmup(
         raise WarmupDecidedError(
             f"قرار تهيئة الحصة {k} للشعبة {section} نهائي ({row.get_status_display()}): لا يُعكس"
         )
+    if approve and digest is not None and digest != pins_digest(selectors.decision_pins(row)):
+        # الصف الجديد يُلغى مع الخطأ (`transaction.atomic`)، والقائم لا يُمسّ
+        raise WarmupChangedError("تغيّر اقتراح التهيئة منذ عرضه: أعد تحميل الصفحة ثم قرّر")
     if created:
         record_audit(
             action="warmup.decide",

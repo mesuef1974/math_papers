@@ -10,9 +10,11 @@
 
 import html
 from dataclasses import asdict, replace
+from datetime import date
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.utils import timezone
 
 from apps.assets.storage import get_storage
@@ -33,6 +35,7 @@ from apps.planning.domain.adaptive_prep import (
     effective_items,
     effective_warmup,
     pin,
+    pins_digest,
     suggest_warmup,
     target_item,
     weak_examples,
@@ -478,6 +481,82 @@ def test_removed_variant_falls_back_to_default(teacher, roster, published):
     assert services.deck_state(key) == ("ready", "") and key != shared_key(teacher)
 
 
+def test_stale_digest_cannot_approve_a_changed_suggestion(teacher, roster, published):
+    suggestion = suggest(teacher, roster)
+    shown = selectors.warmup_state(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION)
+    assert shown["digest"] == pins_digest(pin(suggestion)) and len(shown["digest"]) == 8
+    more = [
+        SectionStudent.objects.create(
+            owner=teacher, section=SECTION, enrollment_no=f"30{i}", first_name="سالم", last_name="المري"
+        )
+        for i in range(5)
+    ]
+    enter(teacher, more, LESSON, 2, ["sign"] * 5)  # بعد العرض: مثال الحصة 2 ضعيف أيضًا فتغيّر الاقتراح
+    now = selectors.warmup_state(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION)
+    assert now["targets"] and now["targets"] != shown["targets"] and now["digest"] != shown["digest"]
+
+    with pytest.raises(services.WarmupChangedError):
+        services.decide_warmup(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION, True, digest=shown["digest"])
+    assert (
+        not WarmupDecision.objects.exists() and not AuditLog.objects.filter(action="warmup.decide").exists()
+    )
+
+    row = services.decide_warmup(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION, True, digest=now["digest"])
+    assert len(row.targets) == len(now["targets"])
+    again = services.decide_warmup(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION, True, digest=now["digest"])
+    assert again.pk == row.pk  # التكرار بالبصمة نفسها لا يغيّر شيئًا
+    with pytest.raises(services.WarmupChangedError):  # المعتمد غير ما عُرض قديمًا
+        services.decide_warmup(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION, True, digest=shown["digest"])
+    approved = selectors.warmup_state(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION)
+    assert approved["digest"] == now["digest"]
+    key = services.prepare_deck(GRADE10_SLUG, LESSON, PERIOD, teacher, SECTION)
+    assert key.endswith(f"-w{now['digest']}.pptx")  # أساس البصمة نفسه في لاحقة مفتاح العرض
+
+
+def test_approval_without_digest_keeps_todays_behaviour(teacher, roster):
+    suggest(teacher, roster)
+    shown = selectors.warmup_state(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION)["digest"]
+    enter(
+        teacher,
+        [
+            SectionStudent.objects.create(
+                owner=teacher, section=SECTION, enrollment_no=f"40{i}", first_name="سالم", last_name="المري"
+            )
+            for i in range(5)
+        ],
+        LESSON,
+        2,
+        ["sign"] * 5,
+    )
+    row = decide(teacher, True)  # بلا بصمة: يعتمد الاقتراح الحالي كما كان
+    assert row.targets and pins_digest(selectors.decision_pins(row)) != shown
+    with pytest.raises(services.WarmupDecidedError):  # البصمة لا تخص الرفض: عكس القرار يبقى مرفوضًا
+        services.decide_warmup(teacher, GRADE10_SLUG, LESSON, PERIOD, SECTION, False, digest="00000000")
+
+
+def test_purge_removes_warmup_decisions(teacher, roster, monkeypatch, capsys):
+    suggest(teacher, roster)
+    decide(teacher, True)
+    SectionStudent.objects.create(
+        owner=teacher, section=OTHER_SECTION, enrollment_no="2001", first_name="خالد", last_name="المهندي"
+    )
+    decide(teacher, False, section=OTHER_SECTION)
+    assert services.purge_ended_results(date(2026, 12, 5), write=False).decisions == 0  # السنة لم تنتهِ
+
+    after = date(2100, 1, 1)
+    preview = services.purge_ended_results(after, write=False)
+    assert (preview.decisions, preview.results) == (2, 10) and WarmupDecision.objects.count() == 2
+    monkeypatch.setattr(services.timezone, "localdate", lambda: after)
+    call_command("purge_student_results", "--dry-run")
+    assert "2 قرار تهيئة" in capsys.readouterr().out and WarmupDecision.objects.count() == 2
+    call_command("purge_student_results")
+    assert not WarmupDecision.objects.exists() and not ItemResult.objects.exists()
+    assert AuditLog.objects.get(action="results.purge").payload["decisions"] == 2
+    again = services.purge_ended_results(after)
+    assert (again.students, again.results, again.decisions) == (0, 0, 0)
+    assert AuditLog.objects.filter(action="results.purge").count() == 1
+
+
 # ───── الواجهة ─────
 
 
@@ -549,3 +628,15 @@ def test_warmup_api_refuses_foreign_section_and_unknown_period(teacher_client, r
         == 404
     )
     assert not WarmupDecision.objects.exists()
+
+
+def test_warmup_api_refuses_a_stale_digest(teacher_client, teacher, roster):
+    suggest(teacher, roster)
+    digest = teacher_client.get(f"{warmup_url()}?section={SECTION}").json()["digest"]
+    stale = {"section": SECTION, "approve": True, "digest": "00000000"}
+    refused = teacher_client.post(warmup_url(), stale, content_type="application/json")
+    assert refused.status_code == 409 and "أعد تحميل" in refused.json()["detail"]
+    assert not WarmupDecision.objects.exists()
+    fresh = {**stale, "digest": digest}
+    decided = teacher_client.post(warmup_url(), fresh, content_type="application/json")
+    assert decided.status_code == 200 and decided.json()["digest"] == digest

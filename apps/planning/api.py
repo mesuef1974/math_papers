@@ -1021,6 +1021,9 @@ class WarmupQuery(Schema):
 class WarmupDecisionIn(Schema):
     section: str = Field(max_length=40)
     approve: bool  # الاقتراح كله بضغطة: اعتماد أو رفض، لا سؤالًا سؤالًا
+    digest: str | None = Field(
+        None, max_length=16
+    )  # بصمة ما عُرض (`WarmupOut.digest`): الاعتماد يُرفض 409 إن تغيّر
 
 
 class WarmupTargetOut(Schema):
@@ -1048,6 +1051,7 @@ class WarmupOut(Schema):
     decided_at: datetime | None
     suggested: bool  # اقتراح ينتظر القرار (بلا قرار وحده)
     reason: str | None  # سبب غياب الاقتراح: no_results | mastered | no_item | covered
+    digest: str  # بصمة الأهداف المعروضة، تُرسل مع الاعتماد؛ فارغة بلا أهداف
     targets: list[WarmupTargetOut]
 
 
@@ -1079,7 +1083,7 @@ def decide_warmup(
     request: HttpRequest, response: HttpResponse, course: str, lesson: str, k: int, payload: WarmupDecisionIn
 ):
     """قرار المعلم في اقتراح تهيئة الحصة لشعبته (`services.decide_warmup`): تكراره يعيده كما هو، وعكسه أو اعتماد بلا
-    اقتراح 409، و403 لشعبة ليست له (ويُسجَّل)."""
+    اقتراح أو اعتماد ببصمة غير بصمة الاقتراح الحالي (تغيّر بعد عرضه) 409، و403 لشعبة ليست له (ويُسجَّل)."""
     target = services.warmup_target(course, lesson, k, payload.section.strip()[:40])
     with _section_errors(request, "warmup", target):
         try:
@@ -1090,9 +1094,14 @@ def decide_warmup(
                 k,
                 payload.section,
                 payload.approve,
+                digest=payload.digest,
                 request_id=request_id_of(request),
             )
-        except (services.WarmupDecidedError, services.WarmupNotSuggestedError) as error:
+        except (
+            services.WarmupDecidedError,
+            services.WarmupNotSuggestedError,
+            services.WarmupChangedError,
+        ) as error:
             raise HttpError(409, str(error)) from error
         data = selectors.warmup_state(request.user, course, lesson, k, payload.section)
     response["Cache-Control"] = "private, no-store"

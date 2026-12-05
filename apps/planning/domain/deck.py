@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from apps.papers.domain.bidi import isolate_number_ranges
 from apps.papers.domain.book_source import book_ref, number_list, numbers_with_pages
 
-from .adaptive_prep import PinnedTarget
+from .adaptive_prep import PinnedTarget, pins_digest
 from .calendar_engine import PlanningError
 from .check_items import (
     OPTION_LETTERS,
@@ -223,13 +223,10 @@ def school_key(key: str, school: str) -> str:
 
 
 def warmup_key(key: str, pins: Iterable[PinnedTarget]) -> str:
-    """مفتاح عرض شعبة اعتمد المعلم تهيئتها (M5.2): لاحقة أخيرة من لقطة أهدافها المعتمدة؛ بلا أهداف يبقى المفتاح كما هو.
-    اللاحقة في آخر الاسم فلا يتغير ما يقرؤه اسم الملف (`…-k2of3-…`)."""
-    identities = sorted(p.identity for p in pins)
-    if not identities:
-        return key
-    digest = hashlib.sha256("|".join(identities).encode()).hexdigest()[:8]
-    return f"{key.removesuffix('.pptx')}-w{digest}.pptx"
+    """مفتاح عرض شعبة اعتمد المعلم تهيئتها (M5.2): لاحقة أخيرة من بصمة أهدافها المعتمدة (`pins_digest`)؛ بلا أهداف يبقى
+    المفتاح كما هو. اللاحقة في آخر الاسم فلا يتغير ما يقرؤه اسم الملف (`…-k2of3-…`)."""
+    digest = pins_digest(pins)
+    return f"{key.removesuffix('.pptx')}-w{digest}.pptx" if digest else key
 
 
 def content_digest(sha256: str, cuts: Sequence[int] | None) -> str:
