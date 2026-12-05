@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from apps.papers.domain.bidi import isolate_number_ranges
 from apps.papers.domain.book_source import book_ref, number_list, numbers_with_pages
 
+from .adaptive_prep import PinnedTarget, pins_digest
 from .calendar_engine import PlanningError
 from .check_items import (
     OPTION_LETTERS,
@@ -219,6 +220,13 @@ def school_key(key: str, school: str) -> str:
     if not school:
         return key
     return f"{key.removesuffix('.pptx')}-s{hashlib.sha256(school.encode()).hexdigest()[:8]}.pptx"
+
+
+def warmup_key(key: str, pins: Iterable[PinnedTarget]) -> str:
+    """مفتاح عرض شعبة اعتمد المعلم تهيئتها (M5.2): لاحقة أخيرة من بصمة أهدافها المعتمدة (`pins_digest`)؛ بلا أهداف يبقى
+    المفتاح كما هو. اللاحقة في آخر الاسم فلا يتغير ما يقرؤه اسم الملف (`…-k2of3-…`)."""
+    digest = pins_digest(pins)
+    return f"{key.removesuffix('.pptx')}-w{digest}.pptx" if digest else key
 
 
 def content_digest(sha256: str, cuts: Sequence[int] | None) -> str:
@@ -535,18 +543,22 @@ def _timed(prep: PeriodPrep, slides: Sequence[PeriodSlide]) -> tuple[PeriodSlide
 
 
 def build_period_deck(
-    prep: PeriodPrep, clips: Sequence[ExampleClip], shown: Sequence[ExampleClip] | None = None
+    prep: PeriodPrep,
+    clips: Sequence[ExampleClip],
+    shown: Sequence[ExampleClip] | None = None,
+    items: PeriodItems | None = None,
 ) -> PeriodDeck:
     """عرض الحصة من تحضيرها ومقاطع أمثلتها. مقطع لمثال خارج الحصة، أو مثال بلا مقطع، أو أجزاء غير متصلة: خطأ لا تخمين.
 
     `shown` المقاطع كما تُرسم حين تخالف المصدر (تتمة قصيرة ضُمّت إلى ما قبلها في طبقة المقاطع): الشرائح منها، والمفتاح
-    من `clips` المصدر دائمًا فيبقى محسوبًا من فهرس الأصول وحده."""
+    من `clips` المصدر دائمًا فيبقى محسوبًا من فهرس الأصول وحده. `items` بنود الحصة حين تخالف `period_items` (تهيئة شعبة
+    معتمدة، `adaptive_prep.effective_items`)، ولاحقة مفتاحها `warmup_key` على من يطلبها."""
     groups = _clip_groups(prep, [c for c in clips if c.kind == "example"])
     if shown is not None:
         groups = _clip_groups(prep, [c for c in shown if c.kind == "example"])
     drawn = clips if shown is None else shown
     practice = _practice_groups(prep, [c for c in drawn if c.kind == "practice"])
-    slides = _timed(prep, _draft_slides(prep, groups, practice, period_items(prep)))
+    slides = _timed(prep, _draft_slides(prep, groups, practice, items or period_items(prep)))
     return PeriodDeck(
         key=period_deck_key(prep, clips),
         course=prep.course,

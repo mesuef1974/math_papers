@@ -231,7 +231,9 @@ class PeriodPrepOverride(TimeStampedModel):
 
 
 class DeckBuild(TimeStampedModel):
-    """آخر عرض طلبه المعلم لحصة: مفتاحه حين طُلب. مخالفته مفتاحَ تحضيره الحالي تعني أن العرض قديم."""
+    """آخر عرض طلبه المعلم لحصة: مفتاحه حين طُلب. مخالفته مفتاحَ تحضيره الحالي تعني أن العرض قديم.
+
+    `section` فارغ لعرض المعلم المشترك، وشعبة لعرضها بتهيئتها المعتمدة (M5.2)."""
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="deck_builds", verbose_name="المعلم"
@@ -240,6 +242,9 @@ class DeckBuild(TimeStampedModel):
         "curriculum.Lesson", on_delete=models.PROTECT, related_name="deck_builds", verbose_name="الدرس"
     )
     k = models.PositiveSmallIntegerField(verbose_name="رقم الحصة")
+    section = models.CharField(
+        max_length=20, blank=True, default="", db_default="", verbose_name="الشعبة"
+    )  # قيمة القاعدة فتكتب النسخة السابقة صفوفًا صالحة أثناء النشر
     key = models.CharField(max_length=200, verbose_name="مفتاح العرض")
 
     class Meta:
@@ -248,13 +253,57 @@ class DeckBuild(TimeStampedModel):
         ordering = ["-updated_at", "-id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["owner", "lesson", "k"], name="planning_deck_build_one_per_period"
+                fields=["owner", "lesson", "k", "section"], name="planning_deck_build_one_per_section_period"
             ),
             models.CheckConstraint(condition=Q(k__gte=1), name="planning_deck_build_period_positive"),
         ]
 
     def __str__(self) -> str:
         return f"{self.owner_id} · {self.lesson.code} الحصة {self.k}"
+
+
+class WarmupDecision(TimeStampedModel):
+    """قرار المعلم في اقتراح تهيئة حصة لشعبة (M5.2، قرار المالك 2026-12-05): اعتماد بلقطة أهدافه أو رفض، نهائي.
+
+    `targets` لقطة `adaptive_prep.PinnedTarget` (الموضع والدرس والمثال وصيغة البند وبذرته وبصمته وأعداد سببه، بلا أسماء)،
+    فارغة للرفض. الرفض يغلق الحصة للشعبة: لا اقتراح بعده ولو جاءت نتائج جديدة. يُحذف مع نتائج سنة درسه
+    (`services.purge_ended_results`) فلا يرثه اسم شعبة يتكرر."""
+
+    class Status(models.TextChoices):
+        APPROVED = "approved", "معتمد"
+        REJECTED = "rejected", "مرفوض"
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="warmup_decisions",
+        verbose_name="المعلم",
+    )
+    section = models.CharField(max_length=20, verbose_name="الشعبة")
+    lesson = models.ForeignKey(
+        "curriculum.Lesson", on_delete=models.PROTECT, related_name="warmup_decisions", verbose_name="الدرس"
+    )
+    k = models.PositiveSmallIntegerField(verbose_name="رقم الحصة")
+    status = models.CharField(max_length=8, choices=Status.choices, verbose_name="القرار")
+    targets = models.JSONField(default=list, blank=True, verbose_name="الأهداف المعتمدة")
+    decided_at = models.DateTimeField(verbose_name="تاريخ القرار")
+
+    class Meta:
+        verbose_name = "قرار تهيئة"
+        verbose_name_plural = "قرارات التهيئة"
+        ordering = ["-decided_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "section", "lesson", "k"], name="planning_warmup_one_per_section_period"
+            ),
+            models.CheckConstraint(condition=Q(k__gte=1), name="planning_warmup_period_positive"),
+            models.CheckConstraint(
+                condition=Q(status__in=["approved", "rejected"]), name="planning_warmup_status_valid"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.section} · {self.lesson.code} الحصة {self.k}: {self.get_status_display()}"
 
 
 # ───── تشخيص الخطأ: نتيجة الطالب لكل بند (قرار المالك 2026-11-25) ─────

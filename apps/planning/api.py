@@ -1,12 +1,14 @@
 """عروض الدروس للمعلم المسجَّل (خلف `TeacherAuth`).
 
 - GET  /decks/periods?course=        حصص الدروس بحالة معاييرها وجاهزية مقاطع أمثلتها
-- POST /decks/                       يطلب بناء عرض حصة (مهمة خلفية) ويعيد حالته
-- GET  /decks/status?course=&lesson=&k=   الحالة: pending | ready | failed
-- GET  /decks/download?course=&lesson=&k= ملف PPTX الجاهز
+- POST /decks/                       يطلب بناء عرض حصة (مهمة خلفية) ويعيد حالته؛ `section` اختياري: عرض الشعبة بتهيئتها المعتمدة
+- GET  /decks/status?course=&lesson=&k=[&section=]   الحالة: pending | ready | failed
+- GET  /decks/download?course=&lesson=&k=[&section=] ملف PPTX الجاهز (403 لشعبة ليست للمعلم)
 - GET  /preps/<مقرر>                 حصص الدروس بترتيب الخطة وحالة معاييرها
 - GET  /preps/<مقرر>/<درس>/<k>       تحضير الحصة بنصوصه ومعاييره
-- GET  /preps/<مقرر>/<درس>/<k>/word  التحضير في Word بنموذج الوزارة (بنسخة المعلم من أهدافه)
+- GET  /preps/<مقرر>/<درس>/<k>/word[?section=]  التحضير في Word بنموذج الوزارة (بنسخة المعلم من أهدافه، وبتهيئة الشعبة المعتمدة)
+- GET  /preps/<مقرر>/<درس>/<k>/warmup?section=  التهيئة المتكيّفة لشعبة المعلم: قراره أو الاقتراح الحالي بأعداده وبنوده
+- POST /preps/<مقرر>/<درس>/<k>/warmup  اعتماد الاقتراح كله أو رفضه للشعبة (نهائي؛ 409 لعكسه أو لاعتماد بلا اقتراح)
 - GET  /preps/<مقرر>/<درس>/<k>/package         فهرس باقة الحصة وحالتها: idle | pending | ready | stale | failed
 - POST /preps/<مقرر>/<درس>/<k>/package         يطلب بناء ملفها المضغوط (مهمة خلفية)؛ 503 بلا وسيط في الإنتاج
 - GET  /preps/<مقرر>/<درس>/<k>/package/download  الملف المضغوط
@@ -85,6 +87,7 @@ class DeckRequest(Schema):
     course: str
     lesson: str
     k: int = Field(ge=1)
+    section: str = Field("", max_length=40)  # فارغ: عرض المعلم المشترك؛ شعبة: عرضها بتهيئتها المعتمدة (M5.2)
 
 
 class DeckOut(Schema):
@@ -93,13 +96,27 @@ class DeckOut(Schema):
     filename: str
 
 
-def _prepare(request: HttpRequest, course: str, lesson: str, k: int) -> str:
+@contextmanager
+def _section_errors(request: HttpRequest, scope: str, target: str):
+    """شعبة المعلم وحده: 403 لغيرها (ويُسجَّل `<scope>.denied` بلا طالب)، و404 لدرس أو حصة مجهولة."""
     try:
-        return services.prepare_deck(course, lesson, k, request.user)
-    except selectors.PrepNotFoundError as error:
+        yield
+    except selectors.SectionNotOwnedError as error:
+        record_audit(
+            action=f"{scope}.denied", actor=request.user, target=target, request_id=request_id_of(request)
+        )
+        raise HttpError(403, "الشعبة ليست من شعبك") from error
+    except (selectors.PrepNotFoundError, selectors.ResultsNotFoundError) as error:
         raise HttpError(404, str(error)) from error
-    except DeckError as error:
-        raise HttpError(422, str(error)) from error
+
+
+def _prepare(request: HttpRequest, course: str, lesson: str, k: int, section: str = "") -> str:
+    target = services.warmup_target(course, lesson, k, section[:40])
+    with _section_errors(request, "decks", target):
+        try:
+            return services.prepare_deck(course, lesson, k, request.user, section)
+        except DeckError as error:
+            raise HttpError(422, str(error)) from error
 
 
 def _filename(course: str, lesson: str, key: str) -> str:
@@ -118,14 +135,16 @@ def deck_periods(request: HttpRequest, course: str):
 
 @router.post("decks/", response=DeckOut)
 def request_deck(request: HttpRequest, payload: DeckRequest):
-    key = _prepare(request, payload.course, payload.lesson, payload.k)
-    services.record_deck_build(request.user, payload.course, payload.lesson, payload.k, key)
+    section = payload.section.strip()
+    key = _prepare(request, payload.course, payload.lesson, payload.k, section)
+    services.record_deck_build(request.user, payload.course, payload.lesson, payload.k, key, section)
     state, detail = services.deck_state(key)
     if state != "ready":
         if state == "failed":
             services.clear_deck_failure(key)
+        scope = (payload.course, payload.lesson, payload.k, request.user.pk, *((section,) if section else ()))
         try:
-            build_period_deck_task.delay(payload.course, payload.lesson, payload.k, request.user.pk)
+            build_period_deck_task.delay(*scope)
         except Exception:  # الوضع الفوري يرفع هنا؛ الفشل مسجَّل في التخزين فيقرؤه الرد
             logger.exception("فشل بناء عرض %s", key)
         state, detail = services.deck_state(key)  # الوضع الفوري (تطوير واختبار) ينتهي هنا جاهزًا
@@ -133,7 +152,12 @@ def request_deck(request: HttpRequest, payload: DeckRequest):
         action="decks.request",
         actor=request.user,
         target=key,
-        payload={"course": payload.course, "lesson": payload.lesson, "k": payload.k},
+        payload={
+            "course": payload.course,
+            "lesson": payload.lesson,
+            "k": payload.k,
+            **({"section": section} if section else {}),
+        },
         request_id=request_id_of(request),
     )
     return {"status": state, "detail": detail, "filename": _filename(payload.course, payload.lesson, key)}
@@ -141,14 +165,14 @@ def request_deck(request: HttpRequest, payload: DeckRequest):
 
 @router.get("decks/status", response=DeckOut)
 def deck_status(request: HttpRequest, filters: Query[DeckRequest]):
-    key = _prepare(request, filters.course, filters.lesson, filters.k)
+    key = _prepare(request, filters.course, filters.lesson, filters.k, filters.section.strip())
     state, detail = services.deck_state(key)
     return {"status": state, "detail": detail, "filename": _filename(filters.course, filters.lesson, key)}
 
 
 @router.get("decks/download")
 def download(request: HttpRequest, filters: Query[DeckRequest]):
-    key = _prepare(request, filters.course, filters.lesson, filters.k)
+    key = _prepare(request, filters.course, filters.lesson, filters.k, filters.section.strip())
     try:
         data = get_storage().get(key)
     except StorageError as error:
@@ -319,9 +343,11 @@ class ObjectiveIn(Schema):
     note: str | None = Field(default=None, max_length=2000)
 
 
-def _teacher_sheet(request: HttpRequest, course: str, lesson: str, k: int) -> selectors.TeacherSheet:
+def _teacher_sheet(
+    request: HttpRequest, course: str, lesson: str, k: int, section: str = ""
+) -> selectors.TeacherSheet:
     try:
-        return selectors.teacher_sheet(course, lesson, k, request.user)
+        return selectors.teacher_sheet(course, lesson, k, request.user, section)
     except selectors.PrepNotFoundError as error:
         raise HttpError(404, str(error)) from error
 
@@ -964,14 +990,18 @@ def download_lesson_package(request: HttpRequest, course: str, lesson: str, k: i
 
 
 @router.get("preps/{course}/{lesson}/{k}/word")
-def prep_word(request: HttpRequest, course: str, lesson: str, k: int):
-    sheet = _teacher_sheet(request, course, lesson, k).sheet
+def prep_word(request: HttpRequest, course: str, lesson: str, k: int, section: str = ""):
+    """التحضير في Word؛ مع `section` من شعب المعلم سؤالا التهيئة من تهيئتها المعتمدة (403 لشعبة ليست له)."""
+    section = section.strip()[:40]
+    target = f"{course}/{lesson}/{k}" + (f"/{section}" if section else "")
+    with _section_errors(request, "preps.word", target):
+        sheet = _teacher_sheet(request, course, lesson, k, section).sheet
     user = request.user
     data = prep_docx(sheet, teacher=user.get_full_name() or user.get_username())
     record_audit(
         action="preps.word",
         actor=user,
-        target=f"{course}/{lesson}/{k}",
+        target=target,
         request_id=request_id_of(request),
     )
     response = HttpResponse(data, content_type=DOCX_CONTENT_TYPE)
@@ -979,3 +1009,100 @@ def prep_word(request: HttpRequest, course: str, lesson: str, k: int):
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+# ───── اعتماد التهيئة المتكيّفة (M5.2، قرار المالك 2026-12-05) ─────
+
+
+class WarmupQuery(Schema):
+    section: str = Field(max_length=40)
+
+
+class WarmupDecisionIn(Schema):
+    section: str = Field(max_length=40)
+    approve: bool  # الاقتراح كله بضغطة: اعتماد أو رفض، لا سؤالًا سؤالًا
+    digest: str | None = Field(
+        None, max_length=16
+    )  # بصمة ما عُرض (`WarmupOut.digest`): الاعتماد يُرفض 409 إن تغيّر
+
+
+class WarmupTargetOut(Schema):
+    """سؤال تهيئة مقترح أو معتمد: موضعه ومثاله وأعداد سببه (بلا أسماء)، وبنده كما يظهر على الشريحة."""
+
+    position: int
+    lesson: str
+    example: int
+    kind: str | None
+    misconception: str | None
+    correct: int
+    total: int
+    stem: str
+    options: list[str]
+    graph: GraphOut | None = None
+    option_graphs: list[GraphOut] = []
+
+
+class WarmupOut(Schema):
+    course: str
+    lesson: str
+    k: int
+    section: str
+    decision: str | None  # None بلا قرار | approved | rejected
+    decided_at: datetime | None
+    suggested: bool  # اقتراح ينتظر القرار (بلا قرار وحده)
+    reason: str | None  # سبب غياب الاقتراح: no_results | mastered | no_item | covered
+    digest: str  # بصمة الأهداف المعروضة، تُرسل مع الاعتماد؛ فارغة بلا أهداف
+    targets: list[WarmupTargetOut]
+
+
+def _warmup_counts(data: dict) -> dict:
+    return {"decision": data["decision"], "suggested": data["suggested"], "targets": len(data["targets"])}
+
+
+@router.get("preps/{course}/{lesson}/{k}/warmup", response=WarmupOut)
+def warmup_state(
+    request: HttpRequest, response: HttpResponse, course: str, lesson: str, k: int, query: Query[WarmupQuery]
+):
+    """تهيئة الحصة لشعبة من شعب المعلم (`selectors.warmup_state`)؛ 403 لشعبة ليست له (ويُسجَّل) و404 لدرس أو حصة
+    مجهولة. السجل أعداد بلا أسماء."""
+    try:
+        return _audited_read(
+            request,
+            response,
+            "warmup",
+            services.warmup_target(course, lesson, k, query.section.strip()[:40]),
+            lambda: selectors.warmup_state(request.user, course, lesson, k, query.section),
+            _warmup_counts,
+        )
+    except selectors.PrepNotFoundError as error:
+        raise HttpError(404, str(error)) from error
+
+
+@router.post("preps/{course}/{lesson}/{k}/warmup", response=WarmupOut)
+def decide_warmup(
+    request: HttpRequest, response: HttpResponse, course: str, lesson: str, k: int, payload: WarmupDecisionIn
+):
+    """قرار المعلم في اقتراح تهيئة الحصة لشعبته (`services.decide_warmup`): تكراره يعيده كما هو، وعكسه أو اعتماد بلا
+    اقتراح أو اعتماد ببصمة غير بصمة الاقتراح الحالي (تغيّر بعد عرضه) 409، و403 لشعبة ليست له (ويُسجَّل)."""
+    target = services.warmup_target(course, lesson, k, payload.section.strip()[:40])
+    with _section_errors(request, "warmup", target):
+        try:
+            services.decide_warmup(
+                request.user,
+                course,
+                lesson,
+                k,
+                payload.section,
+                payload.approve,
+                digest=payload.digest,
+                request_id=request_id_of(request),
+            )
+        except (
+            services.WarmupDecidedError,
+            services.WarmupNotSuggestedError,
+            services.WarmupChangedError,
+        ) as error:
+            raise HttpError(409, str(error)) from error
+        data = selectors.warmup_state(request.user, course, lesson, k, payload.section)
+    response["Cache-Control"] = "private, no-store"
+    return data
