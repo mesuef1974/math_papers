@@ -633,13 +633,17 @@ def complex_holds(c):
             return abs(roots[0] - roots[1]) > 1e-9 and all(abs(a * w * w + b * w + k) < 1e-9 for w in roots)
 
         return holds
-    if op == "root":  # قوة الجذر تعطي العدد، وموضعه كما يشترط السؤال (سعته بين زاويتين أو ربعه)
+    if (
+        op == "root"
+    ):  # قوة الجذر تعطي العدد، وموضعه كما يشترط السؤال (سعته بين زاويتين أو ربعه أو مرافق جذر معطى)
         base, n = given_number(c, "z"), c["n"]
 
         def holds(v):
             w = complex_answer(v, c)
             if abs(w**n - base) > 1e-9 * max(1.0, abs(base)):
                 return False
+            if "conjugate_of" in c:
+                return abs(w - given_number(c, "conjugate_of").conjugate()) <= 1e-9
             if "between" in c:
                 low, high = c["between"]
                 return low < math.degrees(cmath.phase(w)) % 360 < high

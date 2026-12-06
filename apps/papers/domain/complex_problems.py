@@ -1465,7 +1465,15 @@ def polar_quotient_to_standard(rng: random.Random) -> Problem:
 # ---------------------------------------------------------------------------------------------------------------
 # 7.4 نظرية ديموافر والجذور
 
-ORDINAL = {2: "الثانية", 3: "الثالثة", 4: "الرابعة", 5: "الخامسة", 6: "السادسة", 8: "الثامنة"}
+ORDINAL = {
+    2: "الثانية",
+    3: "الثالثة",
+    4: "الرابعة",
+    5: "الخامسة",
+    6: "السادسة",
+    8: "الثامنة",
+    12: "الثانية عشرة",
+}
 QUADRANTS = {1: "الأول", 2: "الثاني", 3: "الثالث", 4: "الرابع"}
 
 
@@ -1674,7 +1682,23 @@ def polar_root_between(rng: random.Random) -> Problem:
     )
 
 
-NEGATIVE_ROOTS = {3: (1, 2, 3, 4, 5), 4: (1, 2, 3), 6: (1, 2)}
+# مقياس الجذر لكل رتبة (من 2: المقياس 1 يجعل مشتتّ «قوة المقياس» هو الجواب نفسه)
+NEGATIVE_ROOTS = {3: (2, 3, 4, 5, 6, 7), 4: (2, 3, 4), 6: (2, 3)}
+
+
+def single_root_quadrants(angles: list[Any]) -> list[tuple[int, Any]]:
+    """(الربع، السعة) لكل ربع فيه سعة واحدة من angles، فيكون الجذر المطلوب فيه واحدًا."""
+    found = [(q, [a for a in angles if quadrant_of(a) == q]) for q in QUADRANTS]
+    return [(q, inside[0]) for q, inside in found if len(inside) == 1]
+
+
+# (الرتبة، المقياس، الربع، السعة) لكل سؤال ممكن، يُختار منها بالتساوي فتتوزع البذور على الأسئلة كلها
+NEGATIVE_CASES = tuple(
+    (n, rho, q, a)
+    for n, moduli in NEGATIVE_ROOTS.items()
+    for rho in moduli
+    for q, a in single_root_quadrants([sp.Rational(180 + 360 * k, n) for k in range(n)])
+)
 
 
 @unit7("7.4", example=4)
@@ -1683,14 +1707,8 @@ def negative_real_root(rng: random.Random) -> Problem:
     الواقع في ربع معلوم بالصورة القياسية."""
 
     def build() -> tuple | None:
-        n = rng.choice(list(NEGATIVE_ROOTS))
-        rho = rng.choice(NEGATIVE_ROOTS[n])
+        n, rho, quarter, target = rng.choice(NEGATIVE_CASES)
         angles = [sp.Rational(180 + 360 * k, n) for k in range(n)]
-        quarter = rng.randint(1, 4)
-        inside = [a for a in angles if quadrant_of(a) == quarter]
-        if len(inside) != 1:
-            return None
-        target = inside[0]
         other = rng.choice([a for a in angles if a != target])
         value = cis(rho, target, "deg")
         pairs = (
@@ -1719,44 +1737,106 @@ def negative_real_root(rng: random.Random) -> Problem:
     )
 
 
+def unity_angles(n: int) -> list[Any]:
+    """سعات الجذور من الرتبة n للعدد 1 بالدرجات: $\\frac{360^\\circ k}{n}$."""
+    return [sp.Rational(360 * k, n) for k in range(n)]
+
+
+# أسئلة جذور الواحد الممكنة، يُختار منها بالتساوي: أي جذر (any)، والجذر الوحيد في ربع (quadrant)، ومرافق جذر معطى
+# ليس على محور (conjugate)؛ فلكل رتبة وموضع نص مختلف
+UNITY_CASES = (
+    *(("any", n, None) for n in (3, 4, 6, 8, 12)),
+    *(("quadrant", n, case) for n in (3, 4, 6, 8, 12) for case in single_root_quadrants(unity_angles(n))),
+    *(("conjugate", n, a) for n in (3, 4, 6, 8, 12) for a in unity_angles(n) if a % 90 != 0),
+)
+
+
+def number_quadrant(w: Z) -> int | None:
+    """ربع العدد من إشارتي جزأيه، أو None على محور."""
+    signs = (sp.sign(w[0]), sp.sign(w[1]))
+    return {(1, 1): 1, (-1, 1): 2, (-1, -1): 3, (1, -1): 4}.get(signs)
+
+
 @unit7("7.4", example=5)
 def root_of_unity_choice(rng: random.Random) -> Problem:
-    """جذور الواحد: $\\cos\\frac{360^\\circ k}{n}+i\\,\\sin\\frac{360^\\circ k}{n}$ على دائرة الوحدة؛ البدائل الأخرى ليست جذورًا."""
+    """جذور الواحد: $\\cos\\frac{360^\\circ k}{n}+i\\,\\sin\\frac{360^\\circ k}{n}$ على دائرة الوحدة، وكل جذر يقابله
+    مرافقه. يُسأل عن أي جذر، أو الجذر الواقع في ربع معلوم، أو الجذر المرافق لجذر معطى؛ والبديل الذي يحقق السؤال يُرفض."""
 
     def build() -> tuple | None:
-        n = rng.choice([3, 4, 6, 8])
-        k = rng.randint(1, n - 1)
-        angle = sp.Rational(360 * k, n)
+        mode, n, case = rng.choice(UNITY_CASES)
+        given, quarter = None, None
+        if mode == "any":
+            angle = rng.choice(unity_angles(n)[1:])
+        elif mode == "quadrant":
+            quarter, angle = case
+        else:
+            given = cis(1, case, "deg")
+            angle = reduced(-case)
         value = cis(1, angle, "deg")
         # نقاط أخرى على دائرة الوحدة بزوايا خاصة ليست جذورًا، أقربها إلى الجواب أولًا
         near = sorted(
             (b for b in (*SPECIAL_DEGREES, 90, 180, 270) if not is_root(cis(1, b, "deg"), n, z(1))),
             key=lambda b: min(abs(b - angle), 360 - abs(b - angle)),
         )
-        pool = (
-            ("partial", cis(2, angle, "deg")),
-            ("swap", (value[1], value[0])),
-            *(("nearby", cis(1, b, "deg")) for b in near),
-        )
-        pool = tuple((kind, w) for kind, w in pool if not is_root(w, n, z(1)))
-        pairs = choose_wrongs(value, pool)
+        if mode == "conjugate":
+            pool = (
+                ("concept", given),
+                ("sign", (-given[0], given[1])),
+                ("direction", (-given[0], -given[1])),
+                ("swap", (given[1], given[0])),
+            )
+        else:
+            others = [
+                cis(1, b, "deg") for b in unity_angles(n) if number_quadrant(cis(1, b, "deg")) != quarter
+            ]
+            pool = (
+                *((("concept", rng.choice(others)),) if mode == "quadrant" else ()),
+                ("partial", cis(2, angle, "deg")),
+                ("swap", (value[1], value[0])),
+                *(("nearby", cis(1, b, "deg")) for b in near),
+            )
+
+        def satisfies(w: Z) -> bool:
+            if not is_root(w, n, z(1)):
+                return False
+            if mode == "quadrant":
+                return number_quadrant(w) == quarter
+            if mode == "conjugate":
+                return not _differ(as_complex(w), as_complex(zconj(given)))
+            return True
+
+        pairs = choose_wrongs(value, tuple((kind, w) for kind, w in pool if not satisfies(w)))
         if pairs is None:
             return None
         made = pick(value, pairs, number_text)
-        return (n, angle, value, pairs, made) if made else None
+        return (mode, n, given, quarter, angle, value, pairs, made) if made else None
 
-    n, angle, value, pairs, made = retry(build)
+    mode, n, given, quarter, angle, value, pairs, made = retry(build)
+    found = f"$\\cos {t(angle)}^\\circ+i\\,\\sin {t(angle)}^\\circ={cx(value)}$"
+    root = f"من الرتبة {ORDINAL[n]} للعدد $1$"
+    position: dict[str, Any] = {}
+    if mode == "quadrant":
+        stem = f"أي مما يأتي جذر {root} يقع في الربع {QUADRANTS[quarter]}؟"
+        last = f"السعة الواقعة في الربع {QUADRANTS[quarter]} هي ${t(angle)}^\\circ$، فالجذر {found}"
+        position = {"quadrant": quarter}
+    elif mode == "conjugate":
+        stem = f"أي مما يأتي الجذر {root} المرافق للجذر ${cx(given)}$؟"
+        last = f"مرافق الجذر الذي سعته ${t(reduced(-angle))}^\\circ$ جذر سعته ${t(angle)}^\\circ$: {found}"
+        position = {"conjugate_of": given}
+    else:
+        stem = f"أي مما يأتي أحد الجذور {root}؟"
+        last = f"منها {found}، وكل جذر يقابله مرافقه"
     steps = (
         f"$1=\\cos 0^\\circ+i\\,\\sin 0^\\circ$، فجذوره من الرتبة {ORDINAL[n]} سعاتها "
         f"$\\frac{{360^\\circ k}}{{{n}}}$ ومقياسها $1$",
-        f"منها $\\cos {t(angle)}^\\circ+i\\,\\sin {t(angle)}^\\circ={cx(value)}$، وكل جذر يقابله مرافقه",
+        last,
     )
     return make(
         "7.4",
-        f"أي مما يأتي أحد الجذور من الرتبة {ORDINAL[n]} للعدد $1$؟",
+        stem,
         made,
         steps,
         "K",
-        check("complex", "root", "number", value, pairs, z=z(1), n=n),
+        check("complex", "root", "number", value, pairs, z=z(1), n=n, **position),
         essay_ok=False,
     )
