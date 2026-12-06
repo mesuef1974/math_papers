@@ -6,9 +6,12 @@ from django.core.management import CommandError, call_command
 from django.test import Client
 
 from apps.core.models import AuditLog
+from apps.core.services import ensure_school
+from apps.core.tests.support import ensure_school_teacher
 from apps.papers.access import GENERATE_PERMISSION, TEACHER_GROUP, ensure_teacher
 
-PASSWORD = "Rasm-Bayani-2026"
+PASSWORD = "Rasm-Bayani-2026"  # pragma: allowlist secret
+WRONG_PASSWORD = "wrong-password"  # pragma: allowlist secret
 EXAM = "/api/v1/papers/exam?blueprint=g12-sci-s1-2026-27-forecast&seed=1"
 
 
@@ -23,7 +26,7 @@ def post_login(client, username="teacher", password=PASSWORD, **extra):
 
 @pytest.fixture
 def teacher(db):
-    user, _ = ensure_teacher("teacher", PASSWORD)
+    user, _ = ensure_school_teacher("teacher", PASSWORD)
     return user
 
 
@@ -67,7 +70,7 @@ def test_login_rotates_session_key(client, teacher):
 
 
 def test_wrong_password_is_rejected_and_audited(client, teacher):
-    res = post_login(client, password="wrong-password")
+    res = post_login(client, password=WRONG_PASSWORD)
     assert res.status_code == 401
     assert AuditLog.objects.filter(action="auth.failed", target="teacher").exists()
     assert client.get(EXAM).status_code == 401
@@ -90,7 +93,7 @@ def test_logout_requires_csrf_token(teacher):
 def test_repeated_failures_lock_the_account(client, teacher, settings):
     settings.AXES_ENABLED = True
     for _ in range(settings.AXES_FAILURE_LIMIT):
-        post_login(client, password="wrong-password")
+        post_login(client, password=WRONG_PASSWORD)
     assert post_login(client).status_code == 429
     assert client.get(EXAM).status_code == 401
 
@@ -115,12 +118,13 @@ def test_ensure_teacher_rejects_weak_or_missing_password():
 def test_create_teacher_command(monkeypatch, django_user_model):
     answers = iter([PASSWORD, PASSWORD])
     monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
-    call_command("create_teacher", "mona")
+    ensure_school("wakra", "مدرسة الوكرة")  # كل معلم في مدرسة (M10.1 ب)
+    call_command("create_teacher", "mona", "--school", "wakra")
     assert django_user_model.objects.get(username="mona").has_perm(GENERATE_PERMISSION)
 
     answers = iter([PASSWORD, "different"])
-    with pytest.raises(CommandError):
-        call_command("create_teacher", "sara")
+    with pytest.raises(CommandError, match="غير متطابقتين"):
+        call_command("create_teacher", "sara", "--school", "wakra")
 
 
 @pytest.mark.parametrize(
@@ -146,6 +150,6 @@ def test_lockout_by_ip_does_not_block_other_clients(client, teacher, settings, d
     settings.TRUSTED_PROXY_COUNT = 1
     django_user_model.objects.create_user(username="other", password=PASSWORD)
     for _ in range(settings.AXES_FAILURE_LIMIT):
-        post_login(client, username="other", password="wrong-password", HTTP_X_FORWARDED_FOR="198.51.100.7")
+        post_login(client, username="other", password=WRONG_PASSWORD, HTTP_X_FORWARDED_FOR="198.51.100.7")
     assert post_login(Client(), HTTP_X_FORWARDED_FOR="198.51.100.7").status_code == 429
     assert post_login(Client(), HTTP_X_FORWARDED_FOR="203.0.113.9").status_code == 200

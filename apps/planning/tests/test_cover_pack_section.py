@@ -13,9 +13,9 @@ from django.core.cache import cache
 
 from apps.assets.storage import get_storage
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers import pdf
-from apps.papers.access import ensure_teacher
 from apps.planning import cover_pack, package_build, selectors, services, tasks
 from apps.planning.models import SectionStudent
 from apps.planning.tests.test_adaptive_prep import (
@@ -178,7 +178,7 @@ def test_cover_task_builds_what_the_route_reads(teacher, roster, published):
 
 
 def test_cover_routes_refuse_another_teachers_section(teacher_client, roster, monkeypatch):
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     SectionStudent.objects.create(
         owner=other, section=OTHER_SECTION, enrollment_no="2001", first_name="سالم", last_name="المري"
     )

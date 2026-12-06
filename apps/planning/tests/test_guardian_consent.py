@@ -15,9 +15,9 @@ from django.test import Client
 from django.utils import timezone
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import AcademicCalendar, CalendarTerm, Course
-from apps.papers.access import ensure_teacher
 from apps.planning import selectors, services
 from apps.planning.models import GuardianConsent, SectionStudent
 
@@ -33,7 +33,7 @@ ENDED_YEAR = "2025-2026"
 @pytest.fixture
 def teacher(db):
     """المعلم نفسه الذي يدخل به `teacher_client` (idempotent)، بلا تسجيل دخول: `client` مشترك مع `outsider_client`."""
-    return ensure_teacher("teacher", PASSWORD)[0]
+    return ensure_school_teacher("teacher", PASSWORD)[0]
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ def year() -> str:
 @pytest.fixture
 def other_client(db):
     """معلم ثانٍ بصلاحية المعلم كاملة: الرفض لأن الشعبة ليست له لا لنقص صلاحية."""
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     client = Client()
     client.force_login(other)
     return client

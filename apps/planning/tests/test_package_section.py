@@ -15,10 +15,10 @@ from django.core.cache import cache
 
 from apps.assets.storage import get_storage
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.knowledge.selectors import example_page
 from apps.papers import pdf
-from apps.papers.access import ensure_teacher
 from apps.planning import package_build, selectors, services
 from apps.planning.domain.check_items import item_stem
 from apps.planning.models import SectionStudent
@@ -172,7 +172,7 @@ def test_non_lesson_period_with_a_section_is_todays_package(teacher_client, teac
 
 
 def test_package_routes_refuse_another_teachers_section(teacher_client, roster, monkeypatch):
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     SectionStudent.objects.create(
         owner=other, section=OTHER_SECTION, enrollment_no="2001", first_name="سالم", last_name="المري"
     )

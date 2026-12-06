@@ -11,6 +11,7 @@ from django.http import HttpRequest
 from ninja.errors import HttpError
 from ninja.security import SessionAuth
 
+from apps.core.selectors import membership_of, school_block
 from apps.core.services import record_audit
 
 GENERATE_PERMISSION = "curriculum.generate_paper"
@@ -22,7 +23,8 @@ def can_generate(user: Any) -> bool:
 
 
 class TeacherAuth(SessionAuth):
-    """جلسة Django صالحة (401 دونها) مع صلاحية التوليد (403 دونها)."""
+    """جلسة Django صالحة (401 دونها) مع صلاحية التوليد ومدرسة للحساب (403 دونهما؛ المشرف العام بلا مدرسة يمرّ).
+    الحساب بلا مدرسة يُسجَّل `auth.no_school` والمنفّذ يعرّفه، فلا اسم مستخدم في الهدف."""
 
     def authenticate(self, request: HttpRequest, key: str | None) -> Any:
         user = super().authenticate(request, key)
@@ -30,6 +32,10 @@ class TeacherAuth(SessionAuth):
             return None
         if not can_generate(user):
             raise HttpError(403, "حسابك لا يملك صلاحية توليد الأوراق")
+        block = school_block(user, membership_of(user))
+        if block is not None:
+            record_audit(action="auth.no_school", actor=user)
+            raise HttpError(403, block)
         return user
 
 

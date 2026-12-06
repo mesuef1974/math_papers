@@ -8,6 +8,7 @@ import PaperSet from "@/components/PaperSet.vue";
 import PdfPreview from "@/components/PdfPreview.vue";
 import PrintSettings from "@/components/PrintSettings.vue";
 import { usePaperFit } from "@/composables/usePaperFit";
+import AccessNotice from "@/components/AccessNotice.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useCoursesStore } from "@/stores/courses";
 import CourseSelect from "@/components/CourseSelect.vue";
@@ -216,9 +217,7 @@ function downloadServerFile(format: "pdf" | "docx", template: "awraq" | "school"
       </p>
     </header>
 
-    <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">
-      حسابك لا يملك صلاحية توليد الأوراق. اطلب من المشرف إضافتك إلى مجموعة المعلمين.
-    </p>
+    <AccessNotice v-if="!auth.canGenerate" />
     <form v-else class="panel generator" :aria-busy="store.loading || store.optionsLoading || courses.loading" @submit.prevent="generate">
       <CourseSelect :disabled="store.loading" />
       <fieldset class="mode">

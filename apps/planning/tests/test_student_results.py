@@ -13,9 +13,9 @@ from django.db import IntegrityError, transaction
 from django.test import Client
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import AcademicCalendar, CalendarTerm, Course, Lesson
-from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import OPTION_COUNT, exit_ticket
 from apps.planning import models, selectors, services
@@ -71,7 +71,7 @@ def post(client, payload: dict, url: str = URL):
 @pytest.fixture
 def other_client(db):
     """معلم ثانٍ بصلاحية المعلم كاملة: الرفض لأن الشعبة ليست له لا لنقص صلاحية."""
-    teacher, _ = ensure_teacher("teacher2", PASSWORD)
+    teacher, _ = ensure_school_teacher("teacher2", PASSWORD)
     client = Client()
     client.force_login(teacher)
     return client

@@ -17,10 +17,10 @@ from django.utils import timezone
 
 from apps.assets.storage import get_storage
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Course, Lesson
 from apps.papers import pdf
-from apps.papers.access import ensure_teacher
 from apps.papers.api import MAX_BUNDLE_PAPERS
 from apps.papers.models import PrintProfile
 from apps.planning import services, weekly_report
@@ -332,7 +332,7 @@ def test_changed_header_or_name_makes_the_file_stale(teacher, roster, year, week
     consent(roster["1001"], year)
     answer(roster["1001"], "1.1", 1, 0, wrong="sign")
     build(teacher, week)
-    PrintProfile.objects.update_or_create(user=teacher, defaults={"school": "مدرسة أخرى"})
+    PrintProfile.objects.update_or_create(user=teacher, defaults={"teacher_name": "أ. هدى"})
     assert weekly_report.state(current(teacher, week))[0] == "stale"
     build(teacher, week)
     assert weekly_report.state(current(teacher, week))[0] == "ready"
@@ -378,7 +378,7 @@ def test_api_rejects_a_bad_week_and_other_sections(teacher_client, teacher, rost
     future = teacher_client.get(f"{URL}?section={SECTION}&week={(week + timedelta(days=7)).isoformat()}")
     assert future.status_code == 422
 
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     client = Client()
     client.force_login(other)
     denied = client.get(f"{URL}?section={SECTION}&week={week.isoformat()}")

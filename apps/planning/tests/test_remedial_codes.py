@@ -10,10 +10,10 @@ from django.core.cache import cache
 from docx import Document
 
 from apps.assets.storage import LocalStorage
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
 from apps.papers import pdf, sheet_code
-from apps.papers.access import ensure_teacher
 from apps.papers.api import PrintPayload
 from apps.papers.domain import item_bank
 from apps.papers.sheet_code import InvalidSheetCodeError, StudentSheet
@@ -105,7 +105,7 @@ def test_code_carries_no_name_enrollment_or_seed(teacher, roster):
 def test_code_reads_only_for_its_teacher(teacher, roster):
     code = services.class_pack_payload(teacher, GRADE10_SLUG, "1.1", SECTION)["codes"][0]["code"]
     assert selectors.read_sheet_code(teacher, code).student == roster[0].pk
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     with pytest.raises(InvalidSheetCodeError):
         selectors.read_sheet_code(other, code)
 

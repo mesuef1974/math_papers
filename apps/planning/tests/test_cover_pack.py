@@ -12,10 +12,10 @@ from docx import Document
 
 from apps.assets.storage import StorageError, StorageNotFoundError, get_storage
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum import selectors as curriculum_selectors
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers import pdf
-from apps.papers.access import ensure_teacher
 from apps.papers.word.builder import CONTENT_CM
 from apps.planning import cover_pack, package_build, selectors, services
 from apps.planning.domain.lesson_package import CLASSWORK, EXIT, QUIZ, TITLES
@@ -55,7 +55,7 @@ def rendered(monkeypatch):
 
 
 def _teacher(name: str = "teacher"):
-    return ensure_teacher(name, "Rasm-Bayani-2026")[0]  # pragma: allowlist secret
+    return ensure_school_teacher(name, "Rasm-Bayani-2026")[0]  # pragma: allowlist secret
 
 
 def _scope(user) -> cover_pack.CoverScope:

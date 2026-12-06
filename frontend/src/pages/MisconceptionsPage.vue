@@ -8,6 +8,7 @@ import {
   watch,
 } from "vue";
 import EmptyState from "@/components/EmptyState.vue";
+import AccessNotice from "@/components/AccessNotice.vue";
 import { useAuthStore } from "@/stores/auth";
 import CourseSelect from "@/components/CourseSelect.vue";
 import { pickReady, useCoursesStore } from "@/stores/courses";
@@ -87,9 +88,7 @@ const examplesText = (examples: number[]) => examples.join("، ");
     >
   </header>
 
-  <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">
-    حسابك لا يملك صلاحية توليد الأوراق.
-  </p>
+  <AccessNotice v-if="!auth.canGenerate" />
   <div v-else class="panel" :aria-busy="store.loading">
     <p v-if="store.error || courses.error" class="alert alert-error" role="alert">
       {{ store.error || courses.error }}

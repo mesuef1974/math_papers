@@ -4,6 +4,7 @@ import BlueprintSelect from "@/components/BlueprintSelect.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import MasteryLegend from "@/components/MasteryLegend.vue";
 import ReadingCell from "@/components/ReadingCell.vue";
+import AccessNotice from "@/components/AccessNotice.vue";
 import { useAuthStore } from "@/stores/auth";
 import { paperRequest, usePdfStore } from "@/stores/pdf";
 import { usePrintStore } from "@/stores/print";
@@ -94,9 +95,7 @@ const generatorLink = computed(() =>
     </p>
   </header>
 
-  <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">
-    حسابك لا يملك صلاحية توليد الأوراق.
-  </p>
+  <AccessNotice v-if="!auth.canGenerate" />
   <div v-else class="panel" :aria-busy="store.loading">
     <p v-if="store.error" class="alert alert-error" role="alert">{{ store.error }}</p>
     <EmptyState v-if="store.listLoaded && !store.blueprints.length && !store.error">

@@ -1,6 +1,7 @@
 """تعدد المدارس M10.1 (أ)، قرار المالك 2026-12-06: مدرسة ثابتة لكل حساب، واسمها في الطباعة من نموذجها.
 
-الحساب بلا مدرسة يعمل كما كان (expand): ملف طباعته ونصه الحر كما هما.
+الحساب بلا مدرسة ملف طباعته ونصه الحر كما هما؛ ومنذ M10.1 (ب) لا يبلغ المسارات منه إلا المشرف العام
+(`test_school_required.py`).
 """
 
 import io
@@ -139,10 +140,7 @@ def test_create_teacher_with_school_assigns_new_and_unassigned_but_never_moves(m
     assert school_of(huda) == school
 
 
-def test_create_teacher_without_school_works_as_before(monkeypatch):
-    monkeypatch.setattr("getpass.getpass", lambda prompt="": PASSWORD)
-    call_command("create_teacher", "huda", stdout=io.StringIO())
-    assert school_of(get_user_model().objects.get(username="huda")) is None
+# create_teacher بلا --school لحساب بلا مدرسة يُرفض منذ M10.1 (ب): `test_school_required.py`.
 
 
 # ---------- اسم المدرسة في الطباعة ----------
@@ -189,10 +187,14 @@ def profile_body(school_text: str) -> dict:
     }
 
 
-def test_print_profile_api_marks_the_school_locked(client, school, teacher):
-    client.force_login(teacher)
-    assert client.get("/api/v1/print-profile").json()["school_locked"] is False
+def test_print_profile_api_marks_the_school_locked(client, school, teacher, django_user_model):
+    client.force_login(django_user_model.objects.create_superuser("owner", password=PASSWORD))
+    free = client.put(  # المشرف العام بلا مدرسة: النص الحر مقصوصًا وغير مقفل
+        "/api/v1/print-profile", json.dumps(profile_body("  مدرسة قطر ")), content_type="application/json"
+    ).json()
+    assert free["school"] == "مدرسة قطر" and free["school_locked"] is False
     assign_school(teacher, school)
+    client.force_login(teacher)
     body = client.put(
         "/api/v1/print-profile", json.dumps(profile_body("مزوّرة")), content_type="application/json"
     )
@@ -210,7 +212,7 @@ def test_me_carries_the_school_name_or_null(client, school, teacher):
 
 @pytest.mark.parametrize("fmt", ["pdf", "docx"])
 def test_printing_forces_the_member_school_over_what_the_client_sends(
-    client, monkeypatch, school, teacher, fmt
+    client, monkeypatch, school, teacher, fmt, django_user_model
 ):
     sent: list[dict] = []
 
@@ -219,14 +221,16 @@ def test_printing_forces_the_member_school_over_what_the_client_sends(
         return {"id": "job", "status": "queued", "error": "", "filename": f"x.{fmt}"}
 
     monkeypatch.setattr(pdf, "create_job", capture)
+    assign_school(teacher, school)
     client.force_login(teacher)
     paper = client.get("/api/v1/papers/worksheet", {"lesson": "3.1", "count": 2, "seed": 5}).json()
     body = {"papers": [paper], "profile": profile_body("مدرسة مزوّرة")}
     url = f"/api/v1/{fmt}"
     assert client.post(url, json.dumps(body), content_type="application/json").status_code == 202
-    assign_school(teacher, school)
+    client.force_login(django_user_model.objects.create_superuser("owner", password=PASSWORD))
     assert client.post(url, json.dumps(body), content_type="application/json").status_code == 202
-    assert [payload["profile"]["school"] for payload in sent] == ["مدرسة مزوّرة", WAKRA]
+    # المشرف العام بلا مدرسة كما كان
+    assert [payload["profile"]["school"] for payload in sent] == [WAKRA, "مدرسة مزوّرة"]
 
 
 @pytest.mark.parametrize("fmt", ["pdf", "docx"])

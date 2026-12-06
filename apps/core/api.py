@@ -43,6 +43,7 @@ class MeOut(Schema):
     permissions: list[str]
     school: str | None = None  # اسم مدرسة الحساب (M10)، وnull لحساب بلا مدرسة
     is_coordinator: bool = False  # منسّق المادة في مدرسته (M10.2): لوحة مقارنة شعب المدرسة
+    school_block: str | None = None  # سبب منع الحساب بلا مدرسة (M10.1 ب) كما يرد في 403، وnull للمسموح
 
 
 class LoginIn(Schema):
@@ -73,6 +74,7 @@ def me_payload(user) -> dict:
     return {
         "school": None if membership is None else membership.school.name,
         "is_coordinator": membership is not None and membership.is_coordinator,
+        "school_block": selectors.school_block(user, membership),
         "admin_url": f"/{settings.ADMIN_URL}" if user.is_staff else "",
         "id": user.pk,
         "username": user.get_username(),

@@ -13,9 +13,9 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
-from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.planning import selectors
 from apps.planning.models import ItemResult, SectionStudent
@@ -93,7 +93,7 @@ def entered(teacher):
 @pytest.fixture
 def other_client(db):
     """معلم ثانٍ بصلاحية المعلم كاملة: الرفض لأن الشعبة ليست له لا لنقص صلاحية."""
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     client = Client()
     client.force_login(other)
     return client

@@ -12,6 +12,8 @@ from .models import AuditLog, BoardSnapshot, School, SchoolMembership
 
 Metric = Callable[[], float | None]
 
+NO_SCHOOL_MESSAGE = "حسابك غير مسند إلى مدرسة. راجع مشرف المنصة."
+
 
 def recent_audit(limit: int = 50) -> QuerySet[AuditLog]:
     return AuditLog.objects.select_related("actor").order_by("-created_at")[:limit]
@@ -58,6 +60,14 @@ def school_of(user: AbstractBaseUser | None) -> School | None:
     """مدرسة الحساب الثابتة، أو None لحساب بلا عضوية (يعمل كما كان قبل M10)."""
     membership = membership_of(user)
     return None if membership is None else membership.school
+
+
+def school_block(user: AbstractBaseUser | None, membership: SchoolMembership | None) -> str | None:
+    """سبب منع الحساب من أدوات المعلم لغياب مدرسته (M10.1 ب: كل معلم في مدرسة)، أو None؛ المشرف العام مستثنى.
+    مصدر واحد لرد 403 في `TeacherAuth` ولحقل `/me` الذي تعرضه الواجهة كما هو."""
+    if user is None or getattr(user, "is_superuser", False) or membership is not None:
+        return None
+    return NO_SCHOOL_MESSAGE
 
 
 def is_coordinator(user: AbstractBaseUser | None) -> bool:

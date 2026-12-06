@@ -11,10 +11,10 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Blueprint, Lesson
 from apps.papers import services as paper_services
-from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.planning import api, selectors
 from apps.planning.models import ItemResult, SectionStudent
@@ -61,12 +61,12 @@ def enter(owner, section: str, level: str, marks: list[bool]) -> None:
 
 @pytest.fixture
 def teacher(db):
-    return ensure_teacher("teacher1", PASSWORD)[0]
+    return ensure_school_teacher("teacher1", PASSWORD)[0]
 
 
 @pytest.fixture
 def other(db):
-    return ensure_teacher("teacher2", PASSWORD)[0]
+    return ensure_school_teacher("teacher2", PASSWORD)[0]
 
 
 @pytest.fixture

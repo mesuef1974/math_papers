@@ -3,6 +3,7 @@ import json
 import pytest
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import TEST_SCHOOL_NAME
 from apps.papers.models import DEFAULT_EXAM_MINUTES, PrintProfile
 
 
@@ -14,7 +15,8 @@ def put(client, body):
 def test_defaults_without_a_saved_profile(client):
     data = client.get("/api/v1/print-profile").json()
     assert data["exam_minutes"] == DEFAULT_EXAM_MINUTES == 150
-    assert data["subject"] == "الرياضيات" and data["school"] == ""
+    assert data["subject"] == "الرياضيات" and data["school"] == TEST_SCHOOL_NAME  # المعلم عضو مدرستها
+    assert data["school_locked"] is True
     assert PrintProfile.objects.count() == 0  # القراءة لا تكتب
 
 
@@ -30,7 +32,8 @@ def test_save_is_idempotent_and_audited(client):
         "worksheet_instructions": "",
     }
     first = put(client, body)
-    assert first.status_code == 200 and first.json()["school"] == "مدرسة قطر الثانوية"
+    # العضو اسم مدرسته لا النص المرسل
+    assert first.status_code == 200 and first.json()["school"] == TEST_SCHOOL_NAME
     assert put(client, body).status_code == 200
     assert PrintProfile.objects.count() == 1
     assert AuditLog.objects.filter(action="print_profile.save").count() == 1

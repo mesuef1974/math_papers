@@ -15,6 +15,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG, GRADE12_SLUG
 from apps.curriculum.models import Course
 from apps.knowledge import models as km
@@ -23,7 +24,6 @@ from apps.knowledge.domain.contract import source_slugs
 from apps.knowledge.selectors import knowledge_state
 from apps.knowledge.services import load_all
 from apps.knowledge.tests.fabricated_course import FAKE, copy_with_fake, write_fake_course
-from apps.papers.access import ensure_teacher
 
 ROOT = Path(__file__).resolve().parents[3]
 GUARDED = ("apps/knowledge/tests", "apps/curriculum/tests")
@@ -33,7 +33,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def teacher_client(client):
-    teacher, _ = ensure_teacher("teacher", "Rasm-Bayani-2026")  # pragma: allowlist secret
+    teacher, _ = ensure_school_teacher("teacher", "Rasm-Bayani-2026")  # pragma: allowlist secret
     client.force_login(teacher)
     return client
 
