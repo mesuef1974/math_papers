@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import EmptyState from "@/components/EmptyState.vue";
 import GraphPlot from "@/components/GraphPlot.vue";
 import OptionValue from "@/components/OptionValue.vue";
+import AccessNotice from "@/components/AccessNotice.vue";
 import { useAuthStore } from "@/stores/auth";
 import CourseSelect from "@/components/CourseSelect.vue";
 import { pickReady, useCoursesStore } from "@/stores/courses";
@@ -214,9 +215,7 @@ async function save() {
     >
   </header>
 
-  <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">
-    حسابك لا يملك صلاحية توليد الأوراق.
-  </p>
+  <AccessNotice v-if="!auth.canGenerate" />
   <div v-else class="panel" :aria-busy="store.loading || store.saving">
     <form class="form" @submit.prevent>
       <CourseSelect v-model="course" requires="has_term_plan" />

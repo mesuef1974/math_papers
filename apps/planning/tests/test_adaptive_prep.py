@@ -19,9 +19,9 @@ from django.utils import timezone
 
 from apps.assets.storage import get_storage
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
-from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import exit_ticket_named
 from apps.planning import selectors, services
@@ -192,7 +192,7 @@ def test_no_results_keeps_default(teacher, roster):
 
 
 def test_other_teacher_section_refused(roster):
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     with pytest.raises(selectors.SectionNotOwnedError):
         selectors.adaptive_warmup(other, GRADE10_SLUG, LESSON, 3, SECTION)
 
@@ -429,7 +429,7 @@ def test_approval_needs_a_suggestion_and_reject_needs_the_period(teacher, roster
 
 
 def test_other_teacher_section_refused_everywhere(roster, published):
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     with pytest.raises(selectors.SectionNotOwnedError):
         selectors.warmup_state(other, GRADE10_SLUG, LESSON, PERIOD, SECTION)
     with pytest.raises(selectors.SectionNotOwnedError):

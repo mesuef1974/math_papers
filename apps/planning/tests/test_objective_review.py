@@ -8,9 +8,9 @@ import pytest
 from django.contrib.auth import get_user_model
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
-from apps.papers.access import ensure_teacher
 from apps.planning import services
 from apps.planning.domain.objective_text import ObjectiveTextError, clean_note, clean_part, digest
 from apps.planning.models import ObjectiveOverride, ObjectiveSuggestion, PrepReview
@@ -190,7 +190,7 @@ def test_copy_is_stale_when_shared_text_changed_after_edit(teacher_client):
 def test_teachers_do_not_see_each_others_copies(teacher_client, client):
     example = first_example(teacher_client)["example"]
     put(teacher_client, example)
-    other, _ = ensure_teacher("teacher2", "Rasm-Bayani-2026")  # pragma: allowlist secret
+    other, _ = ensure_school_teacher("teacher2", "Rasm-Bayani-2026")  # pragma: allowlist secret
     client.force_login(other)
     row = next(o for o in objectives(client)["objectives"] if o["example"] == example)
     assert row["mine"] is None and CRITERION not in row["text"]

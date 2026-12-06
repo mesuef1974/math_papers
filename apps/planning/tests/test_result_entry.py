@@ -10,8 +10,8 @@ import json
 import pytest
 from django.test import Client
 
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
-from apps.papers.access import ensure_teacher
 from apps.papers.domain.bidi import strip_isolation
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import exit_ticket, exit_ticket_named
@@ -55,7 +55,7 @@ def lesson_periods():
 @pytest.fixture
 def other_client(db):
     """معلم ثانٍ بصلاحية المعلم كاملة: الرفض لأن الشعبة ليست له لا لنقص صلاحية."""
-    teacher, _ = ensure_teacher("teacher2", PASSWORD)
+    teacher, _ = ensure_school_teacher("teacher2", PASSWORD)
     client = Client()
     client.force_login(teacher)
     return client

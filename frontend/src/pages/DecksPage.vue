@@ -4,6 +4,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import CourseSelect from "@/components/CourseSelect.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import SectionSelect from "@/components/SectionSelect.vue";
+import AccessNotice from "@/components/AccessNotice.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useCoursesStore } from "@/stores/courses";
 import { type DeckPeriod, useDecksStore } from "@/stores/decks";
@@ -91,9 +92,7 @@ async function build() {
     </p>
   </header>
 
-  <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">
-    حسابك لا يملك صلاحية توليد الأوراق.
-  </p>
+  <AccessNotice v-if="!auth.canGenerate" />
   <div v-else class="panel" :aria-busy="decks.loading || decks.busy">
     <p v-if="decks.error" class="alert alert-error" role="alert">
       {{ decks.error }}

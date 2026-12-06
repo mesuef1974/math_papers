@@ -12,9 +12,9 @@ from docx import Document
 from docx.oxml.ns import qn
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers import pdf, sheet_code
-from apps.papers.access import ensure_teacher
 from apps.papers.api import PrintPayload
 from apps.papers.domain.generators import generator_version
 from apps.papers.domain.item_bank import exit_ticket_named
@@ -194,7 +194,7 @@ def test_code_reads_only_for_its_teacher(teacher, roster, period):
         "code"
     ]
     assert selectors.read_sheet_code(teacher, code).student == roster[1].pk
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     SectionStudent.objects.create(
         owner=other, section=SECTION, enrollment_no="1001", first_name="س", last_name="م"
     )
@@ -218,7 +218,7 @@ def test_teacher_downloads_word_cards(teacher_client, teacher, roster, period):
     codes = docx_codes(b"".join(file.streaming_content))
     assert sorted(sheet_code.decode(code).student for code in codes) == sorted(s.pk for s in roster)
     # مهمة المعلم لا يراها غيره
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     stranger = Client()
     stranger.force_login(other)
     assert stranger.get(f"/api/v1/pdf/{job['id']}").status_code == 404
@@ -267,7 +267,7 @@ def test_print_page_payload_carries_the_codes(teacher_client, teacher, roster, p
 
 def test_other_teachers_section_is_403(teacher_client, period):
     lesson, k, _ = period
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     SectionStudent.objects.create(
         owner=other, section=SECTION, enrollment_no="1001", first_name="س", last_name="م"
     )

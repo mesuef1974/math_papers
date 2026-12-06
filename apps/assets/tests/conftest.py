@@ -4,7 +4,7 @@ import zlib
 import pytest
 from django.contrib.auth import get_user_model
 
-from apps.papers.access import ensure_teacher
+from apps.core.tests.support import ensure_school_teacher
 
 
 def make_png(width: int = 4, height: int = 3, shade: int = 0) -> bytes:
@@ -29,7 +29,7 @@ def local_store(settings, tmp_path):
 
 @pytest.fixture
 def teacher_client(client, db):
-    teacher, _ = ensure_teacher("teacher", "Rasm-Bayani-2026")  # pragma: allowlist secret
+    teacher, _ = ensure_school_teacher("teacher", "Rasm-Bayani-2026")  # pragma: allowlist secret
     client.force_login(teacher)
     return client
 

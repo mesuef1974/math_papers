@@ -14,9 +14,9 @@ import pytest
 from django.core.management import call_command
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG, GRADE12_SLUG
 from apps.curriculum.models import Blueprint, Lesson
-from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import exit_ticket_named
 from apps.planning import selectors, services
@@ -65,7 +65,7 @@ def cells_of(board: dict) -> dict[tuple[int, int], dict]:
 
 @pytest.fixture
 def teacher(db):
-    return ensure_teacher("teacher1", PASSWORD)[0]
+    return ensure_school_teacher("teacher1", PASSWORD)[0]
 
 
 @pytest.fixture
@@ -103,7 +103,7 @@ def test_unmeasured_cell_is_none_not_zero(teacher, entered):
 
 @pytest.mark.usefixtures("loaded_courses")
 def test_other_teachers_sections_and_results_stay_out(teacher, entered):
-    other = ensure_teacher("teacher2", PASSWORD)[0]
+    other = ensure_school_teacher("teacher2", PASSWORD)[0]
     results(other, OTHER, LESSON, "K", [True, True])
     results(other, FIRST, LESSON, "K", [True])  # الاسم نفسه شعبة منفصلة لكل معلم
     mine = selectors.readiness_map(teacher, BLUEPRINT)
@@ -275,7 +275,7 @@ def test_review_plan_weighs_the_sections_results(teacher, entered):
 
 @pytest.mark.usefixtures("loaded_courses")
 def test_review_plan_refuses_other_sections_and_unknown_blueprints(teacher, entered):
-    other = ensure_teacher("teacher2", PASSWORD)[0]
+    other = ensure_school_teacher("teacher2", PASSWORD)[0]
     results(other, OTHER, LESSON, "K", [True])
     with pytest.raises(selectors.SectionNotOwnedError):
         selectors.review_plan(teacher, BLUEPRINT, OTHER, date(2026, 11, 1))

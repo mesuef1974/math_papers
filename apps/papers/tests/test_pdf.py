@@ -9,8 +9,8 @@ from django.core.cache import cache
 from django.test import Client
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.papers import pdf
-from apps.papers.access import ensure_teacher
 
 FAKE_PDF = b"%PDF-1.4\nfake"
 
@@ -68,7 +68,7 @@ def test_job_renders_print_page_and_serves_file(client, fake_browser):
 def test_other_teacher_cannot_see_job(client, fake_browser):
     job = create(client, payload(client)).json()
     other = Client()
-    other.force_login(ensure_teacher("teacher2", "Rasm-Bayani-2026")[0])
+    other.force_login(ensure_school_teacher("teacher2", "Rasm-Bayani-2026")[0])
     assert other.get(f"/api/v1/pdf/{job['id']}").status_code == 404
     assert other.get(f"/api/v1/pdf/{job['id']}/file").status_code == 404
 
@@ -93,7 +93,7 @@ def test_inline_pdf_is_framed_by_same_origin_only(client, fake_browser):
     )
 
     other = Client()
-    other.force_login(ensure_teacher("teacher2", "Rasm-Bayani-2026")[0])
+    other.force_login(ensure_school_teacher("teacher2", "Rasm-Bayani-2026")[0])
     assert other.get(f"/api/v1/pdf/{job['id']}/file", {"inline": 1}).status_code == 404
 
 
@@ -255,7 +255,7 @@ def test_part_pages_counts_each_part_alone_and_rejects_an_empty_one(monkeypatch)
 
 def test_registered_job_with_wrong_page_count_is_refused_and_not_served(client, monkeypatch):
     """ملف رُتّب للوجهين ولا يطابق عدد صفحاته المنتظر يُرفض قبل حفظه: لا ملف تقع فيه صفحة طالب على ظهر غيره."""
-    owner, _ = ensure_teacher("teacher-duplex", "Rasm-Bayani-2026")  # pragma: allowlist secret
+    owner, _ = ensure_school_teacher("teacher-duplex", "Rasm-Bayani-2026")  # pragma: allowlist secret
     monkeypatch.setattr(pdf, "available", lambda: True)
     monkeypatch.setattr(pdf, "render_pdf", lambda url: _pdf_with_pages(7))
     body = payload(client)

@@ -8,10 +8,10 @@ from django.core.cache import cache
 from django.test import Client
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
 from apps.papers import pdf
-from apps.papers.access import ensure_teacher
 from apps.papers.domain import item_bank
 from apps.planning import services
 from apps.planning.models import ItemResult, SectionStudent
@@ -95,7 +95,7 @@ def test_other_teacher_gets_403(teacher_client, teacher, rendered):
     enroll(teacher)
     post(teacher_client)
     other = Client()
-    other.force_login(ensure_teacher("teacher2", PASSWORD)[0])
+    other.force_login(ensure_school_teacher("teacher2", PASSWORD)[0])
     assert post(other).status_code == 403
     assert other.get(URL, {"section": SECTION}).status_code == 403
     assert other.get(f"{URL}/download", {"section": SECTION}).status_code == 403

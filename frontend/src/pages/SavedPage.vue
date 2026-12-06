@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import EmptyState from "@/components/EmptyState.vue";
 import StudentCopiesPanel from "@/components/StudentCopiesPanel.vue";
+import AccessNotice from "@/components/AccessNotice.vue";
 import { useAuthStore } from "@/stores/auth";
 import { usePapersStore } from "@/stores/papers";
 import { useSavedStore, type SavedSummary } from "@/stores/saved";
@@ -84,7 +85,7 @@ async function remove(item: SavedSummary) {
     <p class="lead">كل ورقة تُحفظ كما طُبعت، فتعود إليها ولو تغيّرت المولّدات، وتستبدل مسائلها وتحفظ من جديد.</p>
   </header>
 
-  <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">حسابك لا يملك صلاحية توليد الأوراق.</p>
+  <AccessNotice v-if="!auth.canGenerate" />
   <div v-else class="panel" :aria-busy="saved.loading">
     <p v-if="saved.error" class="alert alert-error" role="alert">{{ saved.error }}</p>
     <EmptyState v-if="saved.loaded && !saved.items.length">

@@ -14,9 +14,9 @@ from docx.enum.section import WD_SECTION
 from pydantic import ValidationError
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.papers import pdf, sheet_code
 from apps.papers import services as paper_services
-from apps.papers.access import ensure_teacher
 from apps.papers.api import PaperOut, PrintPayload
 from apps.papers.domain.generators import generator_version
 from apps.papers.models import SavedPaper
@@ -221,7 +221,7 @@ def test_code_carries_no_name_or_enrollment_and_reads_only_for_its_teacher(teach
     stored = json.dumps(SavedPaper.objects.get(pk=pk).snapshot, ensure_ascii=False)
     assert not any(value in stored for value in PRIVATE)
     code = payload["codes"][0]["code"]
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     SectionStudent.objects.create(
         owner=other, section=SECTION, enrollment_no="1001", first_name="س", last_name="م"
     )
@@ -277,7 +277,7 @@ def test_teacher_downloads_word_copies(teacher_client, teacher, roster, quiz):
     assert sorted(r.student for r in recipes) == sorted(s.pk for s in roster)
     assert [r.form for r in recipes] == ["A", "B", "A"]
     stranger = Client()
-    stranger.force_login(ensure_teacher("teacher2", PASSWORD)[0])
+    stranger.force_login(ensure_school_teacher("teacher2", PASSWORD)[0])
     assert stranger.get(f"/api/v1/pdf/{job['id']}").status_code == 404
     logs = AuditLog.objects.filter(action__startswith="copies.")
     assert {log.action for log in logs} == {"copies.request", "copies.build"}
@@ -412,7 +412,7 @@ def test_unbuildable_form_b_fails_the_job_with_its_reason(teacher_client, roster
 
 def test_other_teachers_section_is_403(teacher_client, quiz):
     pk, _ = quiz
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     SectionStudent.objects.create(
         owner=other, section=SECTION, enrollment_no="1001", first_name="س", last_name="م"
     )
@@ -423,7 +423,7 @@ def test_other_teachers_section_is_403(teacher_client, quiz):
 def test_other_teachers_paper_is_404_and_worksheet_is_422(teacher_client, roster, quiz):
     pk, _ = quiz
     stranger = Client()
-    other, _ = ensure_teacher("teacher2", PASSWORD)
+    other, _ = ensure_school_teacher("teacher2", PASSWORD)
     stranger.force_login(other)
     SectionStudent.objects.create(
         owner=other, section=SECTION, enrollment_no="1001", first_name="س", last_name="م"

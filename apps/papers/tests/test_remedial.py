@@ -9,10 +9,10 @@ from django.core.cache import cache
 
 from apps.assets.storage import LocalStorage
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
 from apps.papers import pdf, services
-from apps.papers.access import ensure_teacher
 from apps.papers.api import PdfIn, PrintPayload
 from apps.papers.domain.generators import REGISTRY, SKILL_EXAMPLES
 from apps.papers.domain.item_bank import exit_ticket, usable
@@ -175,7 +175,7 @@ def test_example_without_generator_is_left_out_not_an_error():
 
 @pytest.fixture
 def teacher(db):
-    return ensure_teacher("teacher", PASSWORD)[0]
+    return ensure_school_teacher("teacher", PASSWORD)[0]
 
 
 def enroll(teacher, enrollment_no: str, answers: list[dict], section: str = SECTION) -> SectionStudent:
@@ -224,7 +224,7 @@ def test_service_builds_the_recipe_from_recorded_errors(teacher, answers):
 @pytest.mark.usefixtures("loaded_courses")
 def test_service_reads_only_the_teachers_own_sections(teacher, answers):
     enroll(teacher, "1001", answers)
-    other = ensure_teacher("teacher2", PASSWORD)[0]
+    other = ensure_school_teacher("teacher2", PASSWORD)[0]
     with pytest.raises(SectionNotOwnedError):
         services.build_remedial_recipe(other, COURSE, SECTION, "1001", seed=1)
     with pytest.raises(StudentNotFoundError):
@@ -311,6 +311,6 @@ def test_class_pack_needs_errors_and_own_section(teacher):
     enroll(teacher, "3000", sat("1.1", set()))
     with pytest.raises(planning.PlanningError):
         planning.build_class_pack(teacher, COURSE, "1.1", SECTION)
-    other = ensure_teacher("teacher2", PASSWORD)[0]
+    other = ensure_school_teacher("teacher2", PASSWORD)[0]
     with pytest.raises(SectionNotOwnedError):
         planning.build_class_pack(other, COURSE, "1.1", SECTION)

@@ -16,6 +16,7 @@ import {
   usePrepObjectives,
   type ObjectiveDraft,
 } from "@/composables/usePrepObjectives";
+import AccessNotice from "@/components/AccessNotice.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useCoursesStore } from "@/stores/courses";
 import {
@@ -174,9 +175,7 @@ watch(selected, (value, previous) => {
     </p>
   </header>
 
-  <p v-if="!auth.canGenerate" class="alert alert-error" role="alert">
-    حسابك لا يملك صلاحية توليد الأوراق.
-  </p>
+  <AccessNotice v-if="!auth.canGenerate" />
   <div v-else class="panel" :aria-busy="preps.loading || preps.opening">
     <p v-if="preps.error" class="alert alert-error" role="alert">
       {{ preps.error }}

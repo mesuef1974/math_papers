@@ -7,8 +7,8 @@ import pytest
 from ninja.throttling import UserRateThrottle
 
 from apps.core.models import AuditLog
+from apps.core.tests.support import ensure_school_teacher
 from apps.curriculum.courses import DEFAULT_COURSE
-from apps.papers.access import ensure_teacher
 from apps.papers.domain.generators import REGISTRY, ExhaustedError, generate, generator_version
 
 PASSWORD = "Rasm-Bayani-2026"  # pragma: allowlist secret
@@ -26,7 +26,7 @@ def login(client, password, **extra):
 
 @pytest.fixture
 def teacher(db):
-    user, _ = ensure_teacher("teacher", PASSWORD)
+    user, _ = ensure_school_teacher("teacher", PASSWORD)
     client_id = user.pk
     return user, client_id
 

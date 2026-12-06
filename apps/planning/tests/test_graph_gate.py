@@ -10,7 +10,7 @@ from dataclasses import replace
 
 import pytest
 
-from apps.papers.access import ensure_teacher
+from apps.core.tests.support import ensure_school_teacher
 from apps.papers.domain.generators import REGISTRY, skill_example, variant_profile
 from apps.papers.domain.item_bank import exit_ticket, exit_ticket_named, open_problems, usable
 from apps.planning import selectors
@@ -361,7 +361,7 @@ def sheet_entries(package, kind):
 
 @pytest.fixture
 def teacher(db):
-    return ensure_teacher("gate", "Rasm-Bayani-2026")[0]  # pragma: allowlist secret
+    return ensure_school_teacher("gate", "Rasm-Bayani-2026")[0]  # pragma: allowlist secret
 
 
 def rows():

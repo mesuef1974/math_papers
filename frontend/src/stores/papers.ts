@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { api, ApiError } from "@/api/client";
-import { useAuthStore } from "@/stores/auth";
+import { NO_PERMISSION_MESSAGE, useAuthStore } from "@/stores/auth";
 
 export interface Lesson {
   code: string;
@@ -204,7 +204,7 @@ export function accessMessage(error: unknown): string | null {
     useAuthStore().expire();
     return "انتهت الجلسة. سجّل الدخول من جديد.";
   }
-  if (error.status === 403) return error.detail || "حسابك لا يملك صلاحية توليد الأوراق.";
+  if (error.status === 403) return error.detail || NO_PERMISSION_MESSAGE;
   if (error.status === 409 || error.status === 429) return error.detail;
   return null;
 }

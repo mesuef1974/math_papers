@@ -10,6 +10,7 @@ from django.core.management import CommandError, call_command
 from django.test import Client
 
 from apps.core.models import AuditLog
+from apps.core.selectors import NO_SCHOOL_MESSAGE
 from apps.core.services import assign_school, ensure_school, set_coordinator
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
@@ -152,8 +153,11 @@ def test_a_teacher_who_is_not_a_coordinator_gets_403_and_is_recorded(staff):
 def test_a_superuser_or_a_teacher_without_a_school_is_not_a_coordinator(staff, django_user_model):
     admin = django_user_model.objects.create_superuser("admin", password=PASSWORD)
     loner = ensure_teacher("loner", PASSWORD)[0]
-    for user in (admin, loner):
-        assert client_of(user).get(BOARD_URL).status_code == 403
+    refused = {user: client_of(user).get(BOARD_URL) for user in (admin, loner)}
+    assert {response.status_code for response in refused.values()} == {403}
+    assert refused[admin].json()["detail"] == "لوحة المقارنة لمنسّق المادة وحده"
+    # الحساب بلا مدرسة يُرفض قبل فحص المنسّق (M10.1 ب)
+    assert refused[loner].json()["detail"] == NO_SCHOOL_MESSAGE
     assert Client().get(BOARD_URL).status_code == 401
 
 
