@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { watchEffect } from "vue";
+import BlankPage from "@/components/BlankPage.vue";
 import PaperHeader from "@/components/PaperHeader.vue";
 import PaperSheet from "@/components/PaperSheet.vue";
 import PrintFrame from "@/components/PrintFrame.vue";
@@ -20,7 +21,6 @@ const TITLE = "تقرير الأسبوع لولي الأمر";
 const FILE_TITLE = "تقارير الأسبوع لأولياء الأمور";
 const NO_ERROR = "—";
 const NO_PAPER = "لا تدريب إضافي هذا الأسبوع.";
-const BLANK = "هذه الصفحة فارغة عمدًا.";
 
 function owner(report: GuardianReport): string {
   return `${report.student} (${report.enrollment_no})`;
@@ -95,11 +95,7 @@ watchEffect(() => {
           <PaperSheet :paper="report.paper" :header="paperHeader(report, report.paper)" show-key hide-sheet :running-footer="false" />
         </div>
       </template>
-      <div v-if="report.blank_after" class="form-block">
-        <article class="sheet blank-page">
-          <p class="note">{{ BLANK }}</p>
-        </article>
-      </div>
+      <BlankPage v-if="report.blank_after" />
     </section>
   </PrintFrame>
 </template>

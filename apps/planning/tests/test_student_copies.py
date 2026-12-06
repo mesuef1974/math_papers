@@ -10,6 +10,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import Client
 from docx import Document
+from docx.enum.section import WD_SECTION
 from pydantic import ValidationError
 
 from apps.core.models import AuditLog
@@ -254,6 +255,12 @@ def test_print_payload_keys_belong_to_student_copies_only(teacher, roster, quiz)
     payload = student_copies.payload(teacher, pk, SECTION, "A")
     with pytest.raises(ValidationError):
         PrintPayload.model_validate({**payload, "students": [], "codes": []})
+    # صفحات الفراغ لنسخ الطلاب وحدها وبعدد أوراقها
+    assert PrintPayload.model_validate({**payload, "blank_after": [True, False, True]}).blank_after
+    with pytest.raises(ValidationError):
+        PrintPayload.model_validate({**payload, "blank_after": [True, False]})
+    with pytest.raises(ValidationError):
+        PrintPayload.model_validate({**payload, "copies": False, "blank_after": [True, False, True]})
 
 
 def test_teacher_downloads_word_copies(teacher_client, teacher, roster, quiz):
@@ -293,18 +300,43 @@ def test_repeated_request_reuses_the_running_job(teacher, quiz):
     assert other_new and other["id"] != first["id"]
 
 
-def test_print_page_payload_carries_codes_and_keys(teacher_client, roster, quiz, monkeypatch):
-    """PDF: صفحة الطباعة تقرأ الحمولة برمزها الموقَّع ومنها الرموز ومفتاحا النموذجين، ثم تُحذف الحمولة (فيها أسماء)."""
-    pk, _ = quiz
-    seen: dict = {}
+COPY_PAGES = {"A": 3, "B": 2}  # نموذج صفحات ثابت: النسخة أ فردية وب زوجية، ومفتاح كل نموذج صفحة
+
+
+def fake_pdf(payload: dict) -> bytes:
+    """ملف بعدد صفحات الحمولة كما يطبعها Chromium: كل نسخة صفحات نموذجها، والفارغة صفحة، ومفتاح كل نموذج صفحة."""
+    pages = (
+        sum(COPY_PAGES[paper["form"]] for paper in payload["papers"])
+        + sum(payload.get("blank_after", []))
+        + len(payload.get("keys", []))
+    )
+    return b"%PDF-1.7 copies" + b" /Type /Page" * pages
+
+
+@pytest.fixture
+def chromium(monkeypatch):
+    """Chromium وهمي: كل نسخة منفردة بعدد صفحاتها، والملف الكامل من صفحة الطباعة نفسها برمزها الموقَّع."""
+    seen: dict = {"extra": 0, "singles": []}
+
+    def singles(parts):
+        seen["singles"].append(len(parts))
+        return [fake_pdf(part) for part in parts]
 
     def render(address: str) -> bytes:
         seen["token"] = address.rsplit("/", 1)[-1]
         seen["page"] = Client().get(f"/api/v1/pdf/print/{seen['token']}")
-        return b"%PDF-1.7 copies"
+        return fake_pdf(seen["page"].json()) + b" /Type /Page" * seen["extra"]
 
     monkeypatch.setattr(pdf, "available", lambda: True)
+    monkeypatch.setattr(pdf, "render_payloads", singles)
     monkeypatch.setattr(pdf, "render_pdf", render)
+    return seen
+
+
+def test_print_page_payload_carries_codes_and_keys(teacher_client, roster, quiz, chromium):
+    """PDF: صفحة الطباعة تقرأ الحمولة برمزها الموقَّع ومنها الرموز ومفتاحا النموذجين، ثم تُحذف الحمولة (فيها أسماء)."""
+    pk, _ = quiz
+    seen = chromium
     job = request_copies(teacher_client, pk, fmt="pdf").json()
     assert job["status"] == "done" and job["filename"].endswith(".pdf")
     page = seen["page"].json()
@@ -317,6 +349,54 @@ def test_print_page_payload_carries_codes_and_keys(teacher_client, roster, quiz,
     ]
     assert essays and all(part["marking"] for part in essays)
     assert Client().get(f"/api/v1/pdf/print/{seen['token']}").status_code == 404
+
+
+def test_pdf_copies_start_a_new_sheet_each_on_both_sides(teacher_client, roster, quiz, chromium):
+    """الوجهان (قرار المالك 2026-12-06): صفحة فارغة عمدًا بعد كل نسخة صفحاتها فردية، ومنها الأخيرة لأن المفاتيح تليها،
+    فتبدأ كل نسخة وأول مفتاح صفحة فردية؛ والعدّ بطباعة كل نسخة منفردة ثم نسخة بمفاتيحها."""
+    pk, _ = quiz
+    job = request_copies(teacher_client, pk, fmt="pdf").json()
+    assert job["status"] == "done", job
+    page = chromium["page"].json()
+    assert page["copies"] is True
+    assert page["blank_after"] == [True, False, True]  # أ ثلاث صفحات، ب صفحتان، وأ الأخيرة قبل المفاتيح
+    assert chromium["singles"] == [4]  # ثلاث نسخ منفردة ثم الأولى بمفاتيحها، في متصفح واحد
+    starts, page_no = [], 1
+    for paper, blank in zip(page["papers"], page["blank_after"], strict=True):
+        starts.append(page_no)
+        page_no += COPY_PAGES[paper["form"]] + blank
+    starts.append(page_no)  # أول مفتاح
+    assert all(start % 2 for start in starts), starts
+    assert teacher_client.get(f"/api/v1/pdf/{job['id']}").json()["pages"] == page_no - 1 + 2
+
+
+def test_pdf_copies_with_unexpected_pages_are_refused(teacher_client, roster, quiz, chromium):
+    """ملف لا يطابق عدد صفحاته المنتظر يُرفض برسالته ولا يُنزَّل."""
+    pk, _ = quiz
+    chromium["extra"] = 1
+    job = request_copies(teacher_client, pk, fmt="pdf").json()
+    assert (job["status"], job["error"]) == ("error", pdf.PAGINATION)
+    assert teacher_client.get(f"/api/v1/pdf/{job['id']}/file").status_code == 404
+
+
+def test_word_copies_start_each_copy_and_the_keys_on_an_odd_page(
+    teacher_client, teacher, roster, quiz, monkeypatch
+):
+    """Word بلا متصفح: كل نسخة بعد الأولى وقسم المفاتيح قسم يبدأ بصفحة فردية، والترقيم متصل؛ وغير النسخ كما كان."""
+    pk, _ = quiz
+
+    def no_browser(parts):
+        raise AssertionError("Word لا يعدّ الصفحات بالمتصفح")
+
+    monkeypatch.setattr(pdf, "render_payloads", no_browser)
+    assert request_copies(teacher_client, pk).json()["status"] == "done"
+    payload = student_copies.payload(teacher, pk, SECTION, "alternate")
+    document = Document(io.BytesIO(build_docx(payload)))
+    assert len(document.sections) == 4  # ثلاث نسخ ثم المفاتيح
+    assert {section.start_type for section in document.sections[1:]} == {WD_SECTION.ODD_PAGE}
+    assert not document.element.body.xpath(".//w:pgNumType[@w:start]")  # لا ترقيم يبدأ من جديد
+    plain = Document(io.BytesIO(build_docx({**payload, "copies": False})))
+    assert {section.start_type for section in plain.sections[1:]} == {WD_SECTION.NEW_PAGE}
 
 
 def test_unbuildable_form_b_fails_the_job_with_its_reason(teacher_client, roster, quiz, monkeypatch):

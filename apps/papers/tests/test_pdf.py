@@ -236,3 +236,35 @@ def test_word_job_has_no_page_count(client, monkeypatch):
     monkeypatch.setattr(pdf, "_submit", pdf._render_job)
     job = client.post("/api/v1/docx", json.dumps(payload(client)), content_type="application/json").json()
     assert client.get(f"/api/v1/pdf/{job['id']}").json()["pages"] == 0
+
+
+def test_duplex_blank_after_every_odd_part_and_the_last_only_when_followed():
+    """الوجهان: فراغ بعد كل جزء صفحاته فردية فيبدأ ما بعده ورقة جديدة؛ والأخير حين يتلوه شيء (مفاتيح النسخ)."""
+    assert pdf.duplex_blanks([3, 2, 5]) == ([True, False, False], 11)
+    assert pdf.duplex_blanks([3, 2, 5], followed=True) == ([True, False, True], 12)
+    assert pdf.duplex_blanks([2, 4], followed=True) == ([False, False], 6)
+    assert pdf.duplex_blanks([1]) == ([False], 1)
+
+
+def test_part_pages_counts_each_part_alone_and_rejects_an_empty_one(monkeypatch):
+    monkeypatch.setattr(pdf, "render_payloads", lambda parts: [_pdf_with_pages(p["n"]) for p in parts])
+    assert pdf.part_pages([{"n": 3}, {"n": 2}]) == [3, 2]
+    with pytest.raises(pdf.PaginationError):
+        pdf.part_pages([{"n": 3}, {"n": 0}])
+
+
+def test_registered_job_with_wrong_page_count_is_refused_and_not_served(client, monkeypatch):
+    """ملف رُتّب للوجهين ولا يطابق عدد صفحاته المنتظر يُرفض قبل حفظه: لا ملف تقع فيه صفحة طالب على ظهر غيره."""
+    owner, _ = ensure_teacher("teacher-duplex", "Rasm-Bayani-2026")  # pragma: allowlist secret
+    monkeypatch.setattr(pdf, "available", lambda: True)
+    monkeypatch.setattr(pdf, "render_pdf", lambda url: _pdf_with_pages(7))
+    body = payload(client)
+    wrong = pdf.register_job(owner.pk, "نسخ")
+    pdf.complete_job(wrong["id"], body, pages=8)
+    status = pdf.job_status(owner.pk, wrong["id"])
+    assert (status["status"], status["error"]) == ("error", pdf.PAGINATION)
+    assert pdf.job_file(owner.pk, wrong["id"]) is None
+    right = pdf.register_job(owner.pk, "نسخ")
+    pdf.complete_job(right["id"], body, pages=7)
+    assert pdf.job_status(owner.pk, right["id"])["status"] == "done"
+    assert pdf.job_file(owner.pk, right["id"]) is not None
