@@ -48,7 +48,7 @@ from .domain.remedial import MAX_PARTS as MAX_REMEDIAL_PARTS
 from .domain.remedial import RemedialRecipe, StudentError, remedial_recipe
 from .domain.rotation import RotationSlot, rotate
 from .models import GeneratorForm, PrintProfile, SavedPaper
-from .selectors import PROFILE_FIELDS, print_profile, saved_paper
+from .selectors import PROFILE_FIELDS, print_profile, saved_paper, school_locked
 
 logger = logging.getLogger(__name__)
 
@@ -662,9 +662,11 @@ def build_form_b(
 
 @transaction.atomic
 def save_print_profile(user: AbstractBaseUser, data: dict[str, Any]) -> dict[str, Any]:
-    """يحفظ ترويسة المعلم (idempotent: الحفظ نفسه مرتين لا يغيّر شيئًا ولا يسجّل تدقيقًا ثانيًا)."""
+    """يحفظ ترويسة المعلم (idempotent: الحفظ نفسه مرتين لا يغيّر شيئًا ولا يسجّل تدقيقًا ثانيًا). اسم المدرسة لعضو
+    مدرسة من نموذجها فيُتجاهل المرسل منه."""
     row, created = PrintProfile.objects.get_or_create(user=user)
-    changed = [name for name in PROFILE_FIELDS if name in data and getattr(row, name) != data[name]]
+    fields = [name for name in PROFILE_FIELDS if not (name == "school" and school_locked(user))]
+    changed = [name for name in fields if name in data and getattr(row, name) != data[name]]
     for name in changed:
         setattr(row, name, data[name])
     if changed or created:
