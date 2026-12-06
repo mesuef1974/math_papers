@@ -280,6 +280,7 @@ class PaperOut(Schema):
     is_forecast: bool
     level_marks: dict[str, int]
     level_counts: dict[str, int] = {}  # لأوراق الحزمة: عدد المسائل لكل مستوى
+    bundle_title: str = ""  # لأوراق الحزمة: عنوان غلافها وتذييلها من فصل مقرر جدولها (services.bundle_title)
     questions: list[QuestionOut]
     level: str = ""
 
@@ -710,7 +711,6 @@ DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 
 MAX_FORMS = 2  # النموذج أ، وب إن طُلب
 MAX_BUNDLE_PAPERS = 40  # حزمة كل أوراق العمل: ورقة لكل درس
-BUNDLE_TITLE = "حزمة أوراق العمل"
 
 
 class BundleIn(Schema):
@@ -884,10 +884,15 @@ def docx_create(request: HttpRequest, payload: PdfIn):
 
 def _create_document(request: HttpRequest, payload: PdfIn, fmt: str):
     try:
-        title = BUNDLE_TITLE if payload.bundle else payload.papers[0].title
+        title = services.BUNDLE_TITLE if payload.bundle else payload.papers[0].title
         if payload.key_only:
             title = f"مفتاح الحل – {title}"
         data = payload.dict()
+        if payload.bundle:
+            # عنوان الغلاف من الخادم لا من العميل: صفحة الطباعة وWord يقرآنه من أوراق الحمولة
+            stamped = services.bundle_title_of(payload.papers[0].blueprint)
+            for paper in data["papers"]:
+                paper["bundle_title"] = stamped
         data["profile"] = paper_selectors.with_school(request.user, data["profile"])
         meta = pdf.create_job(request.user.pk, data, title, fmt)
     except pdf.UnavailableError as error:

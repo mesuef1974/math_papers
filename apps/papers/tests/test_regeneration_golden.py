@@ -27,10 +27,10 @@ def without_display(value):
 
 def digest(paper: dict) -> int:
     """أول 64 بتًا من SHA-1 رقمًا عشريًا: كاشف الأسرار يعدّ السداسي العشري الطويل سرًّا.
-    سطر الصف (grade) ومصدر الجزء في الكتاب (source، من رقم مثال الصيغة) حقلا عرض أُضيفا بعد التثبيت ولا يمسّان
-    المسائل، فلا يدخلان البصمة."""
+    سطر الصف (grade) وعنوان غلاف الحزمة (bundle_title) ومصدر الجزء في الكتاب (source، من رقم مثال الصيغة) حقول عرض
+    أُضيفت بعد التثبيت ولا تمسّ المسائل، فلا تدخل البصمة."""
     text = json.dumps(
-        without_display({k: v for k, v in paper.items() if k != "grade"}),
+        without_display({k: v for k, v in paper.items() if k not in ("grade", "bundle_title")}),
         sort_keys=True,
         ensure_ascii=False,
         default=str,

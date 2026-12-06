@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from apps.core.services import record_audit
 from apps.curriculum import selectors
-from apps.curriculum.courses import DEFAULT_COURSE, grade_label
+from apps.curriculum.courses import DEFAULT_COURSE, grade_label, term_label
 from apps.curriculum.models import Blueprint, BlueprintItem, Course
 from apps.knowledge import selectors as knowledge_selectors
 
@@ -890,6 +890,20 @@ def split_levels(count: int, available: list[str], weights: dict[str, int]) -> d
     return plan
 
 
+BUNDLE_TITLE = "حزمة أوراق العمل"
+
+
+def bundle_title(course: Course) -> str:
+    """عنوان غلاف حزمة كل أوراق العمل وتذييلها الجاري من فصل مقرر جدولها: مصدر واحد للشاشة وPDF وWord."""
+    return f"{BUNDLE_TITLE}: كل دروس {term_label(course.semester)}"
+
+
+def bundle_title_of(slug: str) -> str:
+    """عنوان الحزمة من رقم جدولها كما في أوراقها؛ الجدول المحذوف يأخذ عنوانًا محايدًا بلا فصل."""
+    blueprint = Blueprint.objects.select_related("course").filter(slug=slug).first()
+    return bundle_title(blueprint.course) if blueprint else BUNDLE_TITLE
+
+
 def bundle_plan(slug: str) -> list[dict]:
     blueprint = selectors.blueprint_with_items(slug)
     if blueprint is None:
@@ -943,9 +957,11 @@ def build_bundle_item(slug: str, lesson_code: str, bundle_seed: int) -> dict:
     blueprint_course = selectors.blueprint_with_items(slug).course  # type: ignore[union-attr]  # تحقق منه bundle_plan
     course = _course_slug(blueprint_course)
     key = f"bundle:{generator_version(course)}:{slug}:{lesson_code}:{bundle_seed}"
+    # العنوان يُختم بعد الكاش لا فيه: ورقة خُزّنت قبله تأخذه كما تأخذه الجديدة
+    title = bundle_title(blueprint_course)
     cached = cache.get(key)
     if cached is not None:
-        return cached
+        return {**cached, "bundle_title": title}
     lesson = selectors.lessons(blueprint_course).get(code=lesson_code)
     seed = lesson_seed(bundle_seed, lesson_code, course)
     rng = random.Random(seed)  # noqa: S311 — حتمية لا أمنية
@@ -971,7 +987,7 @@ def build_bundle_item(slug: str, lesson_code: str, bundle_seed: int) -> dict:
         "level": "",
     }
     cache.set(key, paper, 60 * 60 * 24)
-    return paper
+    return {**paper, "bundle_title": title}
 
 
 def remedial_paper(recipe: RemedialRecipe, lesson_code: str | None = None, *, title: str = "") -> dict:

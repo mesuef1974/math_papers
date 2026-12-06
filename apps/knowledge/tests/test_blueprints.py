@@ -327,6 +327,14 @@ def test_grade12_s2_forecast_matches_the_weighted_forecast_and_builds_both_forms
     assert lessons <= {row["lesson"] for row in plan}
     for row in plan:
         assert papers.build_bundle_item(G12_S2_FORECAST, row["lesson"], 1)["questions"]
+    # عنوان غلاف الحزمة وتذييلها من فصل مقررها، والورقة من الكاش تحمله كالجديدة
+    s2_title = "حزمة أوراق العمل: كل دروس الفصل الثاني"
+    lesson = plan[0]["lesson"]
+    assert papers.build_bundle_item(G12_S2_FORECAST, lesson, 7)["bundle_title"] == s2_title
+    assert papers.build_bundle_item(G12_S2_FORECAST, lesson, 7)["bundle_title"] == s2_title
+    assert papers.bundle_title_of(G12_S2_FORECAST) == s2_title
+    assert papers.bundle_title_of(G12_FORECAST) == "حزمة أوراق العمل: كل دروس الفصل الأول"
+    assert papers.bundle_title_of("no-such-blueprint") == "حزمة أوراق العمل"
 
 
 def test_makeup_blueprint_follows_the_appendix_map():

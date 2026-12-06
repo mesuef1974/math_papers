@@ -52,7 +52,6 @@ PHONE_ICON_CM = 0.34
 PHONE_ICON = (
     Path(__file__).parent / "assets" / "phone.png"
 ).read_bytes()  # أيقونة جوال بخط 1.75 كأيقونات الهوية، بلون العلامة
-BUNDLE_COVER_TITLE = "حزمة أوراق العمل: كل دروس الفصل الأول"
 LOGO = (Path(__file__).parent / "assets" / "lockup.png").read_bytes()
 # شريط النمط (patterns/motif-soft.svg) بعرض المحتوى؛ تحويل نقطي بدقة 300dpi وخلفية شفافة، يُحدَّث مع كل إصدار من سِمة
 PATTERN_BAND = (Path(__file__).parent / "assets" / "pattern_band.png").read_bytes()
@@ -1267,12 +1266,12 @@ def _configure_section(section, footer_text: str, pages: str = " NUMPAGES ") -> 
     x.spacer(footer, 1)
 
 
-def bundle_cover(doc, header: dict, bundle: dict) -> None:
-    """غلاف الحزمة: ترويسة بالشعار ثم ملخص وفهرس الدروس ورقم الحزمة."""
+def bundle_cover(doc, header: dict, bundle: dict, title: str) -> None:
+    """غلاف الحزمة: ترويسة بالشعار وعنوانها من فصل مقررها ثم ملخص وفهرس الدروس ورقم الحزمة."""
     plan = bundle["plan"]
     cover = {
         **header,
-        "title": BUNDLE_COVER_TITLE,
+        "title": title,
         "minutes": None,
         "total": 0,
         "instructions": "",
@@ -1366,8 +1365,10 @@ def build_docx(payload: dict[str, Any]) -> bytes:
             school.worksheet_sheet(doc, paper, header, first=index == 0, last=index == len(papers) - 1)
     elif bundle:
         # الحزمة قسم واحد بتذييل واحد: غلاف بفهرس، ثم كل ورقة تبدأ صفحة جديدة
-        _configure_section(doc.sections[0], BUNDLE_COVER_TITLE)
-        bundle_cover(doc, headers[0], bundle)
+        # عنوان الحزمة يختمه الخادم على أوراقها من فصل مقرر جدولها (services.bundle_title)، لا نص ثابت هنا
+        title = papers[0]["bundle_title"]
+        _configure_section(doc.sections[0], title)
+        bundle_cover(doc, headers[0], bundle, title)
         for paper, header in zip(papers, headers, strict=True):
             sheet(doc, paper, header, page_break=True)
     else:

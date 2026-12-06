@@ -76,6 +76,16 @@ describe("PaperBundle", () => {
     expect(wrapper.text()).toContain("رقم الحزمة 42");
   });
 
+  it("عنوان الغلاف والتذييل الجاري من عنوان الحزمة على أوراقها (فصل مقرر جدولها) لا نص ثابت", () => {
+    const S2 = "حزمة أوراق العمل: كل دروس الفصل الثاني";
+    const papers = [paper("4.1", 2), paper("4.2", 3)].map((p) => ({ ...p, bundle_title: S2 }));
+    const wrapper = mount(PaperBundle, { props: { papers, plan, seed: 42, header, showKey: false } });
+    const cover = wrapper.find(".cover").text();
+    expect(cover).toContain(S2);
+    expect(cover).not.toContain("الفصل الأول");
+    expect(document.documentElement.style.getPropertyValue("--print-footer")).toBe(JSON.stringify(S2));
+  });
+
   it("المفاتيح كلها بعد الأوراق كلها", () => {
     const wrapper = mount(PaperBundle, {
       props: { papers: [paper("1.1", 2), paper("1.2", 3)], plan, seed: 42, header, showKey: true },

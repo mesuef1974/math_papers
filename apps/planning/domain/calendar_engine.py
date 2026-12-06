@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
+from apps.curriculum.courses import term_label
+
 CLOSURE_KINDS = ("exam", "break", "holiday", "other")
 ITEM_KINDS = ("lesson", "review", "quiz", "orientation", "exam", "project", "support")
 WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
@@ -210,9 +212,6 @@ def moves(before: Plan, after: Plan, items: Iterable[Item]) -> list[Move]:
     return out
 
 
-TERM_NAMES = {1: "الفصل الأول", 2: "الفصل الثاني", 3: "الفصل الثالث"}
-
-
 def parse_terms(data: dict) -> dict[str, Term]:
     """فصول تقويم سنة (صيغة `CalendarData` في العقد، أو صفوف جداوله) بمعرّفاتها «t1» و«t2»."""
     weekdays = tuple(WEEKDAYS[w] for w in data.get("weekdays", ())) or DEFAULT_WEEKDAYS
@@ -230,7 +229,7 @@ def parse_terms(data: dict) -> dict[str, Term]:
         semester = int(raw["semester"])
         term = Term(
             f"t{semester}",
-            TERM_NAMES.get(semester, f"الفصل {semester}"),
+            term_label(semester),
             date.fromisoformat(str(raw["start"])),
             date.fromisoformat(str(raw["end"])),
             closures,

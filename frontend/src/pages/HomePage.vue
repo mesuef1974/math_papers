@@ -13,6 +13,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useCoursesStore } from "@/stores/courses";
 import CourseSelect from "@/components/CourseSelect.vue";
 import { LEVEL_NAMES, PURPOSE_LEVEL, PURPOSE_NAMES, usePapersStore, type Level, type Purpose } from "@/stores/papers";
+import { examTotals } from "@/utils/marks";
 import { paperPrefill, type PaperPrefill } from "@/utils/paperLink";
 import { paperRequest, usePdfStore, type PdfRequest } from "@/stores/pdf";
 import { usePrintStore } from "@/stores/print";
@@ -78,6 +79,7 @@ function purposeAvailable(code: Purpose): boolean {
 }
 // الاختبار الكامل والحزمة يحتاجان جدول مواصفات جاهزًا للمقرر المختار؛ بدونه تبقى ورقة العمل والاختبار القصير.
 const hasBlueprints = computed(() => store.blueprints.length > 0);
+const examMarks = computed(() => examTotals(store.blueprints));
 const pageTitle = computed(() => courses.current?.title ?? "أوراق الرياضيات");
 const academicYear = computed(() => courses.current?.academic_year ?? "");
 const generateLabel = computed(() => {
@@ -212,8 +214,8 @@ function downloadServerFile(format: "pdf" | "docx", template: "awraq" | "school"
       <span class="eyebrow">المنهج القطري<template v-if="academicYear">، <bdi dir="ltr">{{ academicYear }}</bdi></template></span>
       <h1>{{ pageTitle }}</h1>
       <p class="lead">
-        ولّد اختبارًا تدريبيًا من 40، أو اختبارًا قصيرًا من 10 لدرس أو درسين، أو ورقة عمل لدرس (عادية أو علاجية أو
-        إثرائية)، بمسائل جديدة في كل مرة ومفتاح حل.
+        ولّد<template v-if="examMarks"> اختبارًا تدريبيًا من {{ examMarks }}، أو</template> اختبارًا قصيرًا من 10 لدرس أو
+        درسين، أو ورقة عمل لدرس (عادية أو علاجية أو إثرائية)، بمسائل جديدة في كل مرة ومفتاح حل.
       </p>
     </header>
 
@@ -373,7 +375,7 @@ function downloadServerFile(format: "pdf" | "docx", template: "awraq" | "school"
     <PrintSettings v-if="auth.canGenerate" />
 
     <div v-if="store.paper?.is_forecast" class="alert alert-info notice">
-      <p>هذا الاختبار مبني على جدول مواصفات متوقع غير رسمي، فالوزارة لا تصدر جدولًا للثانوية العامة.</p>
+      <p>هذا الاختبار مبني على جدول مواصفات مرجح غير رسمي، فالوزارة لا تصدر جدولًا للثانوية العامة.</p>
       <p class="levels">
         <span>درجات المستويات في هذا النموذج:</span>
         <span
