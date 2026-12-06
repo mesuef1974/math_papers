@@ -1,9 +1,10 @@
 import { defineStore } from "pinia";
 import { api } from "@/api/client";
-import { accessMessage, query, type Paper } from "@/stores/papers";
+import { accessMessage, LEVEL_NAMES, query, type Level, type Paper } from "@/stores/papers";
 
 // صفحة الجاهزية (M4.3): جداول المواصفات، وخريطة الجاهزية لشعب المعلم، وخطة مراجعة شعبة، واختبار تجريبي مطابق للجدول.
 // كلها أعداد بلا أسماء طلاب؛ فئة الإتقان من الخادم (`feedback.mastery_level`) فلا تُعاد عتباتها هنا.
+// الأنواع والعرض المشترك هنا مصدر واحد لصفحة الجاهزية ولوحة منسّق المادة (M10.2).
 
 export type Mastery = "mastered" | "developing" | "not_yet";
 
@@ -26,7 +27,8 @@ export interface Reading {
   mastery: Mastery | null;
 }
 
-export interface ReadinessCell {
+// خانة جدول المواصفات كما تصل في الخريطة واللوحة معًا؛ قراءاتها تختلف بين الاثنين.
+export interface BlueprintCell {
   question: number;
   position: number;
   lesson: string;
@@ -34,6 +36,9 @@ export interface ReadinessCell {
   kind_label: string;
   marks: number;
   level: string | null;
+}
+
+export interface ReadinessCell extends BlueprintCell {
   sections: Record<string, Reading>;
 }
 
@@ -77,7 +82,28 @@ export const MASTERY_NAMES: Record<Mastery, string> = {
   not_yet: "تحتاج إعادة",
 };
 
-const failure = (error: unknown, fallback: string) => accessMessage(error) ?? fallback;
+// الجداول مجمّعة بمقررها لقائمة الاختيار، بترتيب وصولها من الخادم.
+export function blueprintGroups(blueprints: ReadinessBlueprint[]): { title: string; items: ReadinessBlueprint[] }[] {
+  const byCourse = new Map<string, { title: string; items: ReadinessBlueprint[] }>();
+  for (const b of blueprints) {
+    const group = byCourse.get(b.course) ?? { title: b.course_title, items: [] };
+    group.items.push(b);
+    byCourse.set(b.course, group);
+  }
+  return [...byCourse.values()];
+}
+
+// السؤال ذو الفروع يُعرض كل فرع برقمه: «11، فرع 2»، والسؤال بلا فروع برقمه وحده.
+export function questionLabeler(cells: BlueprintCell[]): (cell: BlueprintCell) => string {
+  const counts = new Map<number, number>();
+  for (const c of cells) counts.set(c.question, (counts.get(c.question) ?? 0) + 1);
+  return (cell) => ((counts.get(cell.question) ?? 0) > 1 ? `${cell.question}، فرع ${cell.position}` : `${cell.question}`);
+}
+
+export const levelName = (level: string | null) => (level ? LEVEL_NAMES[level as Level] ?? level : "كل المستويات");
+export const percent = (rate: number) => `${Math.round(rate * 100)}%`;
+
+export const failure = (error: unknown, fallback: string) => accessMessage(error) ?? fallback;
 
 export const useReadinessStore = defineStore("readiness", {
   state: () => ({

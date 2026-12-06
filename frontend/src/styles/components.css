@@ -244,6 +244,24 @@
   border-color: transparent;
 }
 
+/* فئات الإتقان (خريطة الجاهزية ولوحة المنسّق، `ReadingCell` و`MasteryLegend`): اللون مع النص دائمًا */
+.m-mastered {
+  background: var(--color-success-soft);
+  color: var(--color-ink);
+}
+.m-developing {
+  background: var(--color-sand-soft);
+  color: var(--color-ink);
+}
+.m-not_yet {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.m-none {
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-soft);
+}
+
 /* الأيقونة: خطوط الهوية، تأخذ لون النص المحيط */
 .icon {
   display: inline-flex;

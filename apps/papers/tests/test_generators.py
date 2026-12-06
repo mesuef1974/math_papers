@@ -711,6 +711,208 @@ def assert_complex_scalar(c):
     assert_vector_value(got, c)
 
 
+def assert_random_variable(c):
+    """قيم المتغير الممكنة من معطاه في السؤال: عدد من 0 إلى n مجموعة تُعدّ فهو منفصل، وقياس يملأ فترة فهو متصل."""
+    space = c["space"]
+    truth = ("list", 0, space["n"]) if space["kind"] == "count" else ("interval", space["low"], space["high"])
+
+    def holds(option):
+        shape, low, high, verdict = option
+        return (shape, low, high) == truth and verdict == ("discrete" if shape == "list" else "continuous")
+
+    assert holds(c["value"]), c["value"]
+    for wrong in c["wrongs"]:
+        assert not holds(wrong), wrong
+
+
+def table_k(space):
+    """k الذي يجعل مجموع احتمالات الجدول 1، والاحتمال المكتوب بدلالته [«k»، المعامل، الثابت]."""
+    probs = space["probs"]
+    coef = sum(p[1] for p in probs if isinstance(p, list))
+    const = sum((p[2] if isinstance(p, list) else Fraction(p)) for p in probs)
+    return (1 - const) / coef if coef else None
+
+
+def discrete_outcomes(space):
+    """(قيمة X، احتمالها) لكل ناتج من معطيات السؤال بالعدّ لا بقاعدة الضرب: كل تسلسلات السحب (مع الإرجاع أو دونه)،
+    أو كل تركيبات النجاح والإخفاق لمحاولات مستقلة، أو صفوف الجدول بعد حل k."""
+    kind = space["kind"]
+    if kind == "draws":
+        items, n = space["items"], space["draws"]
+        seqs = list(
+            itertools.product(items, repeat=n) if space["replace"] else itertools.permutations(items, n)
+        )
+        statistic = space["statistic"]
+        for seq in seqs:
+            value = seq[0] if statistic[0] == "value" else sum(1 for item in seq if item == statistic[1])
+            yield value, Fraction(1, len(seqs))
+    elif kind == "independent":
+        probs = [Fraction(p) for p in space["probs"]]
+        for hits in itertools.product((1, 0), repeat=len(probs)):
+            yield sum(hits), math.prod((p if h else 1 - p) for p, h in zip(probs, hits, strict=True))
+    elif kind == "table":
+        k = table_k(space)
+        for value, p in zip(space["values"], space["probs"], strict=True):
+            yield value, (k * p[1] + p[2] if isinstance(p, list) else Fraction(p))
+    elif kind == "formula":  # P(X=x)=k·w(x): الصيغة من نص السؤال، وk من مجموع الاحتمالات
+        weights = [
+            Fraction(int(sp.sympify(space["weight"]).subs(sp.Symbol("x"), v))) for v in space["values"]
+        ]
+        for value, w in zip(space["values"], weights, strict=True):
+            yield value, w / sum(weights)
+    else:
+        raise AssertionError(kind)
+
+
+def space_k(space):
+    if space["kind"] == "formula":
+        return 1 / sum(
+            Fraction(int(sp.sympify(space["weight"]).subs(sp.Symbol("x"), v))) for v in space["values"]
+        )
+    return table_k(space)
+
+
+EVENTS = {"eq": operator.eq, "ge": operator.ge, "le": operator.le, "gt": operator.gt, "lt": operator.lt}
+
+
+def discrete_expected(c):
+    """المطلوب من التوزيع المعدود: احتمال حدث أو التوزيع كله أو k، أو التوقع والتباين بـ $E(X^2)-E(X)^2$ (لا
+    بجدول الانحرافات)، والتحويل الخطي بتوزيع $aX+b$ نفسه."""
+    dist = {}
+    for value, p in discrete_outcomes(c["space"]):
+        dist[value] = dist.get(value, Fraction(0)) + p
+    return distribution_answer(dist, c)
+
+
+def distribution_answer(dist, c):
+    """المطلوب في c["ask"] من توزيع {قيمة: احتمال} مجموعه 1."""
+    assert sum(dist.values()) == 1 and all(0 <= p <= 1 for p in dist.values()), dist
+    op, *args = c["ask"]
+    if op in EVENTS:
+        return sum((p for value, p in dist.items() if EVENTS[op](value, args[0])), Fraction(0))
+    if op == "between":
+        return sum((p for value, p in dist.items() if args[0] <= value <= args[1]), Fraction(0))
+    if op == "dist":
+        return tuple(dist.get(value, Fraction(0)) for value in args[0])
+    if op == "k":
+        return space_k(c["space"])
+    a, b = (args[0], args[1]) if op.startswith("lin_") else (1, 0)
+    moved = {}
+    for value, p in dist.items():
+        moved[a * value + b] = moved.get(a * value + b, Fraction(0)) + p
+    mean = sum(value * p for value, p in moved.items())
+    variance = sum(value * value * p for value, p in moved.items()) - mean * mean
+    return {"E": mean, "lin_E": mean, "Var": variance, "lin_Var": variance, "SD": math.sqrt(variance)}[op]
+
+
+def discrete_agrees(expected, got, digits):
+    if isinstance(expected, tuple):
+        return len(got) == len(expected) and all(
+            discrete_agrees(e, g, digits) for e, g in zip(expected, got, strict=True)
+        )
+    if digits is None:
+        return Fraction(got) == expected
+    return abs(float(got) - float(expected)) <= 0.5 * 10**-digits + 1e-12
+
+
+def assert_expected(expected, c):
+    assert discrete_agrees(expected, c["value"], c["digits"]), (expected, c["value"])
+    for wrong in c["wrongs"]:
+        assert not discrete_agrees(expected, wrong, c["digits"]), (expected, wrong)
+
+
+def assert_discrete(c):
+    """الجواب من فضاء التجربة المعدود يطابق القيمة المضبوطة (أو المقرَّبة بنصف وحدة من منزلتها)، ولا يطابقها مشتتّ."""
+    assert_expected(discrete_expected(c), c)
+
+
+def binomial_distribution(n, p):
+    """توزيع عدد النجاحات: لعدد محاولات صغير بعدّ كل تسلسلات النجاح والإخفاق ($2^n$) وضرب احتمالاتها، لا بالتوافيق؛
+    ولعدد كبير بالتوافيق (مسار غير $np$ و$npq$ في التوقع والتباين)."""
+    p = Fraction(p)
+    if n > 12:
+        return {k: math.comb(n, k) * p**k * (1 - p) ** (n - k) for k in range(n + 1)}
+    dist = {}
+    for hits in itertools.product((1, 0), repeat=n):
+        k = sum(hits)
+        dist[k] = dist.get(k, Fraction(0)) + p**k * (1 - p) ** (n - k)
+    return dist
+
+
+def assert_binomial(c):
+    assert_expected(distribution_answer(binomial_distribution(c["space"]["n"], c["space"]["p"]), c), c)
+
+
+def assert_binomial_setup(c):
+    """سبب الحكم من معطيات التجربة: عدد المحاولات معلوم أم لا، ونواتج المحاولة، وثبات احتمال النجاح بعدّ الكرات بعد
+    سحب حمراء (مع الإرجاع أو دونه)."""
+    space = c["space"]
+    draw = space["draw"]
+    constant = True
+    if draw is not None:
+        red, total = draw["success"], draw["total"]
+        after = (red, total) if draw["replace"] else (red - 1, total - 1)
+        constant = Fraction(*after) == Fraction(red, total)
+    if space["trials"] is None:
+        reason = "not_fixed"
+    elif space["outcomes"] != 2:
+        reason = "many_outcomes"
+    elif not constant:
+        reason = "changing_p"
+    else:
+        reason = "binomial"
+    assert c["value"] == reason, (c["value"], reason)
+    assert reason not in c["wrongs"]
+
+
+def normal_probability(mu, sigma, low, high):
+    """$P(low<X<high)$ بدالة التوزيع التراكمي في mpmath (لا جدول ولا `statistics`)، وNone لما لا حد له."""
+    below = mpmath.ncdf(high, mu, sigma) if high is not None else mpmath.mpf(1)
+    above = mpmath.ncdf(low, mu, sigma) if low is not None else mpmath.mpf(0)
+    return float(below - above)
+
+
+def assert_normal(c):
+    """التوزيع الطبيعي من معطيات السؤال: الوسط والتباين ومعامل تحويل وحدة السؤال إلى وحدة التوزيع.
+
+    فترة القاعدة التجريبية بعدد الانحرافات الذي تعطي نسبته الدالة التراكمية الدقيقة، والنسبة المئوية بنصف نقطة
+    مئوية من الدقيقة (القاعدة التجريبية تقريب)، والاحتمال بثلاث وحدات من منزلته الرابعة (تقريب مدخلات الجدول)،
+    والقيمة من احتمالها بالبحث الثنائي على الدالة التراكمية لا بالجدول، بتسامح يغطي فرق درجة الجدول؛ وكل مشتتّ خارج
+    التسامح."""
+    space, ask = c["space"], c["ask"]
+    mu, var, scale = space["mu"], space["var"], space["scale"]
+    sigma = math.isqrt(var)
+    assert sigma * sigma == var
+    kind = ask[0]
+    if kind == "interval":
+        (k,) = (k for k in (1, 2, 3) if abs(100 * normal_probability(0, 1, -k, k) - float(ask[1])) < 0.5)
+        expected = (mu - k * sigma, mu + k * sigma)
+        assert tuple(c["value"]) == expected, (c["value"], expected)
+        for wrong in c["wrongs"]:  # ولا فترة مشتتّة تضم النسبة المطلوبة تقريبًا فتكون جوابًا آخر
+            assert tuple(wrong) != expected
+            covered = 100 * normal_probability(mu, sigma, *(float(v) for v in wrong))
+            assert abs(covered - float(ask[1])) >= 0.5, (wrong, covered)
+        return
+    if kind == "inverse":
+        target = float(ask[1]) if ask[2] == "lt" else 1 - float(ask[1])
+        low, high = mu - 10 * sigma, mu + 10 * sigma
+        for _ in range(100):
+            middle = (low + high) / 2
+            low, high = (middle, high) if mpmath.ncdf(middle, mu, sigma) < target else (low, middle)
+        exact, tolerance = low, 0.01 * sigma + 0.5 * 10 ** -c["digits"] + 1e-9
+    else:
+        bounds = [None if v is None else float(v) * scale for v in ask[1:]]
+        inside = normal_probability(mu, sigma, *bounds)
+        exact, tolerance = {
+            "pct": (100 * inside, 0.6),
+            "prob": (inside, 3e-4),
+            "outside": (1 - inside, 3e-4),
+        }[kind]
+    assert abs(float(c["value"]) - exact) <= tolerance, (c["value"], exact)
+    for wrong in c["wrongs"]:
+        assert abs(float(wrong) - exact) > tolerance, (wrong, exact)
+
+
 def samples(low, high, count=801):
     low, high = float(low), float(high)
     return [low + (high - low) * i / (count - 1) for i in range(count)]
@@ -2299,6 +2501,11 @@ CHECKS = {
     "vector_scalar": assert_vector_scalar,
     "complex": assert_complex,
     "complex_scalar": assert_complex_scalar,
+    "random_variable": assert_random_variable,
+    "discrete": assert_discrete,
+    "binomial": assert_binomial,
+    "binomial_setup": assert_binomial_setup,
+    "normal": assert_normal,
 }
 
 
@@ -2718,14 +2925,15 @@ def test_every_tested_lesson_has_a_generator():
     assert available_lessons() == set(tested.split())
 
 
-def test_grade12_second_semester_has_generators_for_units_four_to_seven():
-    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات) ثم 7 (الأعداد المركبة)؛ دروس
-    الوحدات بعدها تُضاف هنا مع صيغها."""
+def test_grade12_second_semester_has_generators_for_units_four_to_eight():
+    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات) ثم 7 (الأعداد المركبة) ثم 8
+    (المتغيرات العشوائية والتوزيعات الاحتمالية)؛ دروس الوحدات بعدها تُضاف هنا مع صيغها."""
     unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
     unit_seven = {"7.1", "7.2", "7.3", "7.4"}
-    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven
+    unit_eight = {"8.1", "8.2", "8.3", "8.4"}
+    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven | unit_eight
 
 
 @pytest.mark.parametrize("course", [DEFAULT_COURSE, GRADE12_S2_SLUG])

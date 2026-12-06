@@ -17,22 +17,26 @@ vi.mock("@/api/client", async (importOriginal) => {
 const App = (await import("./App.vue")).default;
 const css = readFileSync(join(process.cwd(), "src", "styles", "layout.css"), "utf-8");
 
+function tabs(user: Record<string, unknown>) {
+  setActivePinia(createPinia());
+  const auth = useAuthStore();
+  auth.checked = true;
+  auth.user = { id: 1, username: "t", permissions: [GENERATE_PERMISSION], ...user } as unknown as typeof auth.user;
+  const wrapper = mount(App, {
+    global: {
+      stubs: {
+        RouterLink: { props: ["to"], template: '<a :href="to"><slot /></a>' },
+        RouterView: true,
+        ThemeToggle: true,
+      },
+    },
+  });
+  return wrapper.findAll(".tabbar a").map((a) => a.attributes("href"));
+}
+
 describe("الشريط السفلي", () => {
   it("يعرض كل روابط المعلم", () => {
-    setActivePinia(createPinia());
-    const auth = useAuthStore();
-    auth.checked = true;
-    auth.user = { id: 1, username: "t", permissions: [GENERATE_PERMISSION] } as unknown as typeof auth.user;
-    const wrapper = mount(App, {
-      global: {
-        stubs: {
-          RouterLink: { props: ["to"], template: '<a :href="to"><slot /></a>' },
-          RouterView: true,
-          ThemeToggle: true,
-        },
-      },
-    });
-    expect(wrapper.findAll(".tabbar a").map((a) => a.attributes("href"))).toEqual([
+    expect(tabs({})).toEqual([
       "/",
       "/saved",
       "/preps",
@@ -42,6 +46,13 @@ describe("الشريط السفلي", () => {
       "/copilot",
       "/about",
     ]);
+  });
+
+  it("لوحة شعب المدرسة لمنسّق المادة وحده، ولا يملكها المشرف العام ضمنًا", () => {
+    expect(tabs({ is_coordinator: true })).toContain("/coordinator");
+    expect(tabs({ is_coordinator: true }).indexOf("/coordinator")).toBe(tabs({}).indexOf("/readiness") + 1);
+    expect(tabs({ is_coordinator: false })).not.toContain("/coordinator");
+    expect(tabs({ is_superuser: true, is_staff: true })).not.toContain("/coordinator");
   });
 
   // jsdom لا يحسب التخطيط: نحرس قواعد النمط التي تمنع القصّ على 375

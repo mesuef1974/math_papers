@@ -1,18 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import BlueprintSelect from "@/components/BlueprintSelect.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import MasteryLegend from "@/components/MasteryLegend.vue";
+import ReadingCell from "@/components/ReadingCell.vue";
 import { useAuthStore } from "@/stores/auth";
-import { LEVEL_NAMES, type Level } from "@/stores/papers";
 import { paperRequest, usePdfStore } from "@/stores/pdf";
 import { usePrintStore } from "@/stores/print";
-import {
-  MASTERY_NAMES,
-  useReadinessStore,
-  type Mastery,
-  type ReadinessBlueprint,
-  type ReadinessCell,
-  type Reading,
-} from "@/stores/readiness";
+import { levelName, questionLabeler, useReadinessStore, type ReadinessBlueprint } from "@/stores/readiness";
 import { paperRoute } from "@/utils/paperLink";
 
 // صفحة الجاهزية (M4.3): المعلم يختار جدول مواصفات فيرى لكل خانة فيه نسبة الصحيح في كل شعبة من شعبه، ويحسب خطة
@@ -49,29 +44,9 @@ watch([section, periods], ([s, p]) => {
 const chosen = computed<ReadinessBlueprint | undefined>(() =>
   store.blueprints.find((b) => b.slug === blueprint.value),
 );
-const groups = computed(() => {
-  const byCourse = new Map<string, { title: string; items: ReadinessBlueprint[] }>();
-  for (const b of store.blueprints) {
-    const group = byCourse.get(b.course) ?? { title: b.course_title, items: [] };
-    group.items.push(b);
-    byCourse.set(b.course, group);
-  }
-  return [...byCourse.values()];
-});
 const map = computed(() => store.map);
 const titleOf = (lesson: string) => map.value?.lesson_titles[lesson] ?? "";
-// السؤال ذو الفروع يُعرض كل فرع برقمه: «11، فرع 2»
-const partCounts = computed(() => {
-  const counts = new Map<number, number>();
-  for (const c of map.value?.cells ?? []) counts.set(c.question, (counts.get(c.question) ?? 0) + 1);
-  return counts;
-});
-const questionLabel = (cell: ReadinessCell) =>
-  (partCounts.value.get(cell.question) ?? 0) > 1 ? `${cell.question}، فرع ${cell.position}` : `${cell.question}`;
-const levelName = (level: string | null) => (level ? LEVEL_NAMES[level as Level] ?? level : "كل المستويات");
-const percent = (rate: number) => `${Math.round(rate * 100)}%`;
-const masteryClass = (reading: Reading) => `m-${reading.mastery ?? "none"}`;
-const legend = Object.entries(MASTERY_NAMES) as [Mastery, string][];
+const questionLabel = computed(() => questionLabeler(map.value?.cells ?? []));
 const dayLabel = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString("ar-u-nu-latn", {
     weekday: "long",
@@ -128,17 +103,7 @@ const generatorLink = computed(() =>
       لا جداول مواصفات محمَّلة بعد.
     </EmptyState>
     <form v-else-if="store.listLoaded" class="form" @submit.prevent>
-      <label class="field">
-        <span>جدول المواصفات</span>
-        <select v-model="blueprint" class="input" name="blueprint" required>
-          <option value="" disabled>اختر الجدول</option>
-          <optgroup v-for="g in groups" :key="g.title" :label="g.title">
-            <option v-for="b in g.items" :key="b.slug" :value="b.slug">
-              {{ b.title }} ({{ b.assessment_label }}، {{ b.total_marks }} درجة)
-            </option>
-          </optgroup>
-        </select>
-      </label>
+      <BlueprintSelect v-model="blueprint" :blueprints="store.blueprints" />
     </form>
 
     <p v-if="store.loading" class="hint" role="status">تُحمَّل الخريطة…</p>
@@ -151,10 +116,7 @@ const generatorLink = computed(() =>
           <RouterLink to="/results/entry">أدخل نتائج الطلاب</RouterLink>
         </EmptyState>
         <template v-else>
-          <ul class="legend" aria-label="دلالة الألوان">
-            <li v-for="[key, label] in legend" :key="key" :class="`m-${key}`">{{ label }}</li>
-            <li class="m-none">لم تُقَس</li>
-          </ul>
+          <MasteryLegend />
           <div class="table-scroll">
             <table class="grid" data-test="map">
               <thead>
@@ -182,19 +144,7 @@ const generatorLink = computed(() =>
                     <span v-else class="badge">{{ levelName(null) }}</span>
                   </td>
                   <td>{{ cell.marks }}</td>
-                  <td
-                    v-for="s in map.sections"
-                    :key="s"
-                    class="reading"
-                    :class="masteryClass(cell.sections[s])"
-                    :data-mastery="cell.sections[s].mastery ?? 'none'"
-                  >
-                    <template v-if="cell.sections[s].rate !== null">
-                      <strong>{{ percent(cell.sections[s].rate as number) }}</strong>
-                      <span class="count">{{ cell.sections[s].correct }} من {{ cell.sections[s].total }}</span>
-                    </template>
-                    <span v-else>لم تُقَس</span>
-                  </td>
+                  <ReadingCell v-for="s in map.sections" :key="s" :reading="cell.sections[s]" />
                 </tr>
               </tbody>
             </table>
@@ -363,20 +313,6 @@ const generatorLink = computed(() =>
 .block > .alert {
   margin-block: var(--space-3) 0;
 }
-.legend {
-  list-style: none;
-  margin: 0 0 var(--space-3);
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.legend li {
-  padding-block: var(--space-1);
-  padding-inline: var(--space-3);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-}
 .grid {
   inline-size: 100%;
   border-collapse: collapse;
@@ -406,29 +342,6 @@ const generatorLink = computed(() =>
 .lesson-title {
   display: block;
   font-size: var(--text-xs);
-  color: var(--color-ink-soft);
-}
-.reading strong {
-  display: block;
-}
-.reading .count {
-  font-size: var(--text-xs);
-}
-/* فئات الإتقان: اللون مع النص دائمًا (النسبة والأعداد أو «لم تُقَس»)، فلا يحمل اللون المعنى وحده */
-.m-mastered {
-  background: var(--color-success-soft);
-  color: var(--color-ink);
-}
-.m-developing {
-  background: var(--color-sand-soft);
-  color: var(--color-ink);
-}
-.m-not_yet {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-.m-none {
-  background: var(--color-surface-sunken);
   color: var(--color-ink-soft);
 }
 .actions {
