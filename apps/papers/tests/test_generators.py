@@ -656,6 +656,38 @@ def assert_complex(c):
         assert gap(wrong) >= apart, wrong
 
 
+def assert_complex_scalar(c):
+    """جواب عددي: مقياس أو مسافة بـ abs على حساب Python المركّب، أو جزء مجهول يحقق مقياسًا أو مسافة وشرط إشارته."""
+    op = c["op"]
+    if op in ("modulus_unknown", "distance_unknown"):
+
+        def holds(value):
+            k = fv(value)
+            if op == "modulus_unknown":
+                known = fv(c["known"])
+                number = complex(k, known) if c["unknown"] == "real" else complex(known, k)
+                return abs(abs(number) - c["modulus"]) < 1e-9 and k * c["sign"] > 0
+            other = cnum(c["z2"])
+            return (
+                abs(abs(complex(fv(c["real"]), k) - other) - c["distance"]) < 1e-9
+                and (k - other.imag) * c["sign"] > 0
+            )
+
+        assert holds(c["value"]), c["value"]
+        for wrong in c["wrongs"]:
+            assert not holds(wrong), wrong
+        return
+    if op == "modulus":
+        got = abs(given_number(c, "z"))
+    elif op == "product_modulus":
+        got = abs(given_number(c, "z1") * given_number(c, "z2"))
+    elif op == "distance":
+        got = abs(given_number(c, "z1") - given_number(c, "z2"))
+    else:
+        raise AssertionError(op)
+    assert_vector_value(got, c)
+
+
 def samples(low, high, count=801):
     low, high = float(low), float(high)
     return [low + (high - low) * i / (count - 1) for i in range(count)]
@@ -2243,6 +2275,7 @@ CHECKS = {
     "vector": assert_vector,
     "vector_scalar": assert_vector_scalar,
     "complex": assert_complex,
+    "complex_scalar": assert_complex_scalar,
 }
 
 
@@ -2668,7 +2701,7 @@ def test_grade12_second_semester_has_generators_for_units_four_to_seven():
     unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
-    unit_seven = {"7.1"}
+    unit_seven = {"7.1", "7.2"}
     assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven
 
 

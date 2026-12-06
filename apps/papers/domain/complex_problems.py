@@ -122,6 +122,11 @@ def join_terms(*terms: tuple[Any, str]) -> str:
     return text or "0"
 
 
+def par(value: Any) -> str:
+    """العدد السالب بين قوسين بعد عملية: $\\left(-3\\right)^2$."""
+    return rf"\left({t(value)}\right)" if sp.sympify(value) < 0 else t(value)
+
+
 def imag_times(k: int) -> str:
     """معامل تخيلي بحت قبل قوس: $3i$ و$-i$."""
     return cx((0, k))
@@ -687,4 +692,348 @@ def quadratic_complex_roots(rng: random.Random) -> Problem:
         steps,
         "R",
         check("complex", "quadratic", "roots", value, pairs, coefficients=[1, b, c]),
+    )
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 7.2 المستوى المركب
+
+# أطوال صحيحة لمقياس عدد بجزأين صحيحين ($3^2+4^2=5^2$)
+TRIPLES = (
+    (3, 4, 5),
+    (6, 8, 10),
+    (5, 12, 13),
+    (8, 15, 17),
+    (9, 12, 15),
+    (7, 24, 25),
+    (12, 16, 20),
+    (20, 21, 29),
+)
+
+
+def scalar_text(value: Any) -> str:
+    return f"${t(value)}$"
+
+
+def named(name: str, u: Z) -> str:
+    return f"{name}={cx(u)}"
+
+
+def triple_z(rng: random.Random) -> Z:
+    """عدد مقياسه صحيح: جزآه ضلعا قائمة من ثلاثية، بترتيب وإشارتين عشوائيين."""
+    a, b, _ = rng.choice(TRIPLES)
+    if rng.random() < 0.5:
+        a, b = b, a
+    return z(rng.choice([1, -1]) * a, rng.choice([1, -1]) * b)
+
+
+@unit7("7.2", example=1)
+def complex_point(rng: random.Random) -> Problem:
+    """العدد $a+bi$ تمثله النقطة $(a, b)$: الإحداثي الأفقي جزؤه الحقيقي والرأسي جزؤه التخيلي."""
+
+    def build() -> tuple | None:
+        u = small_z(rng, -9, 9)
+        value = u
+        pairs = (("swap", z(u[1], u[0])), ("sign", zconj(u)), ("direction", z(-u[0], u[1])))
+        made = pick(value, pairs, point_text)
+        return (u, value, pairs, made) if made else None
+
+    u, value, pairs, made = retry(build)
+    steps = (
+        f"الجزء الحقيقي ${t(u[0])}$ على المحور الحقيقي (الأفقي)، والجزء التخيلي ${t(u[1])}$ على المحور التخيلي (الرأسي)",
+        f"فالنقطة ${point_text(value)[1:-1]}$",
+    )
+    return make(
+        "7.2",
+        f"ما النقطة التي تمثل العدد ${cx(u)}$ في المستوى المركب؟",
+        made,
+        steps,
+        "K",
+        check("complex", "identity", "point", value, pairs, z=u),
+    )
+
+
+@unit7("7.2", example=1)
+def conjugate_point(rng: random.Random) -> Problem:
+    """مرافق $a+bi$ هو $a-bi$، فنقطته صورة نقطة العدد بالانعكاس حول المحور الحقيقي."""
+
+    def build() -> tuple | None:
+        u = small_z(rng, -9, 9)
+        value = zconj(u)
+        pairs = (("concept", u), ("direction", z(-u[0], u[1])), ("sign", z(-u[0], -u[1])))
+        made = pick(value, pairs, point_text)
+        return (u, value, pairs, made) if made else None
+
+    u, value, pairs, made = retry(build)
+    steps = (
+        f"مرافق ${cx(u)}$ هو ${cx(value)}$",
+        f"فنقطته ${point_text(value)[1:-1]}$، صورة النقطة ${point_text(u)[1:-1]}$ بالانعكاس حول المحور الحقيقي",
+    )
+    return make(
+        "7.2",
+        f"ما النقطة التي تمثل مرافق العدد ${cx(u)}$ في المستوى المركب؟",
+        made,
+        steps,
+        "A",
+        check("complex", "conjugate", "point", value, pairs, z=u),
+    )
+
+
+@unit7("7.2", example=2)
+def complex_modulus(rng: random.Random) -> Problem:
+    """مقياس العدد: $|a+bi|=\\sqrt{a^2+b^2}$، طول القطعة من نقطة الأصل إلى نقطة العدد."""
+
+    def build() -> tuple | None:
+        u = triple_z(rng) if rng.random() < 0.5 else small_z(rng, -9, 9)
+        a, b = u
+        if a * a == b * b:
+            return None
+        value = zabs(u)
+        pairs = (
+            ("square", a * a + b * b),
+            ("formula", abs(a) + abs(b)),
+            ("sign", sp.sqrt(abs(a * a - b * b))),
+        )
+        made = pick(value, pairs, scalar_text)
+        return (u, value, pairs, made) if made else None
+
+    u, value, pairs, made = retry(build)
+    a, b = u
+    steps = (
+        f"$|{cx(u)}|=\\sqrt{{{par(a)}^2+{par(b)}^2}}=\\sqrt{{{a * a + b * b}}}$",
+        f"$={t(value)}$، وهو طول القطعة من نقطة الأصل إلى النقطة ${point_text(u)[1:-1]}$",
+    )
+    return make(
+        "7.2",
+        f"أوجد مقياس العدد ${cx(u)}$.",
+        made,
+        steps,
+        "K",
+        check("complex_scalar", "modulus", "scalar", value, pairs, z=u),
+    )
+
+
+@unit7("7.2", example=2)
+def modulus_unknown_part(rng: random.Random) -> Problem:
+    """جزء مجهول من مقياس معلوم: $a^2+k^2=m^2$ فـ $k=\\pm\\sqrt{m^2-a^2}$، والإشارة من الشرط."""
+
+    def build() -> tuple | None:
+        a, k, m = rng.choice(TRIPLES)
+        if rng.random() < 0.5:
+            a, k = k, a
+        a *= rng.choice([1, -1])
+        sign = rng.choice([1, -1])
+        unknown = rng.choice(["real", "imag"])
+        value = sign * k
+        pairs = (
+            ("sign", -sign * k),
+            ("formula", sign * (m - abs(a))),
+            ("square", sign * (m * m - a * a)),
+        )
+        made = pick(value, pairs, scalar_text)
+        return (a, m, sign, unknown, value, pairs, made) if made else None
+
+    a, m, sign, unknown, value, pairs, made = retry(build)
+    number = f"{t(a)}+ki" if unknown == "imag" else f"k{'+' if a > 0 else '-'}{ci(a)}"
+    condition = "k>0" if sign > 0 else "k<0"
+    steps = (
+        f"$\\sqrt{{k^2+{par(a)}^2}}={m}$، فـ $k^2={m * m}-{a * a}={m * m - a * a}$",
+        f"$k=\\pm {abs(value)}$، والشرط ${condition}$ يعطي $k={value}$",
+    )
+    return make(
+        "7.2",
+        f"إذا كان $|{number}|={m}$ حيث $k$ عدد حقيقي و${condition}$، فما قيمة $k$؟",
+        made,
+        steps,
+        "R",
+        check(
+            "complex_scalar",
+            "modulus_unknown",
+            "scalar",
+            value,
+            pairs,
+            known=a,
+            unknown=unknown,
+            modulus=m,
+            sign=sign,
+        ),
+    )
+
+
+@unit7("7.2", example=3)
+def product_modulus(rng: random.Random) -> Problem:
+    """مقياس حاصل الضرب: $|z_1z_2|=|z_1|\\,|z_2|$، ويساوي مقياس ناتج الضرب نفسه."""
+
+    def build() -> tuple | None:
+        u, v = small_z(rng, -6, 6), small_z(rng, -6, 6)
+        (a, b), (c, d) = u, v
+        value = sp.radsimp(zabs(u) * zabs(v))
+        pairs = (
+            ("formula", zabs(u) + zabs(v)),
+            ("sign", zabs(z(a * c + b * d, a * d + b * c))),
+            ("square", (a * a + b * b) * (c * c + d * d)),
+        )
+        made = pick(value, pairs, scalar_text)
+        return (u, v, value, pairs, made) if made else None
+
+    u, v, value, pairs, made = retry(build)
+    steps = (
+        f"$|z_1|={t(zabs(u))}$ و$|z_2|={t(zabs(v))}$",
+        f"$|z_1z_2|=|z_1|\\,|z_2|={t(value)}$، ويساوي مقياس $z_1z_2={cx(zmul(u, v))}$",
+    )
+    return make(
+        "7.2",
+        f"إذا كان ${named('z_1', u)}$ و${named('z_2', v)}$، فأوجد $|z_1z_2|$.",
+        made,
+        steps,
+        "A",
+        check("complex_scalar", "product_modulus", "scalar", value, pairs, z1=u, z2=v),
+    )
+
+
+@unit7("7.2", example=4)
+def parallelogram_sum(rng: random.Random) -> Problem:
+    """الجمع بيانيًا: الرأس الرابع لمتوازي الأضلاع على القطعتين من الأصل إلى $z_1$ و$z_2$ يمثل $z_1+z_2$."""
+
+    def build() -> tuple | None:
+        u, v = small_z(rng, -7, 7), small_z(rng, -7, 7)
+        value = zadd(u, v)
+        if 0 in value:
+            return None
+        pairs = (
+            ("sign", zsub(u, v)),
+            ("direction", zsub(v, u)),
+            ("concept", zmul(z(sp.Rational(1, 2)), value)),
+        )
+        made = pick(value, pairs, number_text)
+        return (u, v, value, pairs, made) if made else None
+
+    u, v, value, pairs, made = retry(build)
+    steps = (
+        "الرأس الرابع لمتوازي الأضلاع المرسوم على القطعتين من نقطة الأصل يمثل مجموع العددين",
+        f"${cx(u)}+{zp(v)}={cx(value)}$، أي النقطة ${point_text(value)[1:-1]}$",
+    )
+    return make(
+        "7.2",
+        f"ما العدد الذي يمثله رأس متوازي الأضلاع المقابل للأصل، وضلعاه من الأصل إلى نقطتي ${cx(u)}$ و${cx(v)}$؟",
+        made,
+        steps,
+        "A",
+        check("complex", "add", "number", value, pairs, z1=u, z2=v),
+    )
+
+
+@unit7("7.2", example=4)
+def parallelogram_difference(rng: random.Random) -> Problem:
+    """الطرح بيانيًا: $z_1-z_2=z_1+(-z_2)$، فالرأس الرابع لمتوازي الأضلاع على القطعتين إلى $z_1$ و$-z_2$."""
+
+    def build() -> tuple | None:
+        u, v = small_z(rng, -7, 7), small_z(rng, -7, 7)
+        value = zsub(u, v)
+        if 0 in value:
+            return None
+        pairs = (("concept", zadd(u, v)), ("direction", zsub(v, u)), ("sign", z(-u[0] - v[0], -u[1] - v[1])))
+        made = pick(value, pairs, point_text)
+        return (u, v, value, pairs, made) if made else None
+
+    u, v, value, pairs, made = retry(build)
+    opposite = z(-v[0], -v[1])
+    steps = (
+        f"النظير الجمعي للمطروح: $-z_2={cx(opposite)}$",
+        f"الرأس الرابع لمتوازي الأضلاع على القطعتين إلى $z_1$ و$-z_2$ يمثل $z_1+(-z_2)={cx(value)}$، "
+        f"أي النقطة ${point_text(value)[1:-1]}$",
+    )
+    return make(
+        "7.2",
+        f"ما إحداثيا رأس متوازي الأضلاع المقابل للأصل، وضلعاه من الأصل إلى نقطتي $z_1$ و$-z_2$، "
+        f"حيث ${named('z_1', u)}$ و${named('z_2', v)}$؟",
+        made,
+        steps,
+        "A",
+        check("complex", "sub", "point", value, pairs, z1=u, z2=v),
+    )
+
+
+@unit7("7.2", example=5)
+def complex_distance(rng: random.Random) -> Problem:
+    """المسافة بين نقطتي عددين مقياس الفرق بينهما: $|z_1-z_2|$."""
+
+    def build() -> tuple | None:
+        u = small_z(rng, -7, 7)
+        gap = triple_z(rng) if rng.random() < 0.5 else small_z(rng, -6, 6)
+        v = zsub(u, gap)
+        if max(abs(v[0]), abs(v[1])) > 12 or gap[0] ** 2 == gap[1] ** 2:
+            return None
+        value = zabs(gap)
+        pairs = (
+            ("sign", zabs(zadd(u, v))),
+            ("square", gap[0] ** 2 + gap[1] ** 2),
+            ("formula", abs(gap[0]) + abs(gap[1])),
+        )
+        made = pick(value, pairs, scalar_text)
+        return (u, v, gap, value, pairs, made) if made else None
+
+    u, v, gap, value, pairs, made = retry(build)
+    steps = (
+        f"$z_1-z_2={cx(u)}-{zp(v)}={cx(gap)}$",
+        f"المسافة $|z_1-z_2|=\\sqrt{{{par(gap[0])}^2+{par(gap[1])}^2}}={t(value)}$",
+    )
+    return make(
+        "7.2",
+        f"أوجد المسافة بين النقطتين الممثلتين للعددين ${named('z_1', u)}$ و${named('z_2', v)}$ في المستوى المركب.",
+        made,
+        steps,
+        "A",
+        check("complex_scalar", "distance", "scalar", value, pairs, z1=u, z2=v),
+    )
+
+
+@unit7("7.2", example=5)
+def distance_unknown(rng: random.Random) -> Problem:
+    """جزء مجهول من مسافة معلومة: $|z_1-z_2|^2$ مجموع مربعي فرقي الجزأين، والشرط يحدد إشارة الفرق."""
+
+    def build() -> tuple | None:
+        dx, dy, m = rng.choice(TRIPLES)
+        if rng.random() < 0.5:
+            dx, dy = dy, dx
+        c, d = rng.randint(-6, 6), rng.randint(-6, 6)
+        a = c + rng.choice([1, -1]) * dx
+        sign = rng.choice([1, -1])
+        if abs(a) > 20:
+            return None
+        value = d + sign * dy
+        pairs = (
+            ("sign", d - sign * dy),
+            ("formula", d + sign * (m - dx)),
+            ("square", d + sign * (m * m - dx * dx)),
+        )
+        made = pick(value, pairs, scalar_text)
+        return (a, c, d, m, sign, value, pairs, made) if made else None
+
+    a, c, d, m, sign, value, pairs, made = retry(build)
+    first = f"{t(a)}+ki" if a != 0 else "ki"
+    other = z(c, d)
+    condition = f"k>{t(d)}" if sign > 0 else f"k<{t(d)}"
+    steps = (
+        f"$({t(a)}-{par(c)})^2+(k-{par(d)})^2={m}^2$، فـ $(k-{par(d)})^2={m * m}-{(a - c) ** 2}={(m * m) - (a - c) ** 2}$",
+        f"$k-{par(d)}=\\pm {abs(value - d)}$، والشرط ${condition}$ يعطي $k={t(value)}$",
+    )
+    return make(
+        "7.2",
+        f"المسافة بين النقطتين الممثلتين للعددين ${first}$ و${cx(other)}$ تساوي ${m}$، حيث $k$ عدد حقيقي و${condition}$. "
+        "ما قيمة $k$؟",
+        made,
+        steps,
+        "R",
+        check(
+            "complex_scalar",
+            "distance_unknown",
+            "scalar",
+            value,
+            pairs,
+            real=a,
+            z2=other,
+            distance=m,
+            sign=sign,
+        ),
     )
