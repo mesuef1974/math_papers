@@ -478,6 +478,24 @@ MARKED = {
     "GET /consents/{course}",
 }
 
+# تنزيلات الملفات المخزّنة وملف المهمة: ضابط أن رد الأول ملف من ملفاته بتجزئته، فلا يمرّ فحص الملفات في رد الثاني
+# على رد لم يُصب ملفًا للأول أصلًا.
+STORED_DOWNLOADS = {
+    "GET /pdf/{job_id}/file",
+    "GET /decks/download",
+    "GET /preps/{course}/{lesson}/{k}/package/download",
+    "GET /preps/{course}/{lesson}/{k}/cover-pack/download",
+    "GET /remedial-packs/{course}/{lesson}/download",
+    "GET /guardian-reports/{course}/download",
+}
+
+
+def test_every_named_route_is_mounted():
+    """اسم مسار مكتوب خطأً في جداول الحارس يُسقط فحصه بصمت؛ فكل اسم فيها مسار مركّب."""
+    names = {route.name for route in mounted_routes()}
+    for table in (EXEMPT, EXPECTED, MARKED, STORED_DOWNLOADS, BODIES):
+        assert set(table) <= names, sorted(set(table) - names)
+
 
 def request_for(route: Route, world: World) -> tuple[str, dict, dict | None]:
     """المسار والاستعلام والجسم من توقيع العملية في Ninja (path وquery وbody)، لا من نص المسار."""
@@ -700,12 +718,14 @@ def test_no_cross_school_read(worlds, local_store):
 
 
 def control(route: Route, world: World, response) -> list[str]:
-    """ضابط المعلم الأول: 2xx أو ما يتوقعه EXPECTED بسببه، ولمسارات البيانات علامته."""
+    """ضابط المعلم الأول: 2xx أو ما يتوقعه EXPECTED بسببه، ولمسارات البيانات علامته، وللتنزيلات ملف من ملفاته."""
     allowed = EXPECTED.get(route.name, (set(OK), ""))[0]
     if response.status_code not in allowed:
         return [f"{route.name}: ضابط الأول {response.status_code} {body_of(response)[:200]!r}"]
     if route.name in MARKED and not leaks(response, Leak(world.markers, set())):
         return [f"{route.name}: رد الأول بلا علامته: المعرّفات لا تصيب بياناته"]
+    if route.name in STORED_DOWNLOADS and fingerprint(body_of(response)) not in world.files:
+        return [f"{route.name}: رد الأول ليس ملفًا من ملفاته: المعرّفات لا تصيب ملفه المخزّن"]
     return []
 
 

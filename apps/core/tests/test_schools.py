@@ -229,6 +229,30 @@ def test_printing_forces_the_member_school_over_what_the_client_sends(
     assert [payload["profile"]["school"] for payload in sent] == ["مدرسة مزوّرة", WAKRA]
 
 
+@pytest.mark.parametrize("fmt", ["pdf", "docx"])
+def test_the_profile_as_read_goes_back_to_saving_and_printing(client, monkeypatch, school, teacher, fmt):
+    """الواجهة ترسل الترويسة كما قرأتها، ومعها school_locked، للحفظ والطباعة: يقبلها الخادم ولا يغيّر شيئًا."""
+    monkeypatch.setattr(
+        pdf,
+        "create_job",
+        lambda owner_id, payload, title, fmt="pdf": {
+            "id": "job",
+            "status": "queued",
+            "error": "",
+            "filename": "",
+        },
+    )
+    assign_school(teacher, school)
+    client.force_login(teacher)
+    read = client.get("/api/v1/print-profile").json()
+    assert read["school_locked"] is True and read["school"] == WAKRA
+    saved = client.put("/api/v1/print-profile", json.dumps(read), content_type="application/json")
+    assert saved.status_code == 200 and saved.json() == read
+    paper = client.get("/api/v1/papers/worksheet", {"lesson": "3.1", "count": 2, "seed": 5}).json()
+    body = {"papers": [paper], "profile": read}
+    assert client.post(f"/api/v1/{fmt}", json.dumps(body), content_type="application/json").status_code == 202
+
+
 @pytest.mark.parametrize("template", ["awraq", "school"])
 def test_word_prints_the_school_name_from_the_model(client, school, teacher, template):
     assign_school(teacher, school)
