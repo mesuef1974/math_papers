@@ -128,8 +128,12 @@ def split_math(text: str) -> list[tuple[bool, bool, str]]:
     return out
 
 
-def header_of(paper: dict, profile: dict, date: str, section: str, multi: bool, student: str = "") -> dict:
-    """ترويسة الورقة؛ `student` اسم صاحب ورقة الطالب (الحزمة العلاجية) في ترويستها ومفتاحها، فلا تُعدّ الأوراق نماذج."""
+def header_of(
+    paper: dict, profile: dict, date: str, section: str, multi: bool, student: str = "", forms: bool = False
+) -> dict:
+    """ترويسة الورقة؛ `student` اسم صاحب ورقة الطالب (الحزمة العلاجية) في ترويستها ومفتاحها، فلا تُعدّ الأوراق نماذج.
+    و`forms` نسخ الطلاب من ورقة محفوظة (M7.1 ب2): نموذج كل نسخة ومفتاحه في ترويسته مع الاسم (`formLabelled` في
+    `PaperSet.vue`)."""
     kind = paper["kind"]
     minutes = profile["exam_minutes"] if kind == "exam" else QUIZ_MINUTES if kind == "quiz" else None
     instructions = profile["worksheet_instructions"] if kind == "worksheet" else profile["exam_instructions"]
@@ -144,7 +148,7 @@ def header_of(paper: dict, profile: dict, date: str, section: str, multi: bool, 
         "section": section,
         "total": paper["total_marks"],
         "instructions": instructions,
-        "form": FORM_LABELS.get(paper.get("form", "A"), "") if multi and not student else "",
+        "form": FORM_LABELS.get(paper.get("form", "A"), "") if (multi and not student) or forms else "",
         "student": student,
     }
 
@@ -1330,8 +1334,9 @@ def build_docx(payload: dict[str, Any]) -> bytes:
     x.embed_fonts(doc)
     students = payload.get("students") or [""] * len(papers)
     codes = payload.get("codes") or []
+    keys = payload.get("keys") or []  # مفتاح كل نموذج مرة بعد نسخ الطلاب (M7.1 ب2)
     headers = [
-        header_of(p, profile, payload.get("date", ""), payload.get("section", ""), multi, student)
+        header_of(p, profile, payload.get("date", ""), payload.get("section", ""), multi, student, bool(keys))
         for p, student in zip(papers, students, strict=True)
     ]
     if payload.get("key_only"):
@@ -1380,11 +1385,17 @@ def build_docx(payload: dict[str, Any]) -> bytes:
                 sheet_code_figure(doc, codes[index]["code"], align="left")
             if payload.get("bubble") and any(q["kind"] == "mcq" for q in paper["questions"]):
                 answer_sheet(doc, paper, header, answers=False)
-    # ملف الأسئلة بقالب المدرسة بلا مفتاح: المفتاح ملفه المستقل (key_only)
-    if payload.get("show_key") and not school_template and not payload.get("key_only"):
+    # ملف الأسئلة بقالب المدرسة بلا مفتاح: المفتاح ملفه المستقل (key_only). ونسخ الطلاب مفتاح كل نموذج مرة بلا اسم
+    keyed = []
+    if keys:
+        date, section_name = payload.get("date", ""), payload.get("section", "")
+        keyed = [(k, header_of(k, profile, date, section_name, True, forms=True)) for k in keys]
+    elif payload.get("show_key"):
+        keyed = list(zip(papers, headers, strict=True))
+    if keyed and not school_template and not payload.get("key_only"):
         section = doc.add_section(WD_SECTION.NEW_PAGE)
         _configure_section(section, "مفتاح الحل")
-        for index, (paper, header) in enumerate(zip(papers, headers, strict=True)):
+        for index, (paper, header) in enumerate(keyed):
             # القسم الجديد يبدأ صفحة بنفسه؛ فاصل الصفحة قبل الترويسة لما بعد المفتاح الأول فقط
             key_pages(doc, paper, header, page_break=bool(index))
             if payload.get("bubble") and not bundle and any(q["kind"] == "mcq" for q in paper["questions"]):

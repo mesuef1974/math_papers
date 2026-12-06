@@ -29,8 +29,9 @@ from apps.knowledge.selectors import course_index, example_numbers, example_page
 from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import Item
 from apps.papers.domain.remedial import StudentError, original_fingerprints
-from apps.papers.selectors import print_profile
-from apps.papers.sheet_code import InvalidSheetCodeError, Recipe, decode
+from apps.papers.selectors import print_profile, saved_paper
+from apps.papers.services import CopyError, copy_digest, copy_paper
+from apps.papers.sheet_code import InvalidSheetCodeError, Recipe, SavedCopy, decode
 
 from .domain.adaptive_prep import (
     ExampleTally,
@@ -186,10 +187,23 @@ def owned_roster(owner: AbstractBaseUser, section: str) -> tuple[str, QuerySet[S
 
 def read_sheet_code(owner: AbstractBaseUser, code: str) -> Recipe:
     """وصفة رمز ورقة مطبوعة لمعلمها (M7.1): التوقيع ثم أن الطالب من طلاب المعلم نفسه، فالشعبة شعبته. رمز طالب معلم آخر
-    أو صف حُذف يُرفض كالمختلق بـ `InvalidSheetCodeError` نفسها، فلا يكشف الرفض وجود الطالب."""
+    أو صف حُذف يُرفض كالمختلق بـ `InvalidSheetCodeError` نفسها، فلا يكشف الرفض وجود الطالب.
+
+    ونسخة الورقة المحفوظة (M7.1 ب2) تُقرأ ما دامت ورقتها للمعلم نفسه بنوعها، والنسخة التي تُبنى منها الآن (`copy_paper`
+    نفسه الذي طبعها) ببصمة الرمز: الورقة المحذوفة أو المعدَّلة بعد الطباعة، أو النموذج ب الذي غيّر المولّد نسخته، تُرفض."""
     recipe = decode(code)
     if not SectionStudent.objects.filter(pk=recipe.student, owner=owner).exists():
         raise InvalidSheetCodeError
+    if isinstance(recipe, SavedCopy):
+        row = saved_paper(owner, recipe.paper)
+        if row is None or row.kind != recipe.kind:
+            raise InvalidSheetCodeError
+        try:
+            printed = copy_paper(row, recipe.form)
+        except CopyError as error:
+            raise InvalidSheetCodeError from error
+        if copy_digest(printed) != recipe.digest:
+            raise InvalidSheetCodeError
     return recipe
 
 

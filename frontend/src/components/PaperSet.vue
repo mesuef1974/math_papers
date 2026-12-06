@@ -20,17 +20,29 @@ const props = withDefaults(
     modified?: boolean;
     students?: string[]; // حزمة الشعبة: صاحب كل ورقة بترتيبها، فلا تُعدّ الأوراق نماذج
     codes?: SheetCodeData[]; // رمز ورقة كل طالب بترتيبها (M7.1 ب)، على ورقته لا مفتاحها
+    keys?: Paper[]; // نسخ الطلاب من ورقة محفوظة (M7.1 ب2): مفتاح كل نموذج مرة بدل مفتاح كل نسخة
   }>(),
-  { bubble: false, replaceable: false, replacing: "", modified: false, students: () => [], codes: () => [] },
+  {
+    bubble: false,
+    replaceable: false,
+    replacing: "",
+    modified: false,
+    students: () => [],
+    codes: () => [],
+    keys: () => [],
+  },
 );
 const emit = defineEmits<{ replace: [question: number, label: string] }>();
 
 const FORM_LABELS: Record<string, string> = { A: "أ", B: "ب" };
 const multi = computed(() => props.papers.length > 1);
+// نموذج الورقة في ترويستها: نماذج ورقة واحدة بلا أسماء، أو نسخ الطلاب مع الاسم (`header_of` في Word بالقاعدة نفسها)
+const formLabelled = (student: string) => (multi.value && !student) || props.keys.length > 0;
 function headerOf(paper: Paper, index: number): PaperHeaderData {
   const student = props.students[index] ?? "";
-  return { ...props.header(paper), student, form: multi.value && !student ? FORM_LABELS[paper.form] : "" };
+  return { ...props.header(paper), student, form: formLabelled(student) ? FORM_LABELS[paper.form] : "" };
 }
+const keyHeader = (paper: Paper): PaperHeaderData => ({ ...props.header(paper), student: "", form: FORM_LABELS[paper.form] });
 const hasMcq = (paper: Paper) => paper.questions.some((q) => q.kind === "mcq");
 </script>
 
@@ -52,7 +64,12 @@ const hasMcq = (paper: Paper) => paper.questions.some((q) => q.kind === "mcq");
           <AnswerSheet v-if="bubble && hasMcq(paper)" :paper="paper" :header="headerOf(paper, index)" />
         </div>
       </template>
-      <template v-if="showKey">
+      <template v-if="keys.length">
+        <div v-for="(paper, index) in keys" :key="`form-key-${index}`" class="form-block">
+          <PaperSheet :paper="paper" :header="keyHeader(paper)" show-key hide-sheet />
+        </div>
+      </template>
+      <template v-else-if="showKey">
         <div v-for="(paper, index) in papers" :key="`key-${index}`" class="form-block">
           <PaperSheet :paper="paper" :header="headerOf(paper, index)" show-key hide-sheet :modified="modified && index === 0" />
           <AnswerSheet v-if="bubble && hasMcq(paper)" :paper="paper" :header="headerOf(paper, index)" answers />

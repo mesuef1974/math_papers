@@ -810,6 +810,8 @@ class PrintPayload(PdfIn):
     students: list[Annotated[str, Field(max_length=120)]] = Field([], max_length=MAX_BUNDLE_PAPERS)
     # رمز ورقة كل طالب بترتيب `papers` (M7.1 ب، على ورقته لا مفتاحها)؛ فارغة لما لا رمز له
     codes: list[SheetCodeOut] = Field([], max_length=MAX_BUNDLE_PAPERS)
+    # مفتاح كل نموذج استُعمل مرة بعد نسخ الطلاب من ورقة محفوظة (M7.1 ب2) بلا اسم؛ فارغة لغيرها
+    keys: list[PaperOut] = Field([], max_length=MAX_FORMS)
     # باقة الحصة (يبنيها الخادم من لقطاتها المحفوظة): بلا أوراق `papers`
     papers: list[PaperOut] = Field([], max_length=MAX_BUNDLE_PAPERS)
     package: PackagePrintOut | None = None
@@ -819,6 +821,8 @@ class PrintPayload(PdfIn):
     def max_papers(self) -> int:
         if self.codes and len(self.codes) != len(self.students):
             raise ValueError("الرموز لأوراق الطلاب بأسمائهم وحدها")
+        if self.keys and not self.students:
+            raise ValueError("مفاتيح النماذج لنسخ الطلاب وحدها")
         if not self.students:
             return super().max_papers()
         if len(self.students) != len(self.papers):

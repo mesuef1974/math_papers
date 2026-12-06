@@ -19,7 +19,7 @@ watch(
 onBeforeUnmount(() => cards.reset());
 
 function download(format: CardsFormat) {
-  void cards.download(props.course, props.lesson, props.k, props.section, format);
+  void cards.download({ course: props.course, lesson: props.lesson, k: props.k, section: props.section }, format);
 }
 </script>
 

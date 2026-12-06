@@ -60,12 +60,13 @@ from apps.core.middleware import request_id_of
 from apps.core.services import record_audit
 from apps.curriculum.models import AssessmentSlot
 from apps.papers import pdf
+from apps.papers import selectors as paper_selectors
 from apps.papers import services as paper_services
 from apps.papers.access import TeacherAuth
 from apps.papers.api import GraphOut, PdfJobOut
 from apps.papers.domain.item_bank import OPTION_COUNT
 
-from . import cover_pack, exit_cards, package_build, selectors, services, weekly_report
+from . import cover_pack, exit_cards, package_build, selectors, services, student_copies, weekly_report
 from .domain.calendar_engine import PlanningError
 from .domain.deck import DeckError
 from .domain.guardian_report import WeekError
@@ -80,6 +81,7 @@ from .tasks import (
     build_guardian_report_task,
     build_lesson_package_task,
     build_period_deck_task,
+    build_student_copies_task,
 )
 
 logger = logging.getLogger(__name__)
@@ -1365,6 +1367,53 @@ def request_exit_cards(request: HttpRequest, course: str, lesson: str, k: int, p
         build_exit_cards_task.delay(meta["id"], request.user.pk, course, lesson, k, section)
     except Exception as error:  # noqa: BLE001 — الوسيط لا يُبلغ: النوع وحده، والمهمة تُعلَّم فاشلة
         logger.error("تعذّر طلب بطاقات الخروج: %s", type(error).__name__)
+        pdf.fail_job(meta["id"])
+    return Status(202, pdf.job_status(request.user.pk, meta["id"]) or meta)
+
+
+# ───── نسخ الطلاب من اختبار قصير محفوظ برموزها (M7.1 ب2، قرار المالك 2026-12-06) ─────
+
+COPIES_UNAVAILABLE = "نسخ الطلاب غير متاحة الآن: خدمة المهام الخلفية (Redis) غير مفعّلة على الخادم"
+
+
+class StudentCopiesIn(Schema):
+    section: str = Field(max_length=40)
+    form: Literal["A", "B", "alternate"] = "A"  # أ للجميع، ب للجميع، تناوب بترتيب رقم القيد
+    format: Literal["pdf", "docx"] = "pdf"
+
+
+@router.post("saved/{int:pk}/copies", response={202: PdfJobOut})
+def request_student_copies(request: HttpRequest, pk: int, payload: StudentCopiesIn):
+    """نسخة من الاختبار القصير المحفوظ لكل طالب في شعبة المعلم باسمه ورمز ورقته، بالنموذج المختار، ثم مفتاح كل نموذج:
+    مهمة ملف يبنيها العامل ويستطلعها المعلم بمسارات /pdf نفسها (الجارية للطلب نفسه تُعاد). 403 لشعبة ليست له قبل أي
+    قراءة أخرى، و404 لورقة ليست له، و422 لغير الاختبار القصير، و503 بلا وسيط؛ وسبب تعذّر البناء (نموذج ب لا تبنيه
+    المولّدات الحالية) رسالة المهمة نفسها. سجل التدقيق النموذج والصيغة وعدد النسخ بلا اسم."""
+    target = student_copies.target(pk, payload.section.strip())
+    with _section_errors(request, "copies", target):
+        section, _ = selectors.owned_roster(request.user, payload.section)
+    row = paper_selectors.saved_paper(request.user, pk)
+    if row is None:
+        raise HttpError(404, student_copies.GONE)
+    if row.kind not in paper_services.COPY_KINDS:
+        raise HttpError(422, paper_services.COPY_KIND_ONLY)
+    _require_package_worker(COPIES_UNAVAILABLE)
+    try:
+        meta, new = student_copies.start(request.user, pk, row.title, section, payload.form, payload.format)
+    except pdf.UnavailableError as error:
+        raise HttpError(503, str(error)) from error
+    if not new:  # مهمة الورقة والشعبة والنموذج والصيغة نفسها جارية: تُستطلع هي
+        return Status(202, meta)
+    record_audit(
+        action="copies.request",
+        actor=request.user,
+        target=student_copies.target(pk, section),
+        payload={"form": payload.form, "format": payload.format},
+        request_id=request_id_of(request),
+    )
+    try:
+        build_student_copies_task.delay(meta["id"], request.user.pk, pk, section, payload.form)
+    except Exception as error:  # noqa: BLE001 — الوسيط لا يُبلغ: النوع وحده، والمهمة تُعلَّم فاشلة
+        logger.error("تعذّر طلب نسخ الطلاب: %s", type(error).__name__)
         pdf.fail_job(meta["id"])
     return Status(202, pdf.job_status(request.user.pk, meta["id"]) or meta)
 

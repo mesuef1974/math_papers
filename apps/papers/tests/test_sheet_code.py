@@ -9,11 +9,13 @@ import pytest
 import segno
 
 from apps.papers import sheet_code
-from apps.papers.sheet_code import InvalidSheetCodeError, SheetRecipe, StudentSheet
+from apps.papers.sheet_code import InvalidSheetCodeError, SavedCopy, SheetRecipe, StudentSheet
 
 GENERATOR = "a1b2c3d4e5f6"  # pragma: allowlist secret — بصمة مولّد مختلقة للاختبار لا سرّ
 RECIPE = SheetRecipe("exit", "g10-s1", "3.1", 2, 3, 123456, 987, GENERATOR, "vertex_from_graph")
 REMEDIAL = StudentSheet("remedial", "g12-sci-s2", "4.2", 987, GENERATOR)
+DIGEST = "0f1e2d3c4b5a"  # pragma: allowlist secret — بصمة نسخة مختلقة للاختبار لا سرّ
+COPY = SavedCopy("quiz", 17, "B", 987, GENERATOR, DIGEST)
 
 
 def test_code_round_trips_the_recipe():
@@ -40,6 +42,28 @@ def test_remedial_code_identifies_student_and_sheet_only():
     assert sheet_code.find_codes(f"{exit_code}\nسالم\n{code}") == [exit_code, code]
     with pytest.raises(InvalidSheetCodeError):
         sheet_code.decode(code.replace("/987/", "/988/", 1))
+
+
+def test_saved_copy_code_identifies_paper_form_student_and_print():
+    """نسخة الطالب من ورقة محفوظة (M7.1 ب2): تخطيطها الثالث رقم الورقة والنموذج والطالب وبصمتا المولّد والنسخة."""
+    code = sheet_code.encode(COPY)
+    assert code.rsplit(":", 1)[0] == f"3/Q/17/B/987/{GENERATOR}/{DIGEST}"
+    assert sheet_code.decode(code) == COPY
+    remedial = sheet_code.encode(REMEDIAL)
+    assert sheet_code.find_codes(f"{remedial}\nسالم\n{code}") == [remedial, code]
+    for tampered in (
+        code.replace("/B/", "/A/", 1),  # نموذج آخر
+        code.replace("/17/", "/18/", 1),  # ورقة أخرى
+        code.replace(f"/{DIGEST}:", "/0f1e2d3c4b5b:", 1),  # نسخة أخرى  pragma: allowlist secret
+    ):
+        with pytest.raises(InvalidSheetCodeError):
+            sheet_code.decode(tampered)
+    for bad in (
+        SavedCopy("quiz", 17, "C", 987, GENERATOR, DIGEST),
+        SavedCopy("exit", 17, "A", 987, GENERATOR, DIGEST),
+    ):
+        with pytest.raises(ValueError):
+            sheet_code.encode(bad)
 
 
 @pytest.mark.parametrize(

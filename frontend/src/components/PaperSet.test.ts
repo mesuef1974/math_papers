@@ -134,4 +134,35 @@ describe("PaperSet", () => {
     const plain = mount(PaperSet, { props: { papers: [paper("A")], header, showKey: true } });
     expect(plain.findAll("[data-test='sheet-code']")).toHaveLength(0);
   });
+
+  it("نسخ الطلاب من ورقة محفوظة: نموذج كل نسخة مع الاسم، ثم مفتاح كل نموذج مرة بلا اسم (M7.1 ب2)", () => {
+    const quiz = (form: "A" | "B"): Paper => ({ ...paper(form), kind: "quiz" });
+    const NAMES = ["سالم المري", "مريم الكواري", "نورة السادة"];
+    const codes = ["A", "B", "A"].map((form, i) => ({
+      code: `3/Q/17/${form}/${i + 7}/a1b2c3d4e5f6/0f1e2d3c4b5a:${"C".repeat(22)}`,
+      qr: ["101", "010", "101"],
+    }));
+    const wrapper = mount(PaperSet, {
+      props: {
+        papers: [quiz("A"), quiz("B"), quiz("A")],
+        header,
+        showKey: false,
+        students: NAMES,
+        codes,
+        keys: [quiz("A"), quiz("B")],
+      },
+    });
+    const sheets = wrapper.findAll(".sheet:not(.answer-key):not(.answer-sheet)");
+    expect(sheets).toHaveLength(3);
+    const formOf = (el: (typeof sheets)[number]) => {
+      const pair = el.findAll(".paper-header dt").findIndex((d) => d.text() === "النموذج");
+      return pair < 0 ? "" : el.findAll(".paper-header dd")[pair].text();
+    };
+    expect(sheets.map(formOf)).toEqual(["أ", "ب", "أ"]);
+    expect(sheets.map((s, i) => s.text().includes(NAMES[i]))).toEqual([true, true, true]);
+    const keys = wrapper.findAll(".answer-key");
+    expect(keys).toHaveLength(2); // مفتاح كل نموذج مرة لا مفتاح كل نسخة
+    expect(keys.map((k) => NAMES.some((name) => k.text().includes(name)))).toEqual([false, false]);
+    expect(wrapper.findAll(".answer-key [data-test='sheet-code']")).toHaveLength(0);
+  });
 });
