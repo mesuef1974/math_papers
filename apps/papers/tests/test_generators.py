@@ -865,6 +865,51 @@ def assert_binomial_setup(c):
     assert reason not in c["wrongs"]
 
 
+def normal_probability(mu, sigma, low, high):
+    """$P(low<X<high)$ بدالة التوزيع التراكمي في mpmath (لا جدول ولا `statistics`)، وNone لما لا حد له."""
+    below = mpmath.ncdf(high, mu, sigma) if high is not None else mpmath.mpf(1)
+    above = mpmath.ncdf(low, mu, sigma) if low is not None else mpmath.mpf(0)
+    return float(below - above)
+
+
+def assert_normal(c):
+    """التوزيع الطبيعي من معطيات السؤال: الوسط والتباين ومعامل تحويل وحدة السؤال إلى وحدة التوزيع.
+
+    فترة القاعدة التجريبية بعدد الانحرافات الذي تعطي نسبته الدالة التراكمية الدقيقة، والنسبة المئوية بنصف نقطة
+    مئوية من الدقيقة (القاعدة التجريبية تقريب)، والاحتمال بثلاث وحدات من منزلته الرابعة (تقريب مدخلات الجدول)،
+    والقيمة من احتمالها بالبحث الثنائي على الدالة التراكمية لا بالجدول، بتسامح يغطي فرق درجة الجدول؛ وكل مشتتّ خارج
+    التسامح."""
+    space, ask = c["space"], c["ask"]
+    mu, var, scale = space["mu"], space["var"], space["scale"]
+    sigma = math.isqrt(var)
+    assert sigma * sigma == var
+    kind = ask[0]
+    if kind == "interval":
+        (k,) = (k for k in (1, 2, 3) if abs(100 * normal_probability(0, 1, -k, k) - float(ask[1])) < 0.5)
+        expected = (mu - k * sigma, mu + k * sigma)
+        assert tuple(c["value"]) == expected, (c["value"], expected)
+        assert all(tuple(w) != expected for w in c["wrongs"])
+        return
+    if kind == "inverse":
+        target = float(ask[1]) if ask[2] == "lt" else 1 - float(ask[1])
+        low, high = mu - 10 * sigma, mu + 10 * sigma
+        for _ in range(100):
+            middle = (low + high) / 2
+            low, high = (middle, high) if mpmath.ncdf(middle, mu, sigma) < target else (low, middle)
+        exact, tolerance = low, 0.01 * sigma + 0.5 * 10 ** -c["digits"] + 1e-9
+    else:
+        bounds = [None if v is None else float(v) * scale for v in ask[1:]]
+        inside = normal_probability(mu, sigma, *bounds)
+        exact, tolerance = {
+            "pct": (100 * inside, 0.6),
+            "prob": (inside, 3e-4),
+            "outside": (1 - inside, 3e-4),
+        }[kind]
+    assert abs(float(c["value"]) - exact) <= tolerance, (c["value"], exact)
+    for wrong in c["wrongs"]:
+        assert abs(float(wrong) - exact) > tolerance, (wrong, exact)
+
+
 def samples(low, high, count=801):
     low, high = float(low), float(high)
     return [low + (high - low) * i / (count - 1) for i in range(count)]
@@ -2457,6 +2502,7 @@ CHECKS = {
     "discrete": assert_discrete,
     "binomial": assert_binomial,
     "binomial_setup": assert_binomial_setup,
+    "normal": assert_normal,
 }
 
 
@@ -2883,7 +2929,7 @@ def test_grade12_second_semester_has_generators_for_units_four_to_eight():
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
     unit_seven = {"7.1", "7.2", "7.3", "7.4"}
-    unit_eight = {"8.1", "8.2", "8.3"}
+    unit_eight = {"8.1", "8.2", "8.3", "8.4"}
     assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven | unit_eight
 
 

@@ -7,7 +7,9 @@
 المقرَّبة يذكر السؤال منزلتها، ويُفحص الجواب بنصف وحدة منها.
 
 الترميز: الاحتمال $P(X=x)$ و$P(X\\ge c)$، والتوزيع في سطر واحد بدل الجدول (الجدول لا يُعرض في نص الشرائح)،
-والتوافيق ${}_{n}C_{r}$، والكسور لاحتمالات العدّ والكسور العشرية للاحتمالات المعطاة عشريًا.
+والتوافيق ${}_{n}C_{r}$، والكسور لاحتمالات العدّ والكسور العشرية للاحتمالات المعطاة عشريًا. والتوزيع الطبيعي
+$X\\sim N(\\mu, \\sigma^{2})$ (الثاني التباين)، واحتمالاته من جدول المساحات $P(Z<z)$ بأربع منازل لدرجة بمنزلتين كما
+يقرؤه الطالب، فيُفحص بتسامح يغطي تقريب مدخلاته، والنسبة المئوية نصًّا بلا صيغة (`\\%` لا يُحوَّل في الشرائح).
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import partial
 from itertools import combinations
+from statistics import NormalDist
 from typing import Any
 
 from apps.curriculum.courses import GRADE12_S2_SLUG
@@ -1314,17 +1317,19 @@ def pmf_text(n: int, p: F, k: int) -> str:
     return f"{{}}_{{{n}}}C_{{{k}}}({dec(p)})^{{{k}}}({dec(q)})^{{{n - k}}}"
 
 
-def rounded_pick(value: F, pool: Pairs, digits: int = 4) -> tuple[F, Pairs, Made] | None:
-    """الجواب والمشتتات مقرّبة لـ digits منزلة، والمشتتات تبعد عن الجواب وعن بعضها أربع وحدات من منزلته على الأقل."""
+def rounded_pick(
+    value: F, pool: Pairs, digits: int = 4, units: int = 4, text: Callable[[Any], str] | None = None
+) -> tuple[F, Pairs, Made] | None:
+    """الجواب والمشتتات مقرّبة لـ digits منزلة، والمشتتات تبعد عن الجواب وعن بعضها units وحدة من منزلته على الأقل."""
     shown = half_up(value, digits)
     if not F(1, 1000) <= shown <= F(999, 1000):  # احتمال يقرب من 0 أو 1 يُكتب أصفارًا أو 1 بعد التقريب
         return None
     unit = 10.0**-digits
     pool = tuple((kind, half_up(v, digits)) for kind, v in pool)
-    pairs = choose_wrongs(shown, pool, apart=4 * unit, valid=lambda v: F(1, 1000) <= v <= F(999, 1000))
+    pairs = choose_wrongs(shown, pool, apart=units * unit, valid=lambda v: F(1, 1000) <= v <= F(999, 1000))
     if pairs is None:
         return None
-    made = pick(shown, pairs, lambda v: mathed(dec(v)), apart=4 * unit)
+    made = pick(shown, pairs, text or (lambda v: mathed(dec(v))), apart=units * unit)
     return (shown, pairs, made) if made else None
 
 
@@ -1631,4 +1636,678 @@ def binomial_at_least_complement(rng: random.Random) -> Problem:
         steps,
         "R",
         check("binomial", binomial_space(n, p), ["ge", k], shown, pairs, digits=4),
+    )
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# الدرس 8.4: التوزيع الطبيعي
+
+STANDARD = NormalDist()
+TENTH = "مقرّبًا لأقرب جزء من عشرة"
+TABLE_UNITS = 20  # المشتتّ يبعد عن الجواب عشرين وحدة من منزلته الرابعة: أبعد كثيرًا من خطأ تقريب مدخلات الجدول
+TABLE_ROWS = tuple(F(m, 100) for m in range(-349, 350))
+TENTH_STEP, Z_LOW, Z_HIGH = F(1, 10), F(1, 10), F(5, 2)  # فروق القيم عن الوسط ومدى درجاتها المعيارية
+
+
+def four(value: Any) -> str:
+    """احتمال بأربع منازل ثابتة كما في الجدول: 0.6700 لا 0.67."""
+    value = F(value)
+    return format(Decimal(value.numerator) / Decimal(value.denominator), ".4f")
+
+
+def table(z: F) -> F:
+    """قيمة جدول التوزيع الطبيعي المعياري $P(Z<z)$ بأربع منازل لدرجة معيارية بمنزلتين، والسالبة بالتناظر
+    $1-P(Z<|z|)$ كما يحسبها الطالب."""
+    if z < 0:
+        return 1 - table(-z)
+    return half_up(F(STANDARD.cdf(float(z))), 4)
+
+
+TABLE = {z: table(z) for z in TABLE_ROWS}
+
+
+def table_z(p: F) -> F | None:
+    """الدرجة المعيارية التي قيمتها في الجدول أقرب إلى p، أو None إن لم ينفرد بالقرب مدخل (كـ 0.95 بين 1.64
+    و1.65)، فلا يُسأل عنها."""
+    ranked = sorted(TABLE_ROWS, key=lambda z: abs(TABLE[z] - p))
+    first, second = (abs(TABLE[z] - p) for z in ranked[:2])
+    return ranked[0] if second > first else None
+
+
+# النسب المئوية التي يُسأل عن القيمة دونها أو فوقها: ما ينفرد فيه مدخل الجدول الأقرب وحده
+INVERSE_Z = {
+    pct: z
+    for pct in (1, 2.5, 5, 10, 15, 20, 25, 30, 40, 60, 70, 75, 80, 85, 90, 95, 97.5, 99)
+    if (z := table_z(F(pct) / 100)) is not None
+}
+
+# النسب التراكمية للقاعدة التجريبية دون $\mu+m\sigma$، ونسب المساحات بين علامات σ المتتالية
+EMPIRICAL = {1: F(68), 2: F(95), 3: F(997, 10)}
+CUMULATIVE = {-3: F(15, 100), -2: F(5, 2), -1: F(16), 0: F(50), 1: F(84), 2: F(195, 2), 3: F(9985, 100)}
+BANDS = {
+    -4: F(15, 100),
+    -3: F(235, 100),
+    -2: F(27, 2),
+    -1: F(34),
+    0: F(34),
+    1: F(27, 2),
+    2: F(235, 100),
+    3: F(15, 100),
+}
+
+# مقادير تتبع توزيعًا طبيعيًا: الوصف ووسطه الممكن وانحرافه المعياري الممكن (ووسطه أكبر من ثلاثة انحرافات)
+NORMAL_SUBJECTS = (
+    ("أطوال نباتات بالسنتيمتر", range(30, 91, 5), (2, 3, 4, 5, 6)),
+    ("درجات طلاب في اختبار", range(50, 81, 5), (4, 5, 6, 8, 10)),
+    ("كتل ثمار تفاح بالجرام", range(150, 251, 10), (5, 8, 10, 12, 15)),
+    ("أزمنة رحلة يومية بالدقائق", range(20, 61, 5), (2, 3, 4, 5, 6)),
+)
+# مقادير بوحدة والسؤال بوحدة أكبر: الوصف ورمز الوحدتين ومعامل التحويل وأكثر منازل القيمة بالوحدة الكبرى
+UNIT_CONTEXTS = (
+    ("أطوال طلاب بالسنتيمتر", "سم", "م", 100, 2, range(160, 181, 2), (4, 5, 8, 10)),
+    ("أطوال حبال بالسنتيمتر", "سم", "م", 100, 2, range(200, 301, 10), (5, 10, 20, 25)),
+    ("كتل علب بالجرام", "جم", "كجم", 1000, 3, range(400, 601, 20), (10, 20, 25, 40)),
+    ("سعات قوارير بالمليلتر", "مل", "لتر", 1000, 3, range(480, 521, 5), (4, 5, 8, 10)),
+    ("أزمنة سباق بالثواني", "ث", "دقيقة", 60, 2, range(120, 301, 30), (10, 12, 15, 20, 30)),
+)
+
+
+def normal_text(mu: Any, var: Any) -> str:
+    return rf"X\sim N({dec(mu)}, {dec(var)})"
+
+
+def normal_setting(rng: random.Random) -> tuple[str, int, int]:
+    subject, mus, sigmas = rng.choice(NORMAL_SUBJECTS)
+    return subject, rng.choice(mus), rng.choice(sigmas)
+
+
+def intro(subject: str, mu: int, s: int) -> str:
+    return f"{subject}: ${normal_text(mu, s * s)}$."
+
+
+def normal_space(mu: int, s: int, scale: int = 1) -> dict[str, Any]:
+    return {"mu": mu, "var": s * s, "scale": scale}
+
+
+def sigma_step(s: int) -> str:
+    return f"$\\sigma=\\sqrt{{{s * s}}}={s}$"
+
+
+def offsets(s: int, step: F = TENTH_STEP, low: F = Z_LOW, high: F = Z_HIGH) -> list[F]:
+    """فروق موجبة عن الوسط (مضاعفات step) درجتها المعيارية بمنزلتين على الأكثر بين low وhigh."""
+    found = []
+    for i in range(1, int(high * s / step) + 1):
+        z = step * i / s
+        digits = places(z)
+        if digits is not None and digits <= 2 and low <= z <= high:
+            found.append(step * i)
+    return found
+
+
+def below_text(z: F) -> str:
+    """$P(Z<z)$ من الجدول، والدرجة السالبة بالتناظر."""
+    if z < 0:
+        return f"P(Z<{dec(z)})=1-P(Z<{dec(-z)})=1-{four(TABLE[-z])}={four(TABLE[z])}"
+    return f"P(Z<{dec(z)})={four(TABLE[z])}"
+
+
+def above_text(z: F) -> str:
+    """$P(Z>z)$ بالمتممة، والدرجة السالبة بالتناظر."""
+    if z < 0:
+        return f"P(Z>{dec(z)})=P(Z<{dec(-z)})={four(TABLE[-z])}"
+    return f"P(Z>{dec(z)})=1-P(Z<{dec(z)})=1-{four(TABLE[z])}={four(1 - TABLE[z])}"
+
+
+def z_step(x: Any, mu: int, s: int, z: F) -> str:
+    return f"$z=\\frac{{{dec(x)}-{mu}}}{{{s}}}={dec(z)}$"
+
+
+def near_row(z: F, shift: F) -> F | None:
+    """درجة صف مجاور في الجدول (قراءة صف خاطئ)، أو None خارجه."""
+    moved = z + shift
+    return moved if moved in TABLE and moved != 0 else None
+
+
+def side_value(z: F, side: str) -> F:
+    return TABLE[z] if side == "lt" else 1 - TABLE[z]
+
+
+@unit8("8.4", example=1)
+def empirical_interval(rng: random.Random) -> Problem:
+    """فترة القاعدة التجريبية: σ جذر التباين، و68% و95% و99.7% على بعد σ و2σ و3σ من الوسط."""
+
+    def build() -> tuple | None:
+        subject, mu, s = normal_setting(rng)
+        k = rng.choice((1, 2, 3))
+        value = (F(mu - k * s), F(mu + k * s))
+        pool = [("square", (F(mu - k * s * s), F(mu + k * s * s)))]
+        pool += [("nearby", (F(mu - j * s), F(mu + j * s))) for j in (k - 1, k + 1) if j in EMPIRICAL]
+        pool += [("partial", (F(mu), F(mu + k * s))), ("direction", (F(mu - k * s), F(mu)))]
+        pairs = choose_wrongs(value, tuple(pool), valid=lambda v: v[0] >= 0)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: f"$[{dec(v[0])}, {dec(v[1])}]$")
+        return (subject, mu, s, k, value, pairs, made) if made else None
+
+    subject, mu, s, k, value, pairs, made = retry(build)
+    times = "" if k == 1 else str(k)
+    steps = (
+        f"$\\mu={mu}$، و{sigma_step(s)}",
+        f"نحو {dec(EMPIRICAL[k])}% من القيم على بعد ${times}\\sigma$ من الوسط",
+        f"$[{mu}-{k}({s}), {mu}+{k}({s})]=[{dec(value[0])}, {dec(value[1])}]$",
+    )
+    return make(
+        "8.4",
+        f"{intro(subject, mu, s)} أوجد بالقاعدة التجريبية فترة تضم نحو {dec(EMPIRICAL[k])}% من القيم.",
+        made,
+        steps,
+        "K",
+        check("normal", normal_space(mu, s), ["interval", EMPIRICAL[k]], value, pairs),
+    )
+
+
+# حدود النسبة بمضاعفات σ عن الوسط (None لما لا حد له)، بلا الحالتين اللتين نسبتهما نصف القيم
+PERCENT_CASES = tuple(
+    (low, high)
+    for low in (None, -3, -2, -1, 0, 1, 2, 3)
+    for high in (-3, -2, -1, 0, 1, 2, 3, None)
+    if (low is None or high is None or low < high) and (low, high) not in ((None, None), (None, 0), (0, None))
+)
+
+
+def cumulative(m: int | None, side: str) -> F:
+    if m is None:
+        return F(0) if side == "low" else F(100)
+    return CUMULATIVE[m]
+
+
+def band_list(low: int | None, high: int | None) -> list[F]:
+    """نسب المساحات بين علامات σ المتتالية من low إلى high (والذيل بعد 3σ)."""
+    start, stop = -4 if low is None else low, 4 if high is None else high
+    return [BANDS[j] for j in range(start, stop)]
+
+
+def mark(m: int) -> str:
+    return {0: r"\mu", 1: r"\mu+\sigma", -1: r"\mu-\sigma"}.get(
+        m, rf"\mu{'+' if m > 0 else '-'}{abs(m)}\sigma"
+    )
+
+
+@unit8("8.4", example=1)
+def empirical_percent(rng: random.Random) -> Problem:
+    """النسبة المئوية لقيم بين حدين على بعد مضاعفات σ من الوسط (أو في ذيل) بجمع مساحات القاعدة التجريبية."""
+
+    def build() -> tuple | None:
+        subject, mu, s = normal_setting(rng)
+        low, high = rng.choice(PERCENT_CASES)
+        below = cumulative(high, "high")
+        value = below - cumulative(low, "low")
+        pool = [("direction", 100 - value)]
+        if low is not None and high is not None and low < 0 < high:
+            pool.append(("partial", below - 50))
+        pool += [("concept", EMPIRICAL[abs(m)]) for m in (low, high) if m]
+        if high is not None and high + 1 <= 3:
+            pool.append(("nearby", cumulative(high + 1, "high") - cumulative(low, "low")))
+        if low is not None and low - 1 >= -3:
+            pool.append(("nearby", below - cumulative(low - 1, "low")))
+        if high is not None and high - 1 >= -3 and (low is None or high - 1 > low):
+            pool.append(("nearby", cumulative(high - 1, "high") - cumulative(low, "low")))
+        pairs = choose_wrongs(value, tuple(pool), apart=1.5, valid=lambda v: 0 < v < 100)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: f"{dec(v)}%", apart=1.5)
+        return (subject, mu, s, low, high, value, pairs, made) if made else None
+
+    subject, mu, s, low, high, value, pairs, made = retry(build)
+    low_x = None if low is None else F(mu + low * s)
+    high_x = None if high is None else F(mu + high * s)
+    if low_x is None:
+        phrase = f"الأقل من {dec(high_x)}"
+    elif high_x is None:
+        phrase = f"الأكبر من {dec(low_x)}"
+    else:
+        phrase = f"بين {dec(low_x)} و{dec(high_x)}"
+    marks = "، و".join(f"${dec(x)}={mark(m)}$" for x, m in ((low_x, low), (high_x, high)) if m is not None)
+    bands = band_list(low, high)
+    steps = (
+        f"{sigma_step(s)}، و{marks}",
+        "نسب المساحات بين علامات $\\sigma$ المتتالية من الوسط 34% ثم 13.5% ثم 2.35% ثم 0.15%",
+        f"النسبة ${'+'.join(dec(b) for b in bands)}={dec(value)}$، أي {dec(value)}%",
+    )
+    return make(
+        "8.4",
+        f"{intro(subject, mu, s)} أوجد بالقاعدة التجريبية النسبة المئوية للقيم {phrase}.",
+        made,
+        steps,
+        "A",
+        check("normal", normal_space(mu, s), ["pct", low_x, high_x], value, pairs),
+    )
+
+
+Z_INTRO = "$Z$ متغير طبيعي معياري."
+
+
+def z_pick(value: F, pool: list[tuple[str, F | None]]) -> tuple[F, Pairs, Made] | None:
+    kept = tuple((k, v) for k, v in pool if v is not None)
+    return rounded_pick(value, kept, units=TABLE_UNITS, text=lambda v: mathed(four(v)))
+
+
+@unit8("8.4", example=2)
+def standard_normal_below(rng: random.Random) -> Problem:
+    """$P(Z<z)$ لدرجة موجبة قراءةً مباشرة من جدول المساحات."""
+
+    def build() -> tuple | None:
+        z = F(rng.randint(10, 299), 100)
+        value = TABLE[z]
+        tenths, hundredths = divmod(int(z * 100) % 100, 10)
+        swapped = F(int(z) * 100 + hundredths * 10 + tenths, 100)
+        up, down = near_row(z, F(1, 10)), near_row(z, F(-1, 10))
+        pool = [
+            ("direction", 1 - value),
+            ("concept", value - F(1, 2)),
+            ("swap", TABLE[swapped] if swapped != z else None),
+            ("nearby", TABLE[up] if up is not None else None),
+            ("nearby", TABLE[down] if down is not None else None),
+        ]
+        found = z_pick(value, pool)
+        return (z, *found) if found else None
+
+    z, shown, pairs, made = retry(build)
+    steps = (
+        f"$P(Z<{dec(z)})$ المساحة يسار ${dec(z)}$ تحت المنحنى، وتُقرأ من الجدول",
+        f"${below_text(z)}$",
+    )
+    return make(
+        "8.4",
+        f"{Z_INTRO} أوجد $P(Z<{dec(z)})$ {FOUR}.",
+        made,
+        steps,
+        "K",
+        check("normal", normal_space(0, 1), ["prob", None, z], shown, pairs, digits=4),
+    )
+
+
+@unit8("8.4", example=2)
+def standard_normal_tail(rng: random.Random) -> Problem:
+    """ذيل التوزيع المعياري بالمتممة $P(Z>z)=1-P(Z<z)$ أو بالتناظر $P(Z<-z)=P(Z>z)$."""
+
+    def build() -> tuple | None:
+        z = F(rng.randint(10, 299), 100)
+        case = rng.choice(("gt", "lt_negative", "gt_negative"))
+        value = TABLE[z] if case == "gt_negative" else 1 - TABLE[z]
+        up = near_row(z, F(1, 10))
+        pool = [
+            ("direction", 1 - value),
+            ("concept", abs(TABLE[z] - F(1, 2))),
+            ("nearby", (TABLE[up] if case == "gt_negative" else 1 - TABLE[up]) if up is not None else None),
+            ("sign", F(1, 2) + value if value < F(1, 2) else None),
+        ]
+        found = z_pick(value, pool)
+        return (z, case, *found) if found else None
+
+    z, case, shown, pairs, made = retry(build)
+    if case == "gt":
+        asked, low, high = f"P(Z>{dec(z)})", z, None
+        steps = ("المتممة: المساحة يمين $z$ تساوي واحدًا ناقص المساحة يساره", f"${above_text(z)}$")
+    elif case == "lt_negative":
+        asked, low, high = f"P(Z<{dec(-z)})", None, -z
+        steps = (
+            f"التناظر حول الصفر: $P(Z<{dec(-z)})=P(Z>{dec(z)})$",
+            f"${above_text(z)}$",
+        )
+    else:
+        asked, low, high = f"P(Z>{dec(-z)})", -z, None
+        steps = (f"التناظر حول الصفر: $P(Z>{dec(-z)})=P(Z<{dec(z)})$", f"${below_text(z)}$")
+    return make(
+        "8.4",
+        f"{Z_INTRO} أوجد ${asked}$ {FOUR}.",
+        made,
+        steps,
+        "A",
+        check("normal", normal_space(0, 1), ["prob", low, high], shown, pairs, digits=4),
+    )
+
+
+def two_rows(rng: random.Random) -> tuple[F, F]:
+    """درجتان معياريتان a<b بمنزلتين بينهما 0.2 على الأقل، على جانبي الصفر أو في جانب واحد."""
+    while True:
+        a, b = sorted(F(rng.randint(10, 280), 100) * rng.choice((1, -1)) for _ in range(2))
+        if b - a >= F(1, 5):
+            return a, b
+
+
+@unit8("8.4", example=2)
+def standard_normal_between(rng: random.Random) -> Problem:
+    """$P(a<Z<b)=P(Z<b)-P(Z<a)$ من الجدول، والدرجة السالبة بالتناظر."""
+
+    def build() -> tuple | None:
+        a, b = two_rows(rng)
+        value = TABLE[b] - TABLE[a]
+        up = near_row(b, F(1, 10))
+        pool = [
+            ("partial", TABLE[b]),
+            ("sign", TABLE[b] - TABLE[-a]),
+            ("direction", 1 - value),
+            ("nearby", TABLE[up] - TABLE[a] if up is not None else None),
+            ("formula", TABLE[b] + TABLE[a]),
+        ]
+        found = z_pick(value, pool)
+        return (a, b, *found) if found else None
+
+    a, b, shown, pairs, made = retry(build)
+    steps = (
+        f"$P({dec(a)}<Z<{dec(b)})=P(Z<{dec(b)})-P(Z<{dec(a)})$",
+        f"${below_text(b)}$، و${below_text(a)}$",
+        f"$P({dec(a)}<Z<{dec(b)})={four(TABLE[b])}-{four(TABLE[a])}={four(shown)}$",
+    )
+    return make(
+        "8.4",
+        f"{Z_INTRO} أوجد $P({dec(a)}<Z<{dec(b)})$ {FOUR}.",
+        made,
+        steps,
+        "A",
+        check("normal", normal_space(0, 1), ["prob", a, b], shown, pairs, digits=4),
+    )
+
+
+@unit8("8.4", example=2)
+def standard_normal_midpoint(rng: random.Random) -> Problem:
+    """درجة بثلاث منازل آخرها 5 بين صفين في الجدول: الاحتمال متوسط قيمتيهما، والذيل بالمتممة."""
+
+    def build() -> tuple | None:
+        m = rng.randint(10, 199)
+        lower, upper = F(m, 100), F(m + 1, 100)
+        z = (lower + upper) / 2
+        side = rng.choice(("lt", "gt"))
+        average = (TABLE[lower] + TABLE[upper]) / 2
+        value = average if side == "lt" else 1 - average
+        truncated = F(m // 10, 10)
+        up = near_row(upper, F(1, 10))
+        pool = [
+            ("nearby", side_value(lower, side)),
+            ("nearby", side_value(upper, side)),
+            ("direction", 1 - value),
+            ("partial", side_value(truncated, side) if truncated in TABLE else None),
+            ("concept", average - F(1, 2)),
+            ("nearby", side_value(up, side) if up is not None else None),
+        ]
+        found = z_pick(value, pool)
+        return (z, lower, upper, side, average, *found) if found else None
+
+    z, lower, upper, side, average, shown, pairs, made = retry(build)
+    middle = f"P(Z<{dec(z)})\\approx\\frac{{{four(TABLE[lower])}+{four(TABLE[upper])}}}{{2}}={dec(average)}"
+    steps = [
+        f"${dec(z)}$ بين ${dec(lower)}$ و${dec(upper)}$ في الجدول، فالاحتمال متوسط قيمتيهما",
+        f"${middle}$",
+    ]
+    if side == "gt":
+        steps.append(f"$P(Z>{dec(z)})=1-P(Z<{dec(z)})\\approx 1-{dec(average)}\\approx {four(shown)}$")
+    elif average != shown:
+        steps.append(f"$P(Z<{dec(z)})\\approx {four(shown)}$")
+    op = "<" if side == "lt" else ">"
+    return make(
+        "8.4",
+        f"{Z_INTRO} أوجد $P(Z{op}{dec(z)})$ {FOUR}.",
+        made,
+        tuple(steps),
+        "R",
+        check(
+            "normal",
+            normal_space(0, 1),
+            ["prob", None, z] if side == "lt" else ["prob", z, None],
+            shown,
+            pairs,
+            digits=4,
+        ),
+    )
+
+
+def signed_offset(rng: random.Random, s: int, step: F = TENTH_STEP) -> F:
+    return rng.choice(offsets(s, step)) * rng.choice((1, -1))
+
+
+def variance_z(d: F, s: int) -> F | None:
+    """درجة من يقسم على التباين بدل الانحراف المعياري، مقرّبة لمنزلتين، أو None خارج الجدول."""
+    z = half_up(d / (s * s), 2)
+    return z if z in TABLE and z != 0 else None
+
+
+@unit8("8.4", example=3)
+def normal_below_above(rng: random.Random) -> Problem:
+    """$P(X<x)$ أو $P(X>x)$ لمتغير طبيعي بالدرجة المعيارية $z=\\frac{x-\\mu}{\\sigma}$ ثم الجدول."""
+
+    def build() -> tuple | None:
+        subject, mu, s = normal_setting(rng)
+        d = signed_offset(rng, s)
+        z, side = d / s, rng.choice(("lt", "gt"))
+        value = side_value(z, side)
+        wrong_z, up = variance_z(d, s), near_row(z, F(1, 10))
+        pool = [
+            ("direction", 1 - value),
+            ("square", side_value(wrong_z, side) if wrong_z is not None else None),
+            ("concept", abs(TABLE[z] - F(1, 2))),
+            ("nearby", side_value(up, side) if up is not None else None),
+        ]
+        found = z_pick(value, pool)
+        return (subject, mu, s, mu + d, z, side, *found) if found else None
+
+    subject, mu, s, x, z, side, shown, pairs, made = retry(build)
+    op = "<" if side == "lt" else ">"
+    last = below_text(z) if side == "lt" else above_text(z)
+    steps = (
+        f"{sigma_step(s)}، و{z_step(x, mu, s, z)}",
+        f"$P(X{op}{dec(x)})=P(Z{op}{dec(z)})$",
+        f"${last}$",
+    )
+    return make(
+        "8.4",
+        f"{intro(subject, mu, s)} أوجد $P(X{op}{dec(x)})$ {FOUR}.",
+        made,
+        steps,
+        "A",
+        check(
+            "normal",
+            normal_space(mu, s),
+            ["prob", None, x] if side == "lt" else ["prob", x, None],
+            shown,
+            pairs,
+            digits=4,
+        ),
+    )
+
+
+def two_offsets(rng: random.Random, s: int, step: F = TENTH_STEP) -> tuple[F, F]:
+    """فرقان a<b عن الوسط بدرجتين معياريتين بينهما 0.2 على الأقل."""
+    while True:
+        a, b = sorted(signed_offset(rng, s, step) for _ in range(2))
+        if (b - a) / s >= F(1, 5):
+            return a, b
+
+
+def between_pool(za: F, zb: F, value: F, wrong_a: F | None, wrong_b: F | None) -> list[tuple[str, F | None]]:
+    up = near_row(zb, F(1, 10))
+    return [
+        ("partial", TABLE[zb]),
+        ("sign", TABLE[zb] - TABLE[-za]),
+        ("direction", 1 - value),
+        ("square", TABLE[wrong_b] - TABLE[wrong_a] if wrong_a is not None and wrong_b is not None else None),
+        ("nearby", TABLE[up] - TABLE[za] if up is not None else None),
+    ]
+
+
+@unit8("8.4", example=3)
+def normal_between(rng: random.Random) -> Problem:
+    """$P(a<X<b)$ لمتغير طبيعي بدرجتين معياريتين وفرق قيمتيهما في الجدول."""
+
+    def build() -> tuple | None:
+        subject, mu, s = normal_setting(rng)
+        da, db = two_offsets(rng, s)
+        za, zb = da / s, db / s
+        value = TABLE[zb] - TABLE[za]
+        found = z_pick(value, between_pool(za, zb, value, variance_z(da, s), variance_z(db, s)))
+        return (subject, mu, s, mu + da, mu + db, za, zb, *found) if found else None
+
+    subject, mu, s, a, b, za, zb, shown, pairs, made = retry(build)
+    steps = (
+        f"{sigma_step(s)}، و{z_step(a, mu, s, za)}، و{z_step(b, mu, s, zb)}",
+        f"$P({dec(a)}<X<{dec(b)})=P(Z<{dec(zb)})-P(Z<{dec(za)})$",
+        f"${below_text(zb)}$، و${below_text(za)}$",
+        f"$P({dec(a)}<X<{dec(b)})={four(TABLE[zb])}-{four(TABLE[za])}={four(shown)}$",
+    )
+    return make(
+        "8.4",
+        f"{intro(subject, mu, s)} أوجد $P({dec(a)}<X<{dec(b)})$ {FOUR}.",
+        made,
+        steps,
+        "A",
+        check("normal", normal_space(mu, s), ["prob", a, b], shown, pairs, digits=4),
+    )
+
+
+def unit_setting(rng: random.Random) -> tuple | None:
+    """سياق بوحدتين وقيمتان بالوحدة الكبرى تقابلان فرقين صحيحين عن الوسط، أو None إن طالت منازلهما."""
+    subject, small, large, scale, digits, mus, sigmas = rng.choice(UNIT_CONTEXTS)
+    mu, s = rng.choice(mus), rng.choice(sigmas)
+    da, db = two_offsets(rng, s, step=F(1))
+    a, b = F(mu + da, scale), F(mu + db, scale)
+    if any(places(v) is None or places(v) > digits for v in (a, b)):
+        return None
+    return subject, small, large, scale, mu, s, da, db, a, b
+
+
+def unit_steps(setting: tuple) -> tuple[str, str]:
+    subject, small, large, scale, mu, s, da, db, a, b = setting
+    convert = f"توحيد الوحدات: ${dec(a)}$ {large} $={dec(mu + da)}$ {small}، و${dec(b)}$ {large} $={dec(mu + db)}$ {small}"
+    zs = f"{sigma_step(s)}، و{z_step(mu + da, mu, s, da / s)}، و{z_step(mu + db, mu, s, db / s)}"
+    return convert, zs
+
+
+@unit8("8.4", example=4)
+def normal_units_between(rng: random.Random) -> Problem:
+    """احتمال فترة معطاة بوحدة غير وحدة التوزيع: توحيد الوحدات ثم الدرجتان المعياريتان ثم الجدول."""
+
+    def build() -> tuple | None:
+        setting = unit_setting(rng)
+        if setting is None:
+            return None
+        s, da, db = setting[5], setting[6], setting[7]
+        za, zb = da / s, db / s
+        value = TABLE[zb] - TABLE[za]
+        found = z_pick(value, between_pool(za, zb, value, variance_z(da, s), variance_z(db, s)))
+        return (setting, za, zb, *found) if found else None
+
+    setting, za, zb, shown, pairs, made = retry(build)
+    subject, small, large, scale, mu, s, da, db, a, b = setting
+    steps = (
+        *unit_steps(setting),
+        f"$P({dec(za)}<Z<{dec(zb)})={four(TABLE[zb])}-{four(TABLE[za])}={four(shown)}$",
+    )
+    return make(
+        "8.4",
+        f"{intro(subject, mu, s)} أوجد احتمال أن تكون بين {dec(a)} و{dec(b)} {large} {FOUR}.",
+        made,
+        steps,
+        "R",
+        check("normal", normal_space(mu, s, scale), ["prob", a, b], shown, pairs, digits=4),
+    )
+
+
+@unit8("8.4", example=4)
+def normal_two_tails(rng: random.Random) -> Problem:
+    """احتمال الذيلين $P(X<a)+P(X>b)=1-P(a<X<b)$ بعد توحيد الوحدات."""
+
+    def build() -> tuple | None:
+        setting = unit_setting(rng)
+        if setting is None:
+            return None
+        s, da, db = setting[5], setting[6], setting[7]
+        za, zb = da / s, db / s
+        inside = TABLE[zb] - TABLE[za]
+        value = 1 - inside
+        pool = [
+            ("direction", inside),
+            ("partial", 1 - TABLE[zb]),
+            ("partial", TABLE[za]),
+            ("formula", 2 * (1 - TABLE[zb])),
+            ("sign", 1 - (TABLE[zb] - TABLE[-za])),
+        ]
+        found = z_pick(value, pool)
+        return (setting, za, zb, inside, *found) if found else None
+
+    setting, za, zb, inside, shown, pairs, made = retry(build)
+    subject, small, large, scale, mu, s, da, db, a, b = setting
+    steps = (
+        *unit_steps(setting),
+        f"$P({dec(za)}<Z<{dec(zb)})={four(TABLE[zb])}-{four(TABLE[za])}={four(inside)}$",
+        f"الذيلان متممة الفترة: $1-{four(inside)}={four(shown)}$",
+    )
+    return make(
+        "8.4",
+        f"{intro(subject, mu, s)} أوجد احتمال أن تقل عن {dec(a)} أو تزيد على {dec(b)} {large} {FOUR}.",
+        made,
+        steps,
+        "R",
+        check("normal", normal_space(mu, s, scale), ["outside", a, b], shown, pairs, digits=4),
+    )
+
+
+def inverse_build(rng: random.Random, side: str) -> tuple | None:
+    """القيمة التي يقع دونها (lt) أو فوقها (gt) جزء معلوم: الدرجة من الجدول ثم $\\mu+z\\sigma$ مقرّبة لعُشر."""
+    subject, mu, s = normal_setting(rng)
+    pct = rng.choice(tuple(INVERSE_Z))
+    below = F(pct) / 100 if side == "lt" else 1 - F(pct) / 100
+    z = INVERSE_Z[pct] if side == "lt" else -INVERSE_Z[pct]
+    exact = mu + z * s
+    shown = half_up(exact, 1)
+    pool = (
+        ("sign", half_up(mu - z * s, 1)),
+        ("square", half_up(mu + z * s * s, 1)),
+        ("concept", half_up(mu + below * s, 1)),
+        ("coefficient", half_up(mu + z, 1)),
+        ("partial", half_up(z * s, 1)),
+    )
+    apart = 0.03 * s + 0.2
+    pairs = choose_wrongs(shown, pool, apart=apart, valid=lambda v: v > 0)
+    if pairs is None:
+        return None
+    made = pick(shown, pairs, lambda v: mathed(dec(v)), apart=apart)
+    return (subject, mu, s, pct, below, z, exact, shown, pairs, made) if made else None
+
+
+def inverse_steps(below: F, z: F, mu: int, s: int, exact: F, shown: F) -> tuple[str, str]:
+    rounded = "" if exact == shown else f"\\approx {dec(shown)}"
+    return (
+        f"أقرب قيمة إلى ${dec(below)}$ في الجدول ${below_text(z)}$، فـ $z\\approx {dec(z)}$",
+        f"{sigma_step(s)}، و$x=\\mu+z\\sigma={mu}+({dec(z)})({s})={dec(exact)}{rounded}$",
+    )
+
+
+@unit8("8.4", example=5)
+def normal_inverse_below(rng: random.Random) -> Problem:
+    """القيمة التي يقع دونها جزء معلوم من القيم: $P(X<x)=p$."""
+    subject, mu, s, pct, below, z, exact, shown, pairs, made = retry(lambda: inverse_build(rng, "lt"))
+    return make(
+        "8.4",
+        f"{intro(subject, mu, s)} أوجد القيمة التي يقع دونها {dec(pct)}% من القيم {TENTH}.",
+        made,
+        (f"$P(X<x)={dec(below)}$", *inverse_steps(below, z, mu, s, exact, shown)),
+        "R",
+        check("normal", normal_space(mu, s), ["inverse", F(pct) / 100, "lt"], shown, pairs, digits=1),
+    )
+
+
+@unit8("8.4", example=5)
+def normal_inverse_top(rng: random.Random) -> Problem:
+    """القيمة التي يقع فوقها جزء معلوم من القيم: $P(X>x)=p$ أي $P(X<x)=1-p$."""
+    subject, mu, s, pct, below, z, exact, shown, pairs, made = retry(lambda: inverse_build(rng, "gt"))
+    return make(
+        "8.4",
+        f"{intro(subject, mu, s)} أوجد القيمة التي يقع فوقها {dec(pct)}% من القيم {TENTH}.",
+        made,
+        (
+            f"$P(X>x)={dec(F(pct) / 100)}$، أي $P(X<x)=1-{dec(F(pct) / 100)}={dec(below)}$",
+            *inverse_steps(below, z, mu, s, exact, shown),
+        ),
+        "R",
+        check("normal", normal_space(mu, s), ["inverse", F(pct) / 100, "gt"], shown, pairs, digits=1),
     )
