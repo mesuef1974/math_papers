@@ -18,6 +18,7 @@ class Approval:
 
 _BATCH_1 = "المالك 2026-12-05، الدفعة 1 (الوحدة 1 والقالبان القائمان في 2.10)"
 _BATCH_2 = "المالك 2026-12-05، الدفعة 2 (الوحدة 2)"
+_BATCH_3 = "المالك 2026-12-05، الدفعة 3 (الوحدة 3)"
 
 APPROVALS: dict[str, Approval] = {
     # 1.1
@@ -53,4 +54,16 @@ APPROVALS: dict[str, Approval] = {
     "reach_center_and_radius": Approval("2b0c5c5c62ee13e5", _BATCH_2),
     "roundabout_edge": Approval("d796f1cb808333fd", _BATCH_2),
     "service_circle": Approval("6badfca008ae15c5", _BATCH_1),
+    # 3.3
+    "enlarged_logo_side": Approval("617e6d8b0ac609fb", _BATCH_3),
+    "trim_around_enlarged_triangle": Approval("2e694a62ecd2a9dd", _BATCH_3),
+    # 3.4
+    "cardboard_cut_segment": Approval("ad53689cc7f92ed5", _BATCH_3),
+    "corner_shelf_distance": Approval("a4e630848b285862", _BATCH_3),
+    "edge_of_cut_board": Approval("d8d9bfd80606294b", _BATCH_3),
+    # 3.5
+    "easel_crossbar": Approval("b2efe0b02db0d64a", _BATCH_3),
+    "glass_cut_parallel": Approval("1425f6bdd312b0d4", _BATCH_3),
+    "pennant_stripe": Approval("61782906f0c3124d", _BATCH_3),
+    "sadu_ribbon_triangle": Approval("cab322579a11dc49", _BATCH_3),
 }

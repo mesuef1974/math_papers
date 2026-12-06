@@ -2,7 +2,8 @@
 
 كل قالب أصلي لا يُنقل من كتاب ولا اختبار، ويلبس صيغة مجرّدة قائمة بأعدادها؛ الوحدة في نص السؤال والجواب حرفيًا.
 لا يكرر قالبٌ سياقَ صيغة لفظية في درسه (الكرة المقذوفة في 1.2 و1.3 و2.1، وتكلفة التبليط في 1.1، والقاعة في 2.2،
-والبطاقة في 2.3، والجسم المقذوف في 2.6، والطابعتان في 2.7، والكرة والمسيّرة في 2.8، والحديقة في 2.10).
+والبطاقة في 2.3، والجسم المقذوف في 2.6، والطابعتان في 2.7، والكرة والمسيّرة في 2.8، والحديقة في 2.10،
+والظلال في 3.3، والممر والسور والدعامة على الوتر في 3.4، والشوارع والأسلاك والقنوات في 3.5).
 كل صياغة تختلف بحسب الأعداد مشهد مستقل بشرطه، فنص المشهد بلا أعداده واحد.
 """
 
@@ -975,5 +976,349 @@ register(
         roundabout_numbers,
         ROUNDABOUT_MAPS,
         roundabout_phrase,
+    )
+)
+
+# الوحدة 3 (الدفعة 3): أطوال بالسنتيمتر كما في جواب الصيغة، فالمشاهد أشياء بحجم اليد أو الأثاث. أسماء الرؤوس من نص
+# الصيغة نفسه لأن خطوات الحل تسمّيها، وكلها داخل المعادلات فلا تختلف الصياغة باختلافها.
+GIVEN = re.compile(r"إذا كان (.+?)، فما طول (\$[^$]+\$)؟")
+TRIANGLE = re.compile(r"المثلث \$(\w)(\w)(\w)\$")
+
+
+def given_and_asked(problem: Problem) -> tuple[str, str]:
+    """(المعطيات كما كتبتها الصيغة بأطوالها ووحدتها، القطعة المطلوبة) من نص الصيغة."""
+    facts, asked = GIVEN.search(problem.stem).groups()
+    return facts, asked
+
+
+# الدرس 3.3: ضلع في نسخة مكبّرة من شعار مثلث (missing_side_in_similar_triangles): معامل التشابه أكبر من 1 دائمًا، فالمثلث
+# الثاني هو المكبَّر. (الشكل الأصلي وموضعه، النسخة المكبّرة وموضعها)
+LOGO_SCENES = (("في دفتره شعارًا لنادي العلوم", "على لوحة الإعلانات في الفصل نسخة مكبّرة منه"),)
+SIMILAR = re.compile(r"\$\\triangle (\w+)\\sim\\triangle (\w+)\$")
+
+
+def logo_numbers(problem: Problem) -> Numbers:
+    (p, q), (big_p, big_q) = problem.check["first"], problem.check["second"]
+    return {"p": p, "q": q, "P": whole(big_p), "Q": whole(big_q)}
+
+
+def logo_phrase(found: Numbers, problem: Problem, scene: tuple[str, str]) -> Dressing:
+    small, big = scene
+    first, second = SIMILAR.search(problem.stem).groups()
+    (a1, b1, c1), (a2, b2, c2) = first, second
+    return Dressing(
+        f"رسم طالب {small} على شكل المثلث ${first}$، ثم رسم {big} على شكل المثلث ${second}$، حيث "
+        f"$\\triangle {first}\\sim\\triangle {second}$. إذا كان ${a1}{b1}={found['p']}$ سم و${b1}{c1}={found['q']}$ سم "
+        f"في الشعار، و${a2}{b2}={found['P']}$ سم في النسخة المكبّرة، فما طول ${b2}{c2}$؟",
+        "",
+        "الشعار ونسخته المكبّرة مثلثان متشابهان، فأضلاعهما المتناظرة متناسبة، ومعامل التكبير معامل التشابه.",
+    )
+
+
+register(
+    Context(
+        "enlarged_logo_side",
+        G10,
+        "3.3",
+        "missing_side_in_similar_triangles",
+        {"p": (4, 14), "q": (4, 14), "P": (6, 56), "Q": (6, 56)},
+        logo_numbers,
+        LOGO_SCENES,
+        logo_phrase,
+    )
+)
+
+# الدرس 3.3: شريط يحيط بمثلث مكبّر (perimeter_of_similar_triangle): المثلث الثاني أكبر دائمًا، والجواب محيطه وهو طول
+# الشريط. (من يقصّ، ولأي غرض، وما يُلصق على الحافة)
+TRIM_SCENES = (("معلمة الفنون", "لزينة اليوم الوطني", "شريطًا ذهبيًا"),)
+SIMILAR_TO = re.compile(r"المثلث \$(\w+)\$ أطوال أضلاعه .+ يشابه المثلث \$(\w+)\$")
+
+
+def trim_numbers(problem: Problem) -> Numbers:
+    base, scaled = problem.check["first"], problem.check["second"]
+    perimeter, big_perimeter = problem.check["perimeter"]
+    return {"s": max(base), "S": whole(max(scaled)), "p": perimeter, "P": whole(big_perimeter)}
+
+
+def trim_phrase(found: Numbers, problem: Problem, scene: tuple[str, str, str]) -> Dressing:
+    who, why, trim = scene
+    first, second = SIMILAR_TO.search(problem.stem).groups()
+    sides, scaled = problem.check["first"], problem.check["second"]
+    return Dressing(
+        f"قصّت {who} من الورق الملوّن مثلثًا ${first}$ أطوال أضلاعه ${sides[0]}$ سم و${sides[1]}$ سم و${sides[2]}$ سم، "
+        f"وتريد أن تقصّ {why} مثلثًا أكبر ${second}$ يشابهه، ضلعه ${second[:2]}$ يناظر ${first[:2]}$ وطوله "
+        f"${tex(scaled[0])}$ سم، ثم تلصق على حافته {trim} يحيط به مرة واحدة. ما طول الشريط اللازم؟",
+        "",
+        "طول الشريط اللازم محيط المثلث الأكبر، وهو يشابه المثلث الأول.",
+    )
+
+
+register(
+    Context(
+        "trim_around_enlarged_triangle",
+        G10,
+        "3.3",
+        "perimeter_of_similar_triangle",
+        {"s": (5, 22), "S": (10, 55), "p": (12, 54), "P": (24, 135)},
+        trim_numbers,
+        TRIM_SCENES,
+        trim_phrase,
+    )
+)
+
+# الدرس 3.4: حافة لوح قُصّ على العمود من رأس الزاوية القائمة (leg_from_projection): الساق المطلوبة تجاور القطعة المعطاة
+# على الوتر، وخط القصّ ليس دعامة تُنشأ كالممر في الصيغة اللفظية. (ما يُقصّ، ومن يقصّه)
+RIGHT = re.compile(r"في المثلث \$(\w)(\w)(\w)\$ القائم الزاوية في \$\w\$ رُسم العمود \$\w(\w)\$")
+BOARD_SCENES = (("لوحًا خشبيًا", "نجّار"),)
+
+
+def right_names(problem: Problem) -> tuple[str, str, str, str]:
+    a, b, c, d = RIGHT.search(problem.stem).groups()
+    return a, b, c, d
+
+
+def board_numbers(problem: Problem) -> Numbers:
+    (part,) = (value for name, value in problem.check["given"].items() if name != "AB")
+    return {"part": part, "hyp": problem.check["given"]["AB"], "leg": problem.check["value"]}
+
+
+def board_phrase(found: Numbers, problem: Problem, scene: tuple[str, str]) -> Dressing:
+    what, who = scene
+    a, b, c, d = right_names(problem)
+    facts, asked = given_and_asked(problem)
+    return Dressing(
+        f"قصّ {who} {what} على شكل مثلث قائم الزاوية ${a}{b}{c}$ زاويته القائمة عند ${c}$، بخط مستقيم ${c}{d}$ من "
+        f"${c}$ عموديًا على الحافة الأطول ${a}{b}$، فانقسم إلى قطعتين. إذا كان {facts}، فما طول الحافة {asked}؟",
+        "",
+        "خط القصّ هو العمود من رأس الزاوية القائمة على الوتر، والحافة المطلوبة ساق في المثلث القائم.",
+    )
+
+
+register(
+    Context(
+        "edge_of_cut_board",
+        G10,
+        "3.4",
+        "leg_from_projection",
+        {"part": (9, 64), "hyp": (25, 100), "leg": (15, 80)},
+        board_numbers,
+        BOARD_SCENES,
+        board_phrase,
+    )
+)
+
+# الدرس 3.4: قطعة على الوتر من تشابه قطعتي ورق مقوّى قُصّ على العمود (segment_from_similar_right_triangles): القطعتان
+# مثلثان قائمان متشابهان، والساقان حتى 40 سم كلوح يقصّه طالب. (ما يُقصّ، ومن يقصّه)
+CARD_SCENES = (("قطعة من الورق المقوّى", "طالب"),)
+SIMILAR_PIECES = re.compile(
+    r"إذا كان (.+?)، فاستعمل تشابه المثلثين (\$\w+\$) و(\$\w+\$) لإيجاد طول (\$\w+\$)\."
+)
+
+
+def card_numbers(problem: Problem) -> Numbers:
+    given = problem.check["given"]
+    return {"ac": given["AC"], "bc": given["BC"], "cd": given["CD"], "part": problem.check["value"]}
+
+
+def card_phrase(found: Numbers, problem: Problem, scene: tuple[str, str]) -> Dressing:
+    what, who = scene
+    a, b, c, d = right_names(problem)
+    facts, one, two, asked = SIMILAR_PIECES.search(problem.stem).groups()
+    return Dressing(
+        f"قصّ {who} {what} على شكل مثلث قائم الزاوية ${a}{b}{c}$ زاويته القائمة عند ${c}$، بخط مستقيم ${c}{d}$ من "
+        f"${c}$ عموديًا على الوتر ${a}{b}$، فحصل على قطعتين مثلثتين {one} و{two}. إذا كان {facts}، فاستعمل تشابه "
+        f"القطعتين لإيجاد طول {asked}.",
+        "",
+        "كل قطعة مثلث قائم الزاوية عند نقطة القصّ على الوتر، والقطعتان متشابهتان، فأضلاعهما المتناظرة متناسبة.",
+    )
+
+
+register(
+    Context(
+        "cardboard_cut_segment",
+        G10,
+        "3.4",
+        "segment_from_similar_right_triangles",
+        {"ac": (15, 40), "bc": (15, 40), "cd": (12, 24), "part": (9, 32)},
+        card_numbers,
+        CARD_SCENES,
+        card_phrase,
+    )
+)
+
+# الدرس 3.4: أقصر مسافة من ركن رف الزاوية إلى حافته الأمامية (altitude_from_two_legs): العمود مسافة تُقاس لا دعامة
+# تُنشأ كالممر في الصيغة اللفظية، والساقان حتى 60 سم كرف حقيقي. (ما على شكل المثلث، وأين زاويته القائمة)
+SHELF_SCENES = (("رف زاوية", "في ركن الغرفة"),)
+
+
+def shelf_numbers(problem: Problem) -> Numbers:
+    first, second = problem.check["legs"]
+    return {"first": first, "second": second, "cd": problem.check["value"]}
+
+
+def shelf_phrase(found: Numbers, problem: Problem, scene: tuple[str, str]) -> Dressing:
+    what, where = scene
+    a, b, c, d = right_names(problem)
+    facts, asked = given_and_asked(problem)
+    return Dressing(
+        f"{what} على شكل مثلث قائم الزاوية ${a}{b}{c}$، زاويته القائمة ${c}$ {where}، وحافتاه ${a}{c}$ و${b}{c}$ "
+        f"ملاصقتان للجدارين، وحافته الأمامية ${a}{b}$، والنقطة ${d}$ على الحافة الأمامية حيث ${c}{d}\\perp {a}{b}$. "
+        f"إذا كان {facts}، فما أقصر مسافة {asked} من ركن الرف إلى حافته الأمامية؟",
+        "",
+        "أقصر مسافة من ركن الرف إلى حافته الأمامية طول العمود من رأس الزاوية القائمة على الوتر.",
+    )
+
+
+register(
+    Context(
+        "corner_shelf_distance",
+        G10,
+        "3.4",
+        "altitude_from_two_legs",
+        {"first": (15, 60), "second": (15, 60), "cd": (12, 36)},
+        shelf_numbers,
+        SHELF_SCENES,
+        shelf_phrase,
+    )
+)
+
+# الدرس 3.5: شريط على راية مثلثة يوازي إحدى حوافها (segment_from_parallel_line): القطع حتى 21 سم كراية زينة.
+# (ما على شكل المثلث، ومناسبته، وما يوازي الحافة)
+PARALLEL_SIDE = re.compile(r"\$(\w)(\w)\$ توازي")
+PENNANT_SCENES = (("راية زينة مثلثة", "لاحتفالات اليوم الوطني", "شريط مستقيم"),)
+
+
+def parallel_numbers(problem: Problem) -> Numbers:
+    values = problem.check["values"]
+    return {"ad": values["AD"], "db": values["DB"], "ae": values["AE"], "ec": values["EC"]}
+
+
+def pennant_phrase(found: Numbers, problem: Problem, scene: tuple[str, str, str]) -> Dressing:
+    what, when, stripe = scene
+    a, b, c = TRIANGLE.search(problem.stem).groups()
+    d, e = PARALLEL_SIDE.search(problem.stem).groups()
+    facts, asked = given_and_asked(problem)
+    return Dressing(
+        f"{what} ${a}{b}{c}$ {when}، خِيط عليها {stripe} ${d}{e}$ يوازي حافتها ${b}{c}$، حيث ${d}$ على الحافة "
+        f"${a}{b}$ و${e}$ على الحافة ${a}{c}$. إذا كان {facts}، فما طول {asked}؟",
+        "",
+        "الشريط يوازي إحدى حواف الراية، فهو يقسم الحافتين الأخريين إلى أجزاء متناسبة.",
+    )
+
+
+register(
+    Context(
+        "pennant_stripe",
+        G10,
+        "3.5",
+        "segment_from_parallel_line",
+        {"ad": (2, 21), "db": (2, 21), "ae": (2, 21), "ec": (2, 21)},
+        parallel_numbers,
+        PENNANT_SCENES,
+        pennant_phrase,
+    )
+)
+
+# الدرس 3.5: قطعة زجاج مثلثة قُصّت بخط يوازي إحدى حوافها (parallel_line_with_whole_side): المعطى حافة كاملة، والقطع
+# حتى 18 سم. (ما يُقصّ، ومن يقصّه)
+GLASS_SCENES = (("قطعة زجاج ملوّن مثلثة", "زجّاج"),)
+
+
+def glass_phrase(found: Numbers, problem: Problem, scene: tuple[str, str]) -> Dressing:
+    what, who = scene
+    a, b, c = TRIANGLE.search(problem.stem).groups()
+    d, e = PARALLEL_SIDE.search(problem.stem).groups()
+    facts, asked = given_and_asked(problem)
+    return Dressing(
+        f"{what} ${a}{b}{c}$ قصّها {who} بخط مستقيم ${d}{e}$ يوازي الحافة ${b}{c}$، حيث ${d}$ على الحافة ${a}{b}$ "
+        f"و${e}$ على الحافة ${a}{c}$. إذا كان {facts}، فما طول {asked}؟",
+        "",
+        "خط القصّ يوازي إحدى حواف القطعة، فهو يقسم الحافتين الأخريين إلى أجزاء متناسبة.",
+    )
+
+
+register(
+    Context(
+        "glass_cut_parallel",
+        G10,
+        "3.5",
+        "parallel_line_with_whole_side",
+        {"ad": (2, 18), "db": (2, 18), "ae": (2, 18), "ec": (2, 18)},
+        parallel_numbers,
+        GLASS_SCENES,
+        glass_phrase,
+    )
+)
+
+# الدرس 3.5: عارضة حامل لوحات تصل منتصفي ساقيه (midsegment_length): المسافة بين القدمين من 20 إلى 50 سم كحامل يوضع
+# على الطاولة. (ما على شكل المثلث، وأين يقف)
+MIDPOINT = re.compile(r"النقطة \$(\w)\$ منتصف")
+EASEL_SCENES = (("حامل لوحات صغير", "سطح الطاولة"),)
+
+
+def easel_numbers(problem: Problem) -> Numbers:
+    return {"base": problem.check["base"], "mid": problem.check["mid"]}
+
+
+def easel_phrase(found: Numbers, problem: Problem, scene: tuple[str, str]) -> Dressing:
+    what, where = scene
+    a, b, c = TRIANGLE.search(problem.stem).groups()
+    d, e = MIDPOINT.findall(problem.stem)
+    facts, asked = given_and_asked(problem)
+    return Dressing(
+        f"ل{what} ساقان ${a}{b}$ و${a}{c}$ تلتقيان في أعلاه عند ${a}$، وتستندان إلى {where} عند ${b}$ و${c}$، وتصل "
+        f"بينهما عارضة ${d}{e}$ مثبّتة في منتصفي الساقين. إذا كان {facts}، فما طول {asked}؟",
+        "",
+        "العارضة تصل بين منتصفي ساقي الحامل، والمسافة بين قدميه الضلع الثالث في المثلث.",
+    )
+
+
+register(
+    Context(
+        "easel_crossbar",
+        G10,
+        "3.5",
+        "midsegment_length",
+        {"base": (20, 50), "mid": (10, 25)},
+        easel_numbers,
+        EASEL_SCENES,
+        easel_phrase,
+    )
+)
+
+# الدرس 3.5: شريط زينة رؤوسه منتصفات حواف قطعة قماش مثلثة (medial_triangle_perimeter): الجواب محيط مثلث المنتصفات
+# وهو طول الشريط. (ما على شكل المثلث، ومادته)
+MIDPOINTS = re.compile(r"النقاط \$(\w)\$ و\$(\w)\$ و\$(\w)\$")
+SADU_SCENES = (("قطعة قماش مثلثة", "من نسيج السدو"),)
+
+
+def sadu_numbers(problem: Problem) -> Numbers:
+    ab, bc, ca = problem.check["sides"]
+    return {"ab": ab, "bc": bc, "ca": ca}
+
+
+def sadu_phrase(found: Numbers, problem: Problem, scene: tuple[str, str]) -> Dressing:
+    what, material = scene
+    a, b, c = TRIANGLE.search(problem.stem).groups()
+    d, e, f = MIDPOINTS.search(problem.stem).groups()
+    return Dressing(
+        f"{what} ${a}{b}{c}$ {material}، أطوال حوافها ${a}{b}={found['ab']}$ سم و${b}{c}={found['bc']}$ سم و${c}{a}={found['ca']}$ "
+        f"سم. خِيط عليها شريط زينة على شكل المثلث ${d}{e}{f}$ الذي رؤوسه ${d}$ و${e}$ و${f}$ منتصفات الحواف ${a}{b}$ "
+        f"و${b}{c}$ و${c}{a}$ على الترتيب. ما طول شريط الزينة؟",
+        "",
+        "طول شريط الزينة محيط المثلث الذي رؤوسه منتصفات حواف القطعة.",
+    )
+
+
+register(
+    Context(
+        "sadu_ribbon_triangle",
+        G10,
+        "3.5",
+        "medial_triangle_perimeter",
+        {"ab": (6, 28), "bc": (6, 28), "ca": (6, 28)},
+        sadu_numbers,
+        SADU_SCENES,
+        sadu_phrase,
     )
 )
