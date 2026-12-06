@@ -711,6 +711,97 @@ def assert_complex_scalar(c):
     assert_vector_value(got, c)
 
 
+def assert_random_variable(c):
+    """قيم المتغير الممكنة من معطاه في السؤال: عدد من 0 إلى n مجموعة تُعدّ فهو منفصل، وقياس يملأ فترة فهو متصل."""
+    space = c["space"]
+    truth = ("list", 0, space["n"]) if space["kind"] == "count" else ("interval", space["low"], space["high"])
+
+    def holds(option):
+        shape, low, high, verdict = option
+        return (shape, low, high) == truth and verdict == ("discrete" if shape == "list" else "continuous")
+
+    assert holds(c["value"]), c["value"]
+    for wrong in c["wrongs"]:
+        assert not holds(wrong), wrong
+
+
+def table_k(space):
+    """k الذي يجعل مجموع احتمالات الجدول 1، والاحتمال المكتوب بدلالته [«k»، المعامل، الثابت]."""
+    probs = space["probs"]
+    coef = sum(p[1] for p in probs if isinstance(p, list))
+    const = sum((p[2] if isinstance(p, list) else Fraction(p)) for p in probs)
+    return (1 - const) / coef if coef else None
+
+
+def discrete_outcomes(space):
+    """(قيمة X، احتمالها) لكل ناتج من معطيات السؤال بالعدّ لا بقاعدة الضرب: كل تسلسلات السحب (مع الإرجاع أو دونه)،
+    أو كل تركيبات النجاح والإخفاق لمحاولات مستقلة، أو صفوف الجدول بعد حل k."""
+    kind = space["kind"]
+    if kind == "draws":
+        items, n = space["items"], space["draws"]
+        seqs = list(
+            itertools.product(items, repeat=n) if space["replace"] else itertools.permutations(items, n)
+        )
+        statistic = space["statistic"]
+        for seq in seqs:
+            value = seq[0] if statistic[0] == "value" else sum(1 for item in seq if item == statistic[1])
+            yield value, Fraction(1, len(seqs))
+    elif kind == "independent":
+        probs = [Fraction(p) for p in space["probs"]]
+        for hits in itertools.product((1, 0), repeat=len(probs)):
+            yield sum(hits), math.prod((p if h else 1 - p) for p, h in zip(probs, hits, strict=True))
+    elif kind == "table":
+        k = table_k(space)
+        for value, p in zip(space["values"], space["probs"], strict=True):
+            yield value, (k * p[1] + p[2] if isinstance(p, list) else Fraction(p))
+    else:
+        raise AssertionError(kind)
+
+
+EVENTS = {"eq": operator.eq, "ge": operator.ge, "le": operator.le, "gt": operator.gt, "lt": operator.lt}
+
+
+def discrete_expected(c):
+    """المطلوب من التوزيع المعدود: احتمال حدث أو التوزيع كله أو k، أو التوقع والتباين بـ $E(X^2)-E(X)^2$ (لا
+    بجدول الانحرافات)، والتحويل الخطي بتوزيع $aX+b$ نفسه."""
+    dist = {}
+    for value, p in discrete_outcomes(c["space"]):
+        dist[value] = dist.get(value, Fraction(0)) + p
+    assert sum(dist.values()) == 1 and all(0 <= p <= 1 for p in dist.values()), dist
+    op, *args = c["ask"]
+    if op in EVENTS:
+        return sum((p for value, p in dist.items() if EVENTS[op](value, args[0])), Fraction(0))
+    if op == "dist":
+        return tuple(dist.get(value, Fraction(0)) for value in args[0])
+    if op == "k":
+        return table_k(c["space"])
+    a, b = (args[0], args[1]) if op.startswith("lin_") else (1, 0)
+    moved = {}
+    for value, p in dist.items():
+        moved[a * value + b] = moved.get(a * value + b, Fraction(0)) + p
+    mean = sum(value * p for value, p in moved.items())
+    variance = sum(value * value * p for value, p in moved.items()) - mean * mean
+    return {"E": mean, "lin_E": mean, "Var": variance, "lin_Var": variance, "SD": math.sqrt(variance)}[op]
+
+
+def discrete_agrees(expected, got, digits):
+    if isinstance(expected, tuple):
+        return len(got) == len(expected) and all(
+            discrete_agrees(e, g, digits) for e, g in zip(expected, got, strict=True)
+        )
+    if digits is None:
+        return Fraction(got) == expected
+    return abs(float(got) - float(expected)) <= 0.5 * 10**-digits + 1e-12
+
+
+def assert_discrete(c):
+    """الجواب من فضاء التجربة المعدود يطابق القيمة المضبوطة (أو المقرَّبة بنصف وحدة من منزلتها)، ولا يطابقها مشتتّ."""
+    expected = discrete_expected(c)
+    assert discrete_agrees(expected, c["value"], c["digits"]), (expected, c["value"])
+    for wrong in c["wrongs"]:
+        assert not discrete_agrees(expected, wrong, c["digits"]), (expected, wrong)
+
+
 def samples(low, high, count=801):
     low, high = float(low), float(high)
     return [low + (high - low) * i / (count - 1) for i in range(count)]
@@ -2299,6 +2390,8 @@ CHECKS = {
     "vector_scalar": assert_vector_scalar,
     "complex": assert_complex,
     "complex_scalar": assert_complex_scalar,
+    "random_variable": assert_random_variable,
+    "discrete": assert_discrete,
 }
 
 
@@ -2718,14 +2811,15 @@ def test_every_tested_lesson_has_a_generator():
     assert available_lessons() == set(tested.split())
 
 
-def test_grade12_second_semester_has_generators_for_units_four_to_seven():
-    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات) ثم 7 (الأعداد المركبة)؛ دروس
-    الوحدات بعدها تُضاف هنا مع صيغها."""
+def test_grade12_second_semester_has_generators_for_units_four_to_eight():
+    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات) ثم 7 (الأعداد المركبة) ثم 8
+    (المتغيرات العشوائية والتوزيعات الاحتمالية)؛ دروس الوحدات بعدها تُضاف هنا مع صيغها."""
     unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
     unit_seven = {"7.1", "7.2", "7.3", "7.4"}
-    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven
+    unit_eight = {"8.1"}
+    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven | unit_eight
 
 
 @pytest.mark.parametrize("course", [DEFAULT_COURSE, GRADE12_S2_SLUG])

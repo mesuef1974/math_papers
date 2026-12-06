@@ -1,0 +1,668 @@
+"""صيغ الوحدة 8 من الثاني عشر العلمي، الفصل الثاني: المتغيرات العشوائية والتوزيعات الاحتمالية.
+
+البناء كما في الوحدات 4 إلى 7: المعطيات تُختار أولًا (أعداد كرات واحتمالات بمنزلة عشرية واحدة أو اثنتين، وحالات معدودة
+يُختار منها بالتساوي) ثم يُبنى منها السؤال، والحساب مضبوط بالكسور (`fractions.Fraction`). الحقل check يحمل معطيات
+السؤال كما كُتبت (فضاء التجربة: الكرات والسحب والإرجاع، أو الاحتمالات المستقلة، أو جدول التوزيع)، فيحسب اختبار مستقل
+الجواب منها بطريق غير طريق المولّد: بعدّ كل نواتج التجربة لا بقاعدة الضرب، والتوقع والتباين بصيغة أخرى. القيمة
+المقرَّبة يذكر السؤال منزلتها، ويُفحص الجواب بنصف وحدة منها.
+
+الترميز: الاحتمال $P(X=x)$ و$P(X\\ge c)$، والتوزيع في سطر واحد بدل الجدول (الجدول لا يُعرض في نص الشرائح)،
+والتوافيق ${}_{n}C_{r}$، والكسور لاحتمالات العدّ والكسور العشرية للاحتمالات المعطاة عشريًا.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Callable
+from decimal import Decimal
+from fractions import Fraction
+from functools import partial
+from itertools import combinations
+from typing import Any
+
+from apps.curriculum.courses import GRADE12_S2_SLUG
+
+from .generators import Problem, tagged_wrongs, variant
+from .integration_problems import retry
+
+unit8 = partial(variant, course=GRADE12_S2_SLUG)
+F = Fraction  # الأعداد كلها كسور مضبوطة
+Pairs = tuple[tuple[str, Any], ...]
+Made = tuple[str, tuple[str, ...], tuple[str, ...]]
+FOUR = "مقرّبًا لأربع منازل عشرية"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# الأعداد وعرضها
+
+
+def dec(value: Any) -> str:
+    """عدد منتهٍ عشريًا كما يُكتب: 0.3 و0.42 و1.5 و-2."""
+    value = F(value)
+    text = format((Decimal(value.numerator) / Decimal(value.denominator)).normalize(), "f")
+    return "0" if text == "-0" else text
+
+
+def places(value: Any) -> int | None:
+    """منازل العدد العشري المنتهي، أو None لغير المنتهي (مقامه فيه عامل غير 2 و5)."""
+    den, twos, fives = F(value).denominator, 0, 0
+    while den % 2 == 0:
+        den, twos = den // 2, twos + 1
+    while den % 5 == 0:
+        den, fives = den // 5, fives + 1
+    return max(twos, fives) if den == 1 else None
+
+
+def half_up(value: Any, digits: int) -> F:
+    """التقريب المعتاد (النصف إلى الأعلى بالقيمة المطلقة) لـ digits منزلة."""
+    value, scale = F(value), 10**digits
+    sign = -1 if value < 0 else 1
+    return sign * F(math.floor(abs(value) * scale + F(1, 2)), scale)
+
+
+def frac(value: Any) -> str:
+    """كسر مختزل بـ \\frac، والصحيح كما هو."""
+    value = F(value)
+    if value.denominator == 1:
+        return str(value.numerator)
+    sign = "-" if value < 0 else ""
+    return rf"{sign}\frac{{{abs(value.numerator)}}}{{{value.denominator}}}"
+
+
+def mathed(text: str) -> str:
+    return f"${text}$"
+
+
+def prob(value: Any) -> str:
+    """احتمال بالصورة التي يعطيها حسابه: عشري منتهٍ بأربع منازل على الأكثر، وإلا كسر."""
+    digits = places(value)
+    return dec(value) if digits is not None and digits <= 4 else frac(value)
+
+
+def listing(entries: list[tuple[Any, str]]) -> str:
+    """التوزيع في سطر: $P(X=0)=0.1,\\ P(X=1)=0.3$."""
+    return r",\ ".join(f"P(X={x})={p}" for x, p in entries)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# البدائل والفحص
+
+
+def _number(value: Any) -> Any:
+    if isinstance(value, (tuple, list)):
+        return tuple(_number(v) for v in value)
+    if isinstance(value, str):
+        return value
+    return float(value)
+
+
+def _differ(a: Any, b: Any, apart: float) -> bool:
+    a, b = _number(a), _number(b)
+    if isinstance(a, tuple) or isinstance(b, tuple):
+        if not (isinstance(a, tuple) and isinstance(b, tuple)) or len(a) != len(b):
+            return True
+        return any(_differ(p, q, apart) for p, q in zip(a, b, strict=True))
+    if isinstance(a, str) or isinstance(b, str):
+        return a != b
+    return abs(a - b) >= apart
+
+
+def pick(value: Any, pairs: Pairs, shown: Callable[[Any], str], apart: float = 1e-9) -> Made | None:
+    """(الجواب، المشتتات، أنواعها) بنص العرض؛ None إن تقاربت قيمتان أو تساوى نصّان، فيعيد retry البناء."""
+    values = [value, *(v for _, v in pairs)]
+    if not all(_differ(a, b, apart) for a, b in combinations(values, 2)):
+        return None
+    texts = [shown(v) for v in values]
+    if len(set(texts)) != len(texts):
+        return None
+    wrong, kinds = tagged_wrongs(
+        texts[0], *[(kind, text) for (kind, _), text in zip(pairs, texts[1:], strict=True)]
+    )
+    return texts[0], wrong, kinds
+
+
+def choose_wrongs(
+    value: Any, pool: Pairs, apart: float = 1e-9, count: int = 3, valid: Any = None
+) -> Pairs | None:
+    """أول count مشتتات من pool تختلف قيمها عن الجواب وعن بعضها (ويقبلها valid إن أُعطي)، فلا يُسقط retry حالةً
+    يتطابق فيها مشتتّان من قائمة ثابتة؛ None إن لم يكفِ pool."""
+    chosen: list[tuple[str, Any]] = []
+    seen = [value]
+    for kind, candidate in pool:
+        if valid is not None and not valid(candidate):
+            continue
+        if all(_differ(candidate, other, apart) for other in seen):
+            chosen.append((kind, candidate))
+            seen.append(candidate)
+        if len(chosen) == count:
+            return tuple(chosen)
+    return None
+
+
+def is_probability(value: Any) -> bool:
+    return 0 <= F(value) <= 1
+
+
+def check(
+    kind: str, space: dict[str, Any], ask: list[Any], value: Any, pairs: Pairs, digits: int | None = None
+) -> dict[str, Any]:
+    """معطيات الفحص المستقل: نوعه (random_variable أو discrete أو binomial أو normal)، وفضاء التجربة كما كُتب في
+    السؤال، والمطلوب (`["eq", 2]` و`["ge", 1]` و`["dist", [0, 1, 2]]` و`["k"]` و`["E"]` ...)، والجواب ومشتتاته
+    بقيمها، والمنزلة للقيمة المقرَّبة."""
+    return {
+        "type": kind,
+        "space": space,
+        "ask": ask,
+        "value": value,
+        "wrongs": [v for _, v in pairs],
+        "digits": digits,
+    }
+
+
+def make(
+    lesson: str,
+    stem: str,
+    made: Made,
+    steps: tuple[str, ...],
+    level: str,
+    facts: dict[str, Any],
+    mcq_stem: str = "",
+    essay_ok: bool = True,
+) -> Problem:
+    answer, wrong, kinds = made
+    return Problem(
+        lesson,
+        stem,
+        answer,
+        wrong,
+        steps,
+        level,
+        facts,
+        wrong_kinds=kinds,
+        mcq_stem=mcq_stem,
+        essay_ok=essay_ok,
+    )
+
+
+def tenths_split(rng: random.Random, parts: int, total: int = 10) -> list[F]:
+    """parts احتمالًا موجبًا بمنزلة عشرية واحدة مجموعها total/10 (تقسيم عشوائي منتظم)."""
+    cuts = sorted(rng.sample(range(1, total), parts - 1))
+    sizes = [b - a for a, b in zip([0, *cuts], [*cuts, total], strict=True)]
+    return [F(s, 10) for s in sizes]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# الدرس 8.1: المتغير العشوائي المنفصل
+
+# متغيرات تُعدّ قيمها (من 0 إلى n) ومتغيرات قياس تملأ فترة؛ كل حالة (السياق ومعطاه) نص مختلف، يُختار منها بالتساوي
+COUNT_CONTEXTS = (
+    ("عدد مرات ظهور الصورة عند رمي قطعة نقود {n} مرات", range(3, 11)),
+    ("عدد مرات ظهور العدد 6 عند رمي حجر نرد {n} مرات", range(3, 11)),
+    ("عدد الإجابات الصحيحة لطالب يخمّن إجابات {n} أسئلة", range(4, 11)),
+    ("عدد البذور التي تنبت من {n} بذور مزروعة", range(3, 11)),
+)
+MEASURE_CONTEXTS = (
+    ("زمن انتظار حافلة تصل كل {b} دقيقة، بالدقائق", ((0, 12), (0, 15), (0, 20), (0, 25), (0, 30))),
+    ("كتلة بطيخة بالكيلوجرام من بطيخ كتله بين {a} و{b} كيلوجرامات", ((2, 6), (3, 8), (4, 9), (2, 7))),
+    ("طول ورقة شجر بالسنتيمتر من أوراق أطوالها بين {a} و{b} سنتيمترًا", ((4, 11), (5, 12), (6, 15))),
+    ("بُعد نقطة عشوائية على قطعة مستقيمة طولها {b} سنتيمترات عن أحد طرفيها", ((0, 5), (0, 8), (0, 10))),
+)
+VARIABLE_CASES = (
+    *(("count", text, (0, n)) for text, ns in COUNT_CONTEXTS for n in ns),
+    *(("measure", text, bounds) for text, all_bounds in MEASURE_CONTEXTS for bounds in all_bounds),
+)
+VERDICT = {"discrete": "منفصل", "continuous": "متصل"}
+
+
+def value_set(shape: str, low: int, high: int) -> str:
+    """القيم الممكنة: مجموعة تُعدّ $\\{0, 1, 2, 3\\}$ (وبنقاط حين تطول)، أو فترة $[0, 15]$."""
+    if shape == "interval":
+        return f"[{low}, {high}]"
+    if high - low <= 4:
+        return r"\{" + ", ".join(str(v) for v in range(low, high + 1)) + r"\}"
+    return rf"\{{{low}, {low + 1}, {low + 2}, \ldots, {high}\}}"
+
+
+def variable_text(option: tuple[str, int, int, str]) -> str:
+    shape, low, high, verdict = option
+    return f"${value_set(shape, low, high)}$، {VERDICT[verdict]}"
+
+
+@unit8("8.1", example=1)
+def random_variable_kind(rng: random.Random) -> Problem:
+    """تصنيف المتغير العشوائي: منفصل إن أمكن عدّ قيمه، ومتصل إن ملأت فترة من الأعداد الحقيقية."""
+
+    def build() -> tuple | None:
+        kind, text, (low, high) = rng.choice(VARIABLE_CASES)
+        context = text.format(n=high, a=low, b=high)
+        if kind == "count":
+            value = ("list", low, high, "discrete")
+            pool = (
+                ("concept", ("list", low, high, "continuous")),
+                ("concept", ("interval", low, high, "continuous")),
+                ("partial", ("list", low + 1, high, "discrete")),
+            )
+        else:
+            value = ("interval", low, high, "continuous")
+            pool = (
+                ("concept", ("interval", low, high, "discrete")),
+                ("concept", ("list", low, high, "discrete")),
+                ("concept", ("list", low, high, "continuous")),
+            )
+        made = pick(value, pool, variable_text)
+        return (kind, context, low, high, value, pool, made) if made else None
+
+    kind, context, low, high, value, pool, made = retry(build)
+    shown = value_set(value[0], low, high)
+    if kind == "count":
+        steps = (
+            f"قيم $X$ الممكنة أعداد صحيحة من ${low}$ إلى ${high}$ يمكن عدّها: ${shown}$",
+            "فـ $X$ متغير عشوائي منفصل",
+        )
+        space = {"kind": "count", "n": high}
+    else:
+        steps = (
+            f"$X$ قياس يأخذ أي عدد حقيقي في الفترة ${shown}$، فلا يمكن عدّ قيمه",
+            "فـ $X$ متغير عشوائي متصل",
+        )
+        space = {"kind": "measure", "low": low, "high": high}
+    return make(
+        "8.1",
+        f"إذا كان $X$ {context}، فاكتب قيم $X$ الممكنة، وحدد هل هو منفصل أم متصل.",
+        made,
+        steps,
+        "K",
+        check("random_variable", space, ["kind"], value, pool),
+        mcq_stem=f"إذا كان $X$ {context}، فأي مما يأتي قيم $X$ الممكنة ونوعه؟",
+    )
+
+
+COLORS = ("زرقاء", "خضراء", "صفراء", "بيضاء", "سوداء")
+
+
+def balls(red: int, other: int) -> list[str]:
+    return ["r"] * red + ["o"] * other
+
+
+@unit8("8.1", example=2)
+def two_draws_with_replacement(rng: random.Random) -> Problem:
+    """سحبتان مع الإرجاع: احتمال الحمراء ثابت في كل سحبة، واحتمال القيمة مجموع مسارات المخطط الشجري التي تعطيها."""
+
+    def build() -> tuple | None:
+        total = rng.randint(5, 10)
+        red = rng.randint(2, total - 2)
+        other, k = total - red, rng.randint(0, 2)
+        p, q = F(red, total), F(other, total)
+        value = {0: q * q, 1: 2 * p * q, 2: p * p}[k]
+        without = F({0: other * (other - 1), 1: 2 * red * other, 2: red * (red - 1)}[k], total * (total - 1))
+        pool = (
+            ("formula", without),
+            ("partial", p * q if k == 1 else (p if k == 2 else q)),
+            ("swap", {0: p * p, 1: p * p + q * q, 2: q * q}[k]),
+            ("concept", F(1, 3)),
+        )
+        pairs = choose_wrongs(value, pool)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(frac(v)))
+        return (total, red, other, k, p, q, value, pairs, made) if made else None
+
+    total, red, other, k, p, q, value, pairs, made = retry(build)
+    color = rng.choice(COLORS)
+    path = {
+        0: f"مسار واحد: غير حمراء مرتين، $P(X=0)={frac(q)}\\cdot{frac(q)}={frac(value)}$",
+        1: f"مساران: حمراء ثم غيرها وغيرها ثم حمراء، $P(X=1)=2\\cdot{frac(p)}\\cdot{frac(q)}={frac(value)}$",
+        2: f"مسار واحد: حمراء مرتين، $P(X=2)={frac(p)}\\cdot{frac(p)}={frac(value)}$",
+    }[k]
+    steps = (
+        f"احتمال الحمراء في كل سحبة ${frac(p)}$ وغيرها ${frac(q)}$، ولا يتغيران لأن السحب مع الإرجاع",
+        path,
+    )
+    return make(
+        "8.1",
+        f"كيس فيه {total} كرات: {red} حمراء و{other} {color}، سُحبت منه كرتان مع الإرجاع. "
+        f"إذا كان $X$ عدد الحمراء، فأوجد $P(X={k})$.",
+        made,
+        steps,
+        "A",
+        check(
+            "discrete",
+            {
+                "kind": "draws",
+                "items": balls(red, other),
+                "draws": 2,
+                "replace": True,
+                "statistic": ["count", "r"],
+            },
+            ["eq", k],
+            value,
+            pairs,
+        ),
+    )
+
+
+@unit8("8.1", example=2)
+def one_draw_card(rng: random.Random) -> Problem:
+    """سحب بطاقة واحدة: احتمال القيمة عدد بطاقاتها على عدد البطاقات كلها."""
+
+    def build() -> tuple | None:
+        labels = sorted(rng.sample(range(1, 10), 3))
+        counts = [rng.randint(2, 4) for _ in labels]
+        total = sum(counts)
+        index = rng.randrange(3)
+        x, count = labels[index], counts[index]
+        value = F(count, total)
+        others = [F(c, total) for i, c in enumerate(counts) if i != index]
+        pool = (
+            ("concept", F(1, 3)),
+            ("formula", F(count, total - count)),
+            *(("nearby", o) for o in others),
+            ("partial", F(1, total)),
+        )
+        pairs = choose_wrongs(value, pool, valid=is_probability)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(frac(v)))
+        return (labels, counts, total, x, count, value, pairs, made) if made else None
+
+    labels, counts, total, x, count, value, pairs, made = retry(build)
+    (a, b, c), (u, v, w) = counts, labels
+    steps = (
+        f"عدد البطاقات ${total}$، منها ${count}$ تحمل العدد ${x}$",
+        f"$P(X={x})=\\frac{{{count}}}{{{total}}}"
+        + ("" if value.denominator == total else f"={frac(value)}")
+        + "$",
+    )
+    return make(
+        "8.1",
+        f"صندوق فيه {total} بطاقات: {a} تحمل العدد {u} و{b} تحمل {v} و{c} تحمل {w}، سُحبت منه بطاقة عشوائيًا. "
+        f"إذا كان $X$ العدد عليها، فأوجد $P(X={x})$.",
+        made,
+        steps,
+        "K",
+        check(
+            "discrete",
+            {
+                "kind": "draws",
+                "items": [lab for lab, n in zip(labels, counts, strict=True) for _ in range(n)],
+                "draws": 1,
+                "replace": True,
+                "statistic": ["value"],
+            },
+            ["eq", x],
+            value,
+            pairs,
+        ),
+    )
+
+
+# حدثان مستقلان باحتمالين: السياق ووصف X ونص الاحتمالين (لاحتمالين مختلفين أو لاحتمال واحد يتكرر)
+PAIR_CONTEXTS = (
+    ("يرمي لاعبان الكرة نحو السلة باستقلال، واحتمالا تسجيلهما ${p1}$ و${p2}$.", "عدد مرات التسجيل"),
+    ("يعمل جهازا إنذار باستقلال، واحتمالا عمل كل منهما ${p1}$ و${p2}$.", "عدد الجهازين العاملين"),
+    ("يجيب طالبان عن سؤال باستقلال، واحتمالا إجابتهما الصحيحة ${p1}$ و${p2}$.", "عدد الإجابات الصحيحة"),
+)
+REPEAT_CONTEXTS = (
+    ("يرمي لاعب الكرة نحو السلة مرتين باستقلال، واحتمال التسجيل في كل رمية ${p}$.", "عدد مرات التسجيل"),
+    ("تُزرع بذرتان باستقلال، واحتمال أن تنبت كل منهما ${p}$.", "عدد البذور النابتة"),
+)
+
+
+def two_events(rng: random.Random) -> tuple[str, str, F, F]:
+    """(نص السياق، وصف X، p1، p2) لحدثين مستقلين باحتمالين بمنزلة عشرية واحدة."""
+    if rng.random() < 0.6:
+        text, what = rng.choice(PAIR_CONTEXTS)
+        p1, p2 = (F(v, 10) for v in rng.sample(range(2, 10), 2))
+        return text.replace("{p1}", dec(p1)).replace("{p2}", dec(p2)), what, p1, p2
+    text, what = rng.choice(REPEAT_CONTEXTS)
+    p = F(rng.randint(2, 9), 10)
+    return text.replace("{p}", dec(p)), what, p, p
+
+
+def two_event_space(p1: F, p2: F) -> dict[str, Any]:
+    return {"kind": "independent", "probs": [p1, p2]}
+
+
+@unit8("8.1", example=3)
+def two_independent_events(rng: random.Random) -> Problem:
+    """عدد مرات وقوع حدث في محاولتين مستقلتين: ضرب احتمالي كل حالة (والمتممة للإخفاق) وجمع الحالات المتنافية."""
+
+    def build() -> tuple | None:
+        context, what, p1, p2 = two_events(rng)
+        q1, q2 = 1 - p1, 1 - p2
+        k = rng.randint(0, 2)
+        value = {0: q1 * q2, 1: p1 * q2 + q1 * p2, 2: p1 * p2}[k]
+        pool = {
+            0: (
+                ("formula", 1 - p1 * p2),
+                ("partial", q1),
+                ("swap", p1 * p2),
+                ("sign", q1 + q2),
+                ("concept", 1 - p1 - p2),
+            ),
+            1: (
+                ("partial", p1 * q2),
+                ("concept", p1 * p2),
+                ("swap", q1 * q2),
+                ("direction", 1 - p1 * p2),
+                ("formula", p1 + p2),
+            ),
+            2: (
+                ("formula", p1 + p2),
+                ("partial", p1),
+                ("swap", q1 * q2),
+                ("direction", 1 - q1 * q2),
+                ("concept", (p1 + p2) / 2),
+            ),
+        }[k]
+        pairs = choose_wrongs(value, pool, valid=is_probability)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(dec(v)))
+        return (context, what, p1, p2, k, value, pairs, made) if made else None
+
+    context, what, p1, p2, k, value, pairs, made = retry(build)
+    q1, q2 = 1 - p1, 1 - p2
+    way = {
+        0: f"$X=0$ إخفاقان: $P(X=0)={dec(q1)}\\times{dec(q2)}={dec(value)}$",
+        1: f"$X=1$ نجاح الأول وحده أو الثاني وحده (حالتان متنافيتان): "
+        f"$P(X=1)={dec(p1)}\\times{dec(q2)}+{dec(q1)}\\times{dec(p2)}={dec(value)}$",
+        2: f"$X=2$ نجاحان: $P(X=2)={dec(p1)}\\times{dec(p2)}={dec(value)}$",
+    }[k]
+    steps = (f"احتمالا الإخفاق بالمتممة: ${dec(q1)}$ و${dec(q2)}$", way)
+    return make(
+        "8.1",
+        f"{context} إذا كان $X$ {what}، فأوجد $P(X={k})$.",
+        made,
+        steps,
+        "A",
+        check("discrete", two_event_space(p1, p2), ["eq", k], value, pairs),
+    )
+
+
+@unit8("8.1", example=3)
+def two_events_distribution(rng: random.Random) -> Problem:
+    """التوزيع الاحتمالي كاملًا لعدد مرات وقوع حدث في محاولتين مستقلتين، ومجموع احتمالاته 1."""
+
+    def build() -> tuple | None:
+        context, what, p1, p2 = two_events(rng)
+        q1, q2 = 1 - p1, 1 - p2
+        value = (q1 * q2, p1 * q2 + q1 * p2, p1 * p2)
+        pool = (
+            ("swap", value[::-1]),
+            ("partial", (q1 * q2, p1 * q2, p1 * p2)),
+            ("swap", (value[0], value[2], value[1])),
+            ("swap", (value[1], value[0], value[2])),
+        )
+        pairs = choose_wrongs(value, pool)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(listing([(x, dec(p)) for x, p in enumerate(v)])))
+        return (context, what, p1, p2, value, pairs, made) if made else None
+
+    context, what, p1, p2, value, pairs, made = retry(build)
+    q1, q2 = 1 - p1, 1 - p2
+    steps = (
+        f"$P(X=0)={dec(q1)}\\times{dec(q2)}={dec(value[0])}$، و$P(X=2)={dec(p1)}\\times{dec(p2)}={dec(value[2])}$",
+        f"$P(X=1)={dec(p1)}\\times{dec(q2)}+{dec(q1)}\\times{dec(p2)}={dec(value[1])}$",
+        f"المجموع ${dec(value[0])}+{dec(value[1])}+{dec(value[2])}=1$",
+    )
+    return make(
+        "8.1",
+        f"{context} أوجد التوزيع الاحتمالي لـ $X$ {what}.",
+        made,
+        steps,
+        "R",
+        check("discrete", two_event_space(p1, p2), ["dist", [0, 1, 2]], value, pairs),
+    )
+
+
+def table_text(values: list[int], probs: list[str]) -> str:
+    return listing(list(zip(values, probs, strict=True)))
+
+
+def table_ask(rng: random.Random) -> tuple[list[int], int]:
+    """قيم X أربع متتالية من 0 أو 1، وحد «أو أكثر» من قيمها الوسطى."""
+    start = rng.randint(0, 1)
+    values = list(range(start, start + 4))
+    return values, rng.choice(values[1:3])
+
+
+def at_least_pool(values: list[int], probs: list[F], c: int) -> Pairs:
+    def total(test: Callable[[int], bool]) -> F:
+        return sum((p for x, p in zip(values, probs, strict=True) if test(x)), F(0))
+
+    return (
+        ("direction", total(lambda x: x > c)),
+        ("swap", total(lambda x: x <= c)),
+        ("partial", total(lambda x: x == c)),
+        ("nearby", total(lambda x: x < c)),
+    )
+
+
+@unit8("8.1", example=4)
+def table_at_least(rng: random.Random) -> Problem:
+    """جدول توزيع احتمالي: كل احتمال بين 0 و1 ومجموعها 1، واحتمال «قيمة أو أكثر» مجموع احتمالات قيمها."""
+
+    def build() -> tuple | None:
+        values, c = table_ask(rng)
+        probs = tenths_split(rng, 4)
+        value = sum((p for x, p in zip(values, probs, strict=True) if x >= c), F(0))
+        pairs = choose_wrongs(value, at_least_pool(values, probs, c))
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(dec(v)))
+        return (values, c, probs, value, pairs, made) if made else None
+
+    values, c, probs, value, pairs, made = retry(build)
+    kept = [p for x, p in zip(values, probs, strict=True) if x >= c]
+    steps = (
+        "كل احتمال بين $0$ و$1$، ومجموعها $" + "+".join(dec(p) for p in probs) + "=1$، فالجدول توزيع احتمالي",
+        f"$P(X\\ge {c})=" + "+".join(dec(p) for p in kept) + f"={dec(value)}$",
+    )
+    return make(
+        "8.1",
+        f"التوزيع الاحتمالي للمتغير $X$: ${table_text(values, [dec(p) for p in probs])}$. أوجد $P(X\\ge {c})$.",
+        made,
+        steps,
+        "A",
+        check("discrete", {"kind": "table", "values": values, "probs": probs}, ["ge", c], value, pairs),
+    )
+
+
+@unit8("8.1", example=4)
+def table_missing_value(rng: random.Random) -> Problem:
+    """الاحتمال الناقص في جدول توزيع: مجموع الاحتمالات 1."""
+
+    def build() -> tuple | None:
+        values, _ = table_ask(rng)
+        probs = tenths_split(rng, 4)
+        index = rng.randrange(4)
+        value = probs[index]
+        rest = 1 - value
+        pool = (
+            ("concept", rest),
+            ("nearby", value + F(1, 10)),
+            ("nearby", value - F(1, 10)),
+            ("coefficient", F(1, 4)),
+        )
+        pairs = choose_wrongs(value, pool, valid=lambda v: 0 < v < 1)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(dec(v)))
+        return (values, probs, index, value, pairs, made) if made else None
+
+    values, probs, index, value, pairs, made = retry(build)
+    shown = [("k" if i == index else dec(p)) for i, p in enumerate(probs)]
+    known = [dec(p) for i, p in enumerate(probs) if i != index]
+    steps = (
+        "مجموع الاحتمالات في التوزيع الاحتمالي $1$: $" + "+".join(shown) + "=1$",
+        f"$k=1-({'+'.join(known)})={dec(value)}$، وهي بين $0$ و$1$",
+    )
+    linear = [["k", 1, 0] if i == index else p for i, p in enumerate(probs)]
+    return make(
+        "8.1",
+        f"إذا كان ${table_text(values, shown)}$ توزيعًا احتماليًا للمتغير $X$، فأوجد $k$.",
+        made,
+        steps,
+        "K",
+        check("discrete", {"kind": "table", "values": values, "probs": linear}, ["k"], value, pairs),
+    )
+
+
+@unit8("8.1", example=4)
+def table_unknown_at_least(rng: random.Random) -> Problem:
+    """جدول احتمالاته بدلالة k: مجموعها 1 يعطي k، ثم احتمال «قيمة أو أكثر» بالجمع."""
+
+    def build() -> tuple | None:
+        values, c = table_ask(rng)
+        k = F(rng.choice([1, 2, 3]), 20)
+        slots = rng.sample(range(4), 2)
+        coefs = [0, 0, 0, 0]
+        coefs[slots[0]], coefs[slots[1]] = 1, rng.randint(2, 3)
+        rest = 1 - k * sum(coefs)
+        fixed = [i for i in range(4) if coefs[i] == 0]
+        units = int(rest * 20)  # الباقي بأجزاء من عشرين، لكل احتمال ثابت جزء على الأقل
+        if units < len(fixed):
+            return None
+        cut = rng.randint(1, units - 1)
+        consts = [F(cut, 20), F(units - cut, 20)]
+        probs = [k * coefs[i] if coefs[i] else consts[fixed.index(i)] for i in range(4)]
+        value = sum((p for x, p in zip(values, probs, strict=True) if x >= c), F(0))
+        careless = 1 - sum(consts)  # k دون القسمة على مجموع المعاملات
+        wrong_probs = [careless * coefs[i] if coefs[i] else probs[i] for i in range(4)]
+        pool = (
+            ("partial", k),
+            *at_least_pool(values, probs, c)[:2],
+            ("formula", sum((p for x, p in zip(values, wrong_probs, strict=True) if x >= c), F(0))),
+        )
+        pairs = choose_wrongs(value, pool, valid=is_probability)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(dec(v)))
+        return (values, c, k, coefs, probs, value, pairs, made) if made else None
+
+    values, c, k, coefs, probs, value, pairs, made = retry(build)
+
+    def entry(i: int) -> str:
+        return {0: dec(probs[i]), 1: "k"}.get(coefs[i], f"{coefs[i]}k")
+
+    shown = [entry(i) for i in range(4)]
+    total_coef = sum(coefs)
+    const = sum(p for i, p in enumerate(probs) if coefs[i] == 0)
+    kept = [p for x, p in zip(values, probs, strict=True) if x >= c]
+    steps = (
+        f"مجموع الاحتمالات $1$: ${total_coef}k+{dec(const)}=1$، فـ $k={dec(k)}$",
+        f"الاحتمالات: ${table_text(values, [dec(p) for p in probs])}$",
+        f"$P(X\\ge {c})=" + "+".join(dec(p) for p in kept) + f"={dec(value)}$",
+    )
+    linear = [["k", coefs[i], 0] if coefs[i] else probs[i] for i in range(4)]
+    return make(
+        "8.1",
+        f"إذا كان ${table_text(values, shown)}$ توزيعًا احتماليًا للمتغير $X$، فأوجد $P(X\\ge {c})$.",
+        made,
+        steps,
+        "R",
+        check("discrete", {"kind": "table", "values": values, "probs": linear}, ["ge", c], value, pairs),
+    )
