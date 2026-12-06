@@ -25,7 +25,8 @@ watch(
   },
 );
 
-// عناصر التنقل المشتركة بين الشريط الجانبي والتبويب السفلي؛ المعاون وأوراقي لمن يملك صلاحية التوليد.
+// عناصر التنقل المشتركة بين الشريط الجانبي والتبويب السفلي؛ المعاون وأوراقي لمن يملك صلاحية التوليد، ولوحة شعب المدرسة
+// لمنسّق المادة وحده (`is_coordinator` من /me؛ لا يملكه المشرف العام ضمنًا).
 const navItems = computed(() => {
   const items: { to: string; label: string; icon: IconName }[] = [{ to: "/", label: "توليد الأوراق", icon: "generate" }];
   if (auth.canGenerate) {
@@ -34,6 +35,7 @@ const navItems = computed(() => {
     items.push({ to: "/decks", label: "العروض", icon: "test" });
     items.push({ to: "/misconceptions", label: "سوء الفهم", icon: "problem" });
     items.push({ to: "/readiness", label: "الجاهزية", icon: "level-challenge" });
+    if (auth.isCoordinator) items.push({ to: "/coordinator", label: "شعب المدرسة", icon: "teacher" });
     items.push({ to: "/copilot", label: "المعاون", icon: "curriculum" });
   }
   if (auth.user?.is_superuser) {
