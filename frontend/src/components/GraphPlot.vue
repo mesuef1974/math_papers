@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import type { Graph } from "@/stores/papers";
+import { TICKS } from "@/utils/graphTicks";
 import { TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "@/utils/triangleLayout";
 
 // رسم متجه بأسلوب الكتاب: شبكة على الأعداد الصحيحة، محوران بسهمين، نقاط مفتوحة ومغلقة.
@@ -36,6 +37,7 @@ const view = computed(() => {
     ys: range(yMin, yMax),
     xTicks: range(xMin, xMax).filter((v) => v !== 0 && v % step === 0 && v !== xMax && v !== xMin),
     yTicks: range(yMin, yMax).filter((v) => v !== 0 && v % step === 0 && v !== yMax && v !== yMin),
+    tick: props.compact ? TICKS.compact : TICKS.normal,
     sx,
     sy,
     xMin,
@@ -214,9 +216,9 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
         :y2="view.sy(view.yMax)"
       />
       <!-- الأرقام بهالة بلون الخلفية تحت المنحنى؛ المنحنى في المقدمة فوق الشبكة والمحاور والأرقام -->
-      <g class="ticks">
-        <text v-for="v in view.xTicks" :key="`tx${v}`" :x="view.sx(v)" :y="view.sy(0) + 15" text-anchor="middle">{{ v }}</text>
-        <text v-for="v in view.yTicks" :key="`ty${v}`" :x="view.sx(0) - 6" :y="view.sy(v) + 4" text-anchor="end">{{ v }}</text>
+      <g class="ticks" :font-size="view.tick.size">
+        <text v-for="v in view.xTicks" :key="`tx${v}`" :x="view.sx(v)" :y="view.sy(0) + view.tick.below" text-anchor="middle">{{ v }}</text>
+        <text v-for="v in view.yTicks" :key="`ty${v}`" :x="view.sx(0) - view.tick.beside" :y="view.sy(v) + 4" text-anchor="end">{{ v }}</text>
       </g>
       <path v-for="(d, i) in view.lines" :key="`l${i}`" :d="d" class="helper" />
       <path v-for="(d, i) in view.curves" :key="`c${i}`" :d="d" class="curve" />
@@ -269,9 +271,9 @@ svg {
   font-style: italic;
   font-size: 15px;
 }
+/* المقاس من خاصية font-size على المجموعة (TICKS في utils/graphTicks.ts)، فلا قاعدة هنا تغلبها */
 .ticks text {
   fill: var(--color-ink-soft);
-  font-size: 12px;
   stroke: var(--color-sheet);
   stroke-width: 3.5px;
   stroke-linejoin: round;

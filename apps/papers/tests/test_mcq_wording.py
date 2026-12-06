@@ -4,13 +4,14 @@
 import random
 import re
 from dataclasses import replace
+from functools import cache
 
 import pytest
 
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import BlueprintItem
 from apps.papers import services
-from apps.papers.domain.generators import REGISTRY, Problem, choose
+from apps.papers.domain.generators import NO_LIMIT, REGISTRY, Problem, choose
 from apps.papers.domain.item_bank import build_item
 
 SEEDS = range(40)
@@ -43,20 +44,38 @@ def test_every_variant_is_checked():
     assert len(VARIANTS) >= 230
 
 
+@cache
+def generated(fn) -> tuple[Problem, ...]:
+    """مسائل الصيغة ببذورها مرة واحدة لكل فحوص الملف (المسألة ثابتة لا تتغير)."""
+    return tuple(fn(random.Random(seed)) for seed in SEEDS)
+
+
 @pytest.mark.parametrize("fn", VARIANTS)
 def test_no_question_with_options_asks_to_construct(fn):
-    for seed in SEEDS:
-        problem = fn(random.Random(seed))
+    for seed, problem in zip(SEEDS, generated(fn), strict=True):
         if problem.mcq_ok:
             asked = problem.stem_for("mcq")
             assert constructive(asked) == [], (seed, asked)
 
 
+_INFINITE = re.compile(r"^\$[+-]?\\infty\$$")
+
+
+@pytest.mark.parametrize("fn", VARIANTS)
+def test_options_and_key_follow_the_book_notation(fn):
+    """اصطلاح الكتاب في السؤال والبدائل والمفتاح (قرار المالك 2026-12-05): الفترتان المنفصلتان بـ «و» بينهما لا ∪
+    (ص 150)، والنهاية اللانهائية رمزها ∞± وحده صحيح فلا «غير موجودة» مموّهًا معها (الدليل ص 7)."""
+    for seed, problem in zip(SEEDS, generated(fn), strict=True):
+        texts = (problem.stem, problem.mcq_stem, problem.answer, *problem.wrong, *problem.steps)
+        assert not [t for t in texts if r"\cup" in t or "∪" in t], (seed, problem.answer)
+        if _INFINITE.match(problem.answer):
+            assert NO_LIMIT not in problem.wrong, (seed, problem.wrong)
+
+
 @pytest.mark.parametrize("fn", VARIANTS)
 def test_objective_wording_exists_only_where_the_essay_wording_constructs(fn):
     """صياغة ثانية بلا حاجة ترقيع: تُكتب للصيغة التي نصها المقالي إنشائي وتصلح للنوعين، وتبقي المعطيات نفسها."""
-    for seed in SEEDS:
-        problem = fn(random.Random(seed))
+    for seed, problem in zip(SEEDS, generated(fn), strict=True):
         if not problem.mcq_stem:
             continue
         assert problem.mcq_ok and problem.essay_ok, seed

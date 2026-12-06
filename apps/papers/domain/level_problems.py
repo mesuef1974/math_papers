@@ -803,7 +803,8 @@ def motion_at_rest(rng: random.Random) -> Problem:
     )
     return Problem(
         "2.9",
-        f"يتحرك جسم وفق $s(t)={tex(s)}$ حيث $t\\ge0$. متى يكون الجسم في حالة سكون لحظي؟",
+        f"يتحرك جسم وفق $s(t)={tex(s)}$ حيث $s$ بالأمتار و$t$ بالثواني و$t\\ge0$. "
+        "متى يكون الجسم في حالة سكون لحظي؟",
         answer,
         wrong,
         (

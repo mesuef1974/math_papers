@@ -10,7 +10,7 @@ import random
 
 import sympy as sp
 
-from .generators import Problem, cubic_with_critical_points, m, tagged_wrongs, tex, variant, x
+from .generators import Problem, cubic_with_critical_points, interval_union, m, tagged_wrongs, tex, variant, x
 from .graph_problems import DERIV, derivative_graph, interval_text
 
 SHAPES = {
@@ -92,7 +92,7 @@ def cubic_sketch_summary(rng: random.Random) -> Problem:
     f, p, q, sign = cubic_with_critical_points(rng)
     t = (p + q) // 2
     max_at, min_at = (p, q) if sign > 0 else (q, p)
-    outside, inside = rf"$(-\infty,{p})\cup({q},\infty)$", f"$({p},{q})$"
+    outside, inside = interval_union([rf"(-\infty,{p})", rf"({q},\infty)"]), f"$({p},{q})$"
     increasing, decreasing = (outside, inside) if sign > 0 else (inside, outside)
     answer = (
         f"متزايدة على {increasing} ومتناقصة على {decreasing}؛ "

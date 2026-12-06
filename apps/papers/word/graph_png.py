@@ -32,6 +32,10 @@ INK = 0  # أسود
 SHADE = 217  # رمادي المنطقة المظللة؛ النص الأسود فوقه مقروء في الطباعة
 GRID = 153  # رمادي الشبكة
 SOFT = 85  # رمادي أرقام المحاور
+# أرقام المحورين ببكسل CSS: (ارتفاع الرقم، بُعد سطر أرقام x تحت المحور، بُعد أرقام y يسار المحور). المصغّر أصغر
+# وأقرب إلى المحورين (قرار المالك 2026-12-05): هالة −1 على محور y لا تقص −1 على محور x ولا تقطع خط الشبكة عند
+# x = −1، والكبير كما كان. GraphPlot.vue يتبعها بخط 12px للكبير و10px للمصغّر.
+TICK_LAYOUT = {False: (8.6, 15, 6), True: (7.2, 11.5, 3.5)}
 
 # حروف متجهية على صندوق عرضه 4 وارتفاعه 6 (الرأس للأسفل)، كل حرف خطوط متعددة النقاط.
 _SIX = [
@@ -259,14 +263,15 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
     for v in graph.get("asymptotes", []):
         canvas.line((sx(v), sy(y_min)), (sx(v), sy(y_max)), 1.3 * K, INK, dash)
 
-    size = 8.6 * K
+    digit, below, beside = TICK_LAYOUT[compact]
+    size = digit * K
     step = 2 if max(x_max - x_min, y_max - y_min) > 12 else 1
     for v in range(x_min + 1, x_max):
         if v != 0 and v % step == 0:
-            canvas.text(str(v), sx(v), sy(0) + 15 * K, size, SOFT, "middle")
+            canvas.text(str(v), sx(v), sy(0) + below * K, size, SOFT, "middle")
     for v in range(y_min + 1, y_max):
         if v != 0 and v % step == 0:
-            canvas.text(str(v), sx(0) - 6 * K, sy(v) + 4 * K, size, SOFT, "end")
+            canvas.text(str(v), sx(0) - beside * K, sy(v) + 4 * K, size, SOFT, "end")
     canvas.text("x", sx(x_max) + 6 * K, sy(0) - 8 * K, size * 0.75, INK)
     canvas.text("y", sx(0) + 8 * K, sy(y_max) - 4 * K, size * 0.75, INK)
 

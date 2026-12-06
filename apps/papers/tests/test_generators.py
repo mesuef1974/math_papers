@@ -1779,18 +1779,25 @@ def assert_graph_runs(c):
             runs.append((start, i - 5))
             start = None
     assert slopes
-    text = "$" + r"\cup".join(f"({a},{b})" for a, b in runs) + "$" if runs else "لا توجد"
+    # «و» بين الفترتين (الكتاب ص 150)
+    text = " و".join(f"$({a},{b})$" for a, b in runs) if runs else "لا توجد"
     assert c["answer"] == text
 
 
 def assert_graph_corners(c):
-    """القيم القصوى المحلية عند الرؤوس التي يتغير عندها اتجاه المنحنى المرسوم."""
+    """القيم القصوى المحلية عند الرؤوس التي يتغير عندها اتجاه المنحنى المرسوم، وعند طرفي الفترة [−5, 5]
+    (تعريف الكتاب ص 154): الطرف الأيسر عظمى إن هبط المنحنى بعده، والأيمن عظمى إن صعد قبله."""
     slopes = cell_slopes(c["graph"])
+    assert len(slopes) == 10 and 0 not in slopes
     found = [
         i - 4
         for i, (a, b) in enumerate(zip(slopes, slopes[1:], strict=False))
         if (a > 0 > b if c["max"] else a < 0 < b)
     ]
+    if (slopes[0] < 0) == c["max"]:
+        found.insert(0, -5)
+    if (slopes[-1] > 0) == c["max"]:
+        found.append(5)
     assert c["answer"] == (" و".join(f"$x={p}$" for p in found) if found else "لا توجد")
 
 
@@ -2957,3 +2964,61 @@ def test_grade10_graphed_lessons_have_a_drawn_variant(lesson):
         if (p := fn(random.Random(0))).graph is not None or p.option_graphs
     ]
     assert drawn, f"الدرس {lesson} بلا صيغة برسم"
+
+
+def test_second_derivative_stem_asks_for_the_first_test_exactly_where_it_fails():
+    """قرار المالك 2026-12-05: حين تنعدم f″ عند قيمة حرجة لا يحكم الاختبار الثاني وحده، فالسؤال يطلب الأول حيث يفشل؛
+    وحين لا تنعدم عند أي قيمة حرجة يبقى السؤال بالاختبار الثاني وحده. يُحسب من الدالة في الفحص لا من فرع المولّد."""
+    (generator,) = [fn for _, fn in ALL if fn.__name__ == "second_derivative_test"]
+    both = set()
+    for seed in range(40):
+        problem = generator(random.Random(seed))
+        f = problem.check["f"]
+        critical = sp.solve(sp.diff(f, x), x)
+        fails = any(sp.diff(f, x, 2).subs(x, c) == 0 for c in critical)
+        asks_first = "واختبار المشتقة الأولى حيث يفشل" in problem.stem
+        assert asks_first == fails, (seed, problem.stem)
+        assert problem.stem.startswith("استعمل اختبار المشتقة الثانية")
+        both.add(fails)
+    assert both == {True, False}
+
+
+def test_motion_stems_name_the_units_of_position_and_time():
+    """قرار المالك 2026-12-05 (السكون اللحظي): كل سؤال حركة بدالة الموضع $s(t)$ يذكر وحدة الموضع ووحدة الزمن."""
+    motion = [fn for _, fn in ALL if "جسم" in (p := fn(random.Random(0))).stem and "s(t)" in p.stem]
+    assert "motion_at_rest" in {fn.__name__ for fn in motion} and len(motion) >= 5
+    for fn in motion:
+        for seed in range(10):
+            stem = fn(random.Random(seed)).stem
+            assert re.search("بالأمتار|بالسنتيمتر", stem), (fn.__name__, stem)
+            assert re.search("ثانية|بالثواني", stem), (fn.__name__, stem)
+
+
+def test_monotonic_distractors_are_not_the_answer_in_other_brackets():
+    """قرار المالك 2026-12-05: الدالة المرسومة متصلة، فالفترات نفسها مغلقة أو نصف مغلقة صحيحة أيضًا ولا تكون مموّهًا.
+    كل صيغ فترات التزايد والتناقص (الدرس 3.1)."""
+    unify = str.maketrans("[]", "()")
+    variants = [fn for lesson, fn in ALL if lesson == "3.1"]
+    assert {"monotonic_from_piecewise_graph", "monotonic_intervals"} <= {fn.__name__ for fn in variants}
+    for fn in variants:
+        for seed in range(40):
+            problem = fn(random.Random(seed))
+            same = [w for w in problem.wrong if w.translate(unify) == problem.answer.translate(unify)]
+            assert not same, (fn.__name__, seed, problem.answer, same)
+
+
+def test_corner_graph_counts_the_interval_ends_and_offers_the_corners_alone_as_a_distractor():
+    """تعريف الكتاب (ص 154، قرار المالك 2026-12-05): طرف الفترة [−5, 5] قيمة قصوى محلية، والرؤوس وحدها بلا الطرف
+    مموّه (كما في بنك الأسئلة المرجحة: «$x=-5$ و$x=2$» صحيح و«$x=2$» وحده مموّه)."""
+    (generator,) = [fn for _, fn in ALL if fn.__name__ == "extrema_from_corner_graph"]
+    with_end = 0
+    for seed in range(60):
+        problem = generator(random.Random(seed))
+        points = re.findall(r"\$x=(-?\d+)\$", problem.answer)
+        ends = [p for p in points if p in ("-5", "5")]
+        if ends:
+            with_end += 1
+            corners = " و".join(f"$x={p}$" for p in points if p not in ends) or "لا توجد"
+            assert corners in problem.wrong, (seed, problem.answer, problem.wrong)
+            assert problem.wrong_kinds[problem.wrong.index(corners)] == "partial"
+    assert with_end >= 30

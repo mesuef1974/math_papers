@@ -25,6 +25,7 @@ from apps.papers.domain.figure_layout import (
 )
 from apps.papers.domain.generators import Problem
 from apps.papers.domain.graphs import (
+    COMPACT_UNIT,
     LABEL_CHAR_WIDTH,
     LABEL_CHARS,
     TRIANGLE_SIDE,
@@ -108,6 +109,49 @@ def test_word_png_draws_the_circle_with_equal_scale(compact):
     across, down = max(cols) - min(cols), max(rows) - min(rows)
     assert abs(across - down) <= 1
     assert across == pytest.approx(8 * (17 if compact else 26) * K, abs=3 * K)
+
+
+def compact_axes() -> tuple[list[bytes], list[bytes], int, int, list[tuple[int, int]]]:
+    """الرسم المصغّر على [−5, 5]² ومرجعه نافذة y فيها من −1 (أرقام x في مواضعها نفسها، ولا رقم y سالب لأن الأرقام
+    داخل النافذة لا على حافتها). يعيد الصورتين وعمود x = −1 وصف المحور x وبكسلات حبر الرقم −1 على محور x من المرجع
+    (أغمق من الشبكة: الرقم بالرمادي SOFT والشبكة أفتح)."""
+    full = png_rows(Graph(Window(-5, 5, -5, 5), label=""), compact=True)
+    ref = png_rows(Graph(Window(-5, 5, -1, 5), label=""), compact=True)
+    column = round((graph_png.PAD + 4 * COMPACT_UNIT) * K)
+    axis = round((graph_png.PAD + 5 * COMPACT_UNIT) * K)
+    ink = [
+        (col, row)
+        for row in range(axis + 2 * K, axis + 20 * K)
+        for col in range(column - 9 * K, column + 9 * K)
+        if ref[row][col] < (graph_png.SOFT + graph_png.GRID) // 2
+    ]
+    return full, ref, column, axis, ink
+
+
+def test_compact_y_label_keeps_the_x_label_minus_one_whole():
+    """قرار المالك 2026-12-05 «أرقام أصغر» في المصغّر: هالة −1 على محور y كانت تقص −1 على محور x. كل بكسل من حبر
+    −1 على محور x كما هو في المرجع الذي لا رقم y تحت محوره."""
+    full, ref, _, _, ink = compact_axes()
+    assert len(ink) > 40
+    cut = [(col, row) for col, row in ink if full[row][col] != ref[row][col]]
+    assert not cut, f"{len(cut)} بكسل من −1 على محور x غيّرها رقم على محور y"
+
+
+def test_compact_y_labels_do_not_break_the_grid_line_at_minus_one():
+    """خط الشبكة عند x = −1 متصل من أعلى الشبكة إلى أسفلها في المصغّر: لا تقطعه هالة رقم على محور y. المستثنى المحور
+    x وهالة −1 على محور x الموضوعة عليه عمدًا."""
+    full, _, column, axis, ink = compact_axes()
+    top = round(graph_png.PAD * K) + 2
+    bottom = round((graph_png.PAD + 10 * COMPACT_UNIT) * K) - 2
+    skip = range(axis - 2 * K, max(row for _, row in ink) + 3 * K)
+    white = [row for row in range(top, bottom) if row not in skip and full[row][column] == 255]
+    assert not white, f"خط الشبكة عند x = −1 مقطوع في {len(white)} صفًّا"
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_tick_layout_is_the_owner_decision(compact):
+    """الكبير كما كان (8.6 و15 و6)، والمصغّر 7.2 و11.5 و3.5 (قرار المالك 2026-12-05)؛ GraphPlot.vue يتبعه."""
+    assert graph_png.TICK_LAYOUT[compact] == ((7.2, 11.5, 3.5) if compact else (8.6, 15, 6))
 
 
 def test_dots_outside_window_are_rejected():

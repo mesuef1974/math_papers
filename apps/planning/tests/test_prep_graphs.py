@@ -88,8 +88,9 @@ CHANGED_PINNED = [
         G12,
         "3.1",
         1,
-        "996cbdb104ffa216ac172e9d1bc9c72448c2290d979b3ce8ac039acbca6cbd78",  # pragma: allowlist secret
-        "441bcfcef7cbf589b2a040a53fbe01035630b27bf6f64adc4f2f5823b7f710f9",  # pragma: allowlist secret
+        # أُعيد قياسهما بعد قرارات البنك (البطاقة 20261206-7db218): «و» بين الفترتين ولا الفترات المغلقة مموّهًا
+        "fc49499db1c47c3c40f7ca6f7fc4ead7886e0ae520e0253b76f75e38560c6751",  # pragma: allowlist secret
+        "7264a513261472be42c5a88b209fcc99c489a9f21b6dc539cc332da32c380c7b",  # pragma: allowlist secret
         ({"closing_graphs": 1, "check_assessment_graphs": 6}, 7),  # شكل بخيارات رسومية: 6 رسوم في خانة التحقق
     ),
 ]

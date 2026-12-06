@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import { CUT_FIGURES, type CutName } from "@/utils/cutShapes.fixture";
+import { TICKS } from "@/utils/graphTicks";
 import { PAIRS } from "@/utils/trianglePairs.fixture";
 import GraphPlot from "./GraphPlot.vue";
 
@@ -56,6 +57,43 @@ describe("GraphPlot compact", () => {
     const small = mount(GraphPlot, { props: { graph, compact: true } });
     expect(Number(small.find("svg").attributes("width"))).toBeLessThan(Number(full.find("svg").attributes("width")));
     expect(small.find("figcaption").exists()).toBe(false);
+  });
+
+  it("أرقام المصغّر أصغر وأقرب إلى المحورين والكبير كما كان (قرار المالك 2026-12-05)", () => {
+    // UNIT 17 للمصغّر و26 للكبير و PAD 22: المحور x على sy(0) والمحور y على sx(0)
+    for (const [compact, unit, want] of [
+      [false, 26, { size: "12", below: 15, beside: 6 }],
+      [true, 17, { size: "10", below: 11.5, beside: 3.5 }],
+    ] as const) {
+      const ticks = mount(GraphPlot, { props: { graph, compact } }).find("g.ticks");
+      const axisY = 22 + graph.window[3] * unit;
+      const axisX = 22 - graph.window[0] * unit;
+      expect(ticks.attributes("font-size")).toBe(want.size);
+      const [xs, ys] = [ticks.findAll('text[text-anchor="middle"]'), ticks.findAll('text[text-anchor="end"]')];
+      expect(xs.length).toBeGreaterThan(0);
+      expect(ys.length).toBeGreaterThan(0);
+      for (const t of xs) expect(Number(t.attributes("y"))).toBeCloseTo(axisY + want.below);
+      for (const t of ys) expect(Number(t.attributes("x"))).toBeCloseTo(axisX - want.beside);
+    }
+    // jsdom لا يطبّق الأنماط: لا قاعدة تغلب مقاس المجموعة
+    const source = readFileSync(join(process.cwd(), "src", "components", "GraphPlot.vue"), "utf-8");
+    const start = source.indexOf(".ticks text {");
+    expect(source.slice(start, source.indexOf("}", start))).not.toContain("font-size");
+  });
+
+  it("أرقام المحورين تطابق TICK_LAYOUT في صورة Word: البعدان نفسهما والمقاس بنسبة 12px إلى ارتفاع الرقم 8.6", () => {
+    const python = readFileSync(join(process.cwd(), "..", "apps", "papers", "word", "graph_png.py"), "utf-8");
+    const match = python.match(/^TICK_LAYOUT = \{False: \(([\d.]+), ([\d.]+), ([\d.]+)\), True: \(([\d.]+), ([\d.]+), ([\d.]+)\)\}$/m);
+    expect(match).not.toBeNull();
+    const [big, small] = [match!.slice(1, 4), match!.slice(4, 7)].map((v) => v.map(Number));
+    for (const [png, svg] of [
+      [big, TICKS.normal],
+      [small, TICKS.compact],
+    ] as const) {
+      expect(svg.below).toBe(png[1]);
+      expect(svg.beside).toBe(png[2]);
+      expect((svg.size * big[0]) / TICKS.normal.size).toBeCloseTo(png[0], 1);
+    }
   });
 
   it("علامة الاشتقاق في العنوان قائمة خارج اسم الدالة المائل", () => {

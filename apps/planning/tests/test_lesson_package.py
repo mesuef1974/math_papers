@@ -96,7 +96,8 @@ UNCHANGED = [
         G12,
         "3.1",
         1,
-        "3cc3340d917436e60453781384bf1c126ffbdb6860413c5858b3fc33211df8a8",  # pragma: allowlist secret
+        # أُعيد قياسها بعد قرارات البنك (البطاقة 20261206-7db218): «و» بين الفترتين ولا الفترات المغلقة مموّهًا
+        "b75d4ee7e62079838335c53a5c392506e771ee0afaa68f4c6a712926ebb45731",  # pragma: allowlist secret
     ),
 ]
 
