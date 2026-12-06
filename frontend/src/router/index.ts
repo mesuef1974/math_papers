@@ -22,6 +22,12 @@ export const router = createRouter({
       meta: { title: "صفحة الجاهزية" },
     },
     {
+      path: "/coordinator",
+      name: "coordinator",
+      component: () => import("@/pages/CoordinatorPage.vue"),
+      meta: { title: "مقارنة شعب المدرسة", coordinator: true },
+    },
+    {
       path: "/results/entry",
       name: "results-entry",
       component: () => import("@/pages/ResultsEntryPage.vue"),
@@ -111,6 +117,8 @@ router.beforeEach(async (to) => {
   // الزائر الذي يفتح الجذر يرى الصفحة الافتتاحية لا بطاقة الدخول؛ باقي الصفحات المحمية تحوّله إلى الدخول.
   if (!auth.user && to.name === "home") return { name: "landing" };
   if (!auth.user) return { name: "login", query: { next: to.fullPath } };
+  // بعد فحص الجلسة لا قبله، فالزائر بلا جلسة يعود إلى الصفحة نفسها بعد الدخول.
+  if (to.meta.coordinator && !auth.isCoordinator) return { name: "home" };
   return true;
 });
 

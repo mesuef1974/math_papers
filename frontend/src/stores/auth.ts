@@ -9,6 +9,7 @@ export interface Me {
   admin_url: string;
   permissions: string[];
   school?: string | null; // اسم مدرسة الحساب (M10)، وnull لحساب بلا مدرسة
+  is_coordinator?: boolean; // منسّق المادة في مدرسته (M10.2)؛ الخادم يقرؤه في كل طلب فالسحب يسري بـ 403 قبل إعادة القراءة
 }
 
 export const GENERATE_PERMISSION = "curriculum.generate_paper";
@@ -21,6 +22,7 @@ export const useAuthStore = defineStore("auth", {
   }),
   getters: {
     canGenerate: (state) => state.user?.permissions.includes(GENERATE_PERMISSION) ?? false,
+    isCoordinator: (state) => state.user?.is_coordinator === true,
   },
   actions: {
     async loadMe() {
