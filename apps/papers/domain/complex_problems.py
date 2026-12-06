@@ -1742,13 +1742,14 @@ def unity_angles(n: int) -> list[Any]:
     return [sp.Rational(360 * k, n) for k in range(n)]
 
 
-# أسئلة جذور الواحد الممكنة، يُختار منها بالتساوي: أي جذر (any)، والجذر الوحيد في ربع (quadrant)، ومرافق جذر معطى
-# ليس على محور (conjugate)؛ فلكل رتبة وموضع نص مختلف
-UNITY_CASES = (
-    *(("any", n, None) for n in (3, 4, 6, 8, 12)),
-    *(("quadrant", n, case) for n in (3, 4, 6, 8, 12) for case in single_root_quadrants(unity_angles(n))),
-    *(("conjugate", n, a) for n in (3, 4, 6, 8, 12) for a in unity_angles(n) if a % 90 != 0),
-)
+# أسئلة جذور الواحد الممكنة بصيغها الثلاث: أي جذر (any)، والجذر الوحيد في ربع (quadrant)، ومرافق جذر معطى ليس على
+# محور (conjugate)؛ لكل رتبة وموضع نص مختلف. تُختار الصيغة بالتساوي ثم حالتها، فلا تطغى المرافقة (أكثر الحالات عددًا)
+# على إيجاد الجذر نفسه
+UNITY_CASES = {
+    "any": tuple((n, None) for n in (3, 4, 6, 8, 12)),
+    "quadrant": tuple((n, case) for n in (3, 4, 6, 8, 12) for case in single_root_quadrants(unity_angles(n))),
+    "conjugate": tuple((n, a) for n in (3, 4, 6, 8, 12) for a in unity_angles(n) if a % 90 != 0),
+}
 
 
 def number_quadrant(w: Z) -> int | None:
@@ -1763,7 +1764,8 @@ def root_of_unity_choice(rng: random.Random) -> Problem:
     مرافقه. يُسأل عن أي جذر، أو الجذر الواقع في ربع معلوم، أو الجذر المرافق لجذر معطى؛ والبديل الذي يحقق السؤال يُرفض."""
 
     def build() -> tuple | None:
-        mode, n, case = rng.choice(UNITY_CASES)
+        mode = rng.choice(list(UNITY_CASES))
+        n, case = rng.choice(UNITY_CASES[mode])
         given, quarter = None, None
         if mode == "any":
             angle = rng.choice(unity_angles(n)[1:])
