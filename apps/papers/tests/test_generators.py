@@ -888,7 +888,10 @@ def assert_normal(c):
         (k,) = (k for k in (1, 2, 3) if abs(100 * normal_probability(0, 1, -k, k) - float(ask[1])) < 0.5)
         expected = (mu - k * sigma, mu + k * sigma)
         assert tuple(c["value"]) == expected, (c["value"], expected)
-        assert all(tuple(w) != expected for w in c["wrongs"])
+        for wrong in c["wrongs"]:  # ولا فترة مشتتّة تضم النسبة المطلوبة تقريبًا فتكون جوابًا آخر
+            assert tuple(wrong) != expected
+            covered = 100 * normal_probability(mu, sigma, *(float(v) for v in wrong))
+            assert abs(covered - float(ask[1])) >= 0.5, (wrong, covered)
         return
     if kind == "inverse":
         target = float(ask[1]) if ask[2] == "lt" else 1 - float(ask[1])

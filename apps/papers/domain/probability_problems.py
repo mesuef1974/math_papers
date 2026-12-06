@@ -1783,7 +1783,14 @@ def empirical_interval(rng: random.Random) -> Problem:
         pool = [("square", (F(mu - k * s * s), F(mu + k * s * s)))]
         pool += [("nearby", (F(mu - j * s), F(mu + j * s))) for j in (k - 1, k + 1) if j in EMPIRICAL]
         pool += [("partial", (F(mu), F(mu + k * s))), ("direction", (F(mu - k * s), F(mu)))]
-        pairs = choose_wrongs(value, tuple(pool), valid=lambda v: v[0] >= 0)
+        spread, asked = NormalDist(mu, s), float(EMPIRICAL[k])
+
+        def other(v: tuple[F, F]) -> bool:
+            """فترة لا تضم النسبة المطلوبة تقريبًا: $\\mu\\pm3\\sigma^{2}$ تضم كل القيم تقريبًا فهي جواب آخر لـ 99.7%."""
+            covered = 100 * (spread.cdf(float(v[1])) - spread.cdf(float(v[0])))
+            return v[0] >= 0 and abs(covered - asked) >= 2
+
+        pairs = choose_wrongs(value, tuple(pool), valid=other)
         if pairs is None:
             return None
         made = pick(value, pairs, lambda v: f"$[{dec(v[0])}, {dec(v[1])}]$")
