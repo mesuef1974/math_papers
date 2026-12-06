@@ -155,6 +155,48 @@ CHANGED_WITHOUT_GRAPH = {
     (G12, "2.7", 4): ("formative",),  # بند تحقق لمثال القاطع
 }
 
+# نصوص بنود تغيّرت بقرارات بنك الأسئلة المرجحة (2026-12-05، البطاقة 20261206-7db218) بلا تغيّر صيغة ولا مثال ولا بذرة
+# ولا موضع الصحيح (مقيس على origin/main 31167d7): «و» بين الفترتين، ومموّه عددي بدل «غير موجودة» مع ∞±، وطرف الفترة
+# قيمة قصوى، ولا الفترات المغلقة مموّهًا، ونص المشتقة الثانية والوحدات. بعضها حصص غيّرها الرسم أولًا قبلها.
+CHANGED_BY_BANK_DECISIONS = {
+    (G12, "1.1", 3): ("formative", "warmup"),
+    (G12, "1.1", 4): ("formative",),
+    (G12, "1.2", 3): ("formative",),
+    (G12, "2.9", 3): ("formative",),
+    (G12, "2.9", 4): ("formative",),
+    (G12, "3.1", 1): ("formative", "exit"),
+    (G12, "3.1", 2): ("warmup",),
+    (G12, "3.1", 4): ("formative", "open"),
+    (G12, "3.2", 1): ("formative",),
+    (G12, "3.2", 4): ("formative",),
+    (G12, "3.3", 1): ("formative",),
+    (G12, "3.3", 2): ("exit",),
+    (G12, "3.3", 3): ("warmup", "exit", "open"),
+    (G12, "3.3", 4): ("formative", "warmup"),
+    (G12, "3.4", 1): ("warmup", "open"),
+    (G12, "3.4", 3): ("open",),
+}
+# بنود خروج الصف بلا صيغة التي تغيّرت نصوص خياراتها بالقرارات نفسها؛ الصحيح في موضعه، والصف المحفوظ يحمل صحته ونوع خطئه
+TICKETS_CHANGED_BY_BANK_DECISIONS = {
+    (G12, "1.1", 4),
+    (G12, "1.1", 5),
+    (G12, "1.2", 5),
+    (G12, "3.1", 1),
+    (G12, "3.1", 2),
+    (G12, "3.2", 1),
+    (G12, "3.3", 1),
+    (G12, "3.3", 4),
+}
+
+
+def merged(*changes: dict) -> dict:
+    """الحصص المتغيرة من كل سبب، وحقول الحصة الواحدة اتحاد حقول أسبابها بترتيب `FIELDS`."""
+    result: dict = {}
+    for change in changes:
+        for key, fields in change.items():
+            result[key] = tuple(f for f in FIELDS if f in (*result.get(key, ()), *fields))
+    return result
+
 
 def drawn_forms() -> Iterator[tuple[str, str, int, object]]:
     """(المقرر، الدرس، المثال، الصيغة) لكل صيغة موضوعية برسم."""
@@ -358,8 +400,10 @@ def test_all_decks_preps_and_packages_pass_their_criteria():
 
 
 def test_row_without_a_variant_rebuilds_the_variant_zero_item_byte_for_byte():
-    """الصف القديم (بلا صيغة) يعيد بند الصيغة 0 نفسه بايتًا ببايت: البصمات المثبتة قبل البوابة وتطابق `exit_ticket`."""
-    assert {key for key in TICKETS if ticket_digest(*key) != TICKETS[key]} == set()
+    """الصف القديم (بلا صيغة) يعيد بند الصيغة 0 نفسه بايتًا ببايت: البصمات المثبتة قبل البوابة وتطابق `exit_ticket`،
+    إلا ما غيّرت قرارات البنك نصوص خياراته وحده."""
+    changed = {key for key in TICKETS if ticket_digest(*key) != TICKETS[key]}
+    assert changed == TICKETS_CHANGED_BY_BANK_DECISIONS
     for course, lesson, example in TICKETS:
         for seed in range(0, 20, 7):
             old = exit_ticket(course, lesson, example, seed=seed)
@@ -380,7 +424,7 @@ def test_only_the_listed_periods_changed():
             found[key] = changed
     assert len(list(rows())) == len(PERIODS)
     assert not CHANGED.keys() & CHANGED_WITHOUT_GRAPH.keys()
-    assert found == CHANGED | CHANGED_WITHOUT_GRAPH
+    assert found == merged(CHANGED, CHANGED_WITHOUT_GRAPH, CHANGED_BY_BANK_DECISIONS)
 
 
 # (المقرر، الدرس، المثال، البذرة، رقم الصحيح، أنواع أخطاء الخيارات): قيست على main (3a50016) قبل فتح البوابة

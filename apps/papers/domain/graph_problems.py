@@ -10,7 +10,7 @@ import random
 
 import sympy as sp
 
-from .generators import Problem, m, tagged_wrongs, variant, x
+from .generators import Problem, interval_union, m, tagged_wrongs, variant, x
 from .graphs import Graph, Window
 
 WINDOW = Window(-5, 5, -5, 5)
@@ -27,7 +27,7 @@ def interval_text(low: int | None, high: int | None) -> str:
 
 
 def union_outside(p: int, q: int) -> str:
-    return rf"$(-\infty,{p})\cup({q},\infty)$"
+    return interval_union([rf"(-\infty,{p})", rf"({q},\infty)"])
 
 
 @variant("1.4", example=1)
@@ -334,7 +334,7 @@ def zigzag_graph(xs: list[int], slopes: list[sp.Rational], start: int) -> Graph:
 def intervals_text(intervals: list[tuple[int, int]]) -> str:
     if not intervals:
         return NONE_FOUND
-    return "$" + r"\cup".join(f"({a},{b})" for a, b in intervals) + "$"
+    return interval_union([f"({a},{b})" for a, b in intervals])
 
 
 def runs(xs: list[int], slopes: list[sp.Rational], kind: str) -> list[tuple[int, int]]:
@@ -352,11 +352,9 @@ def monotonic_from_piecewise_graph(rng: random.Random) -> Problem:
     ask = rng.choice(present)
     answer = intervals_text(runs(xs, slopes, ask))
     pool = [("concept", intervals_text(runs(xs, slopes, k))) for k in SLOPE_KINDS if k != ask]
-    closed = answer.replace("(", "[").replace(")", "]")
     word = SLOPE_KINDS[ask]
-    wrong, kinds = tagged_wrongs(
-        answer, *pool, ("partial", closed), ("concept", "$(-5,5)$"), ("concept", NONE_FOUND)
-    )
+    # لا الفترات نفسها مغلقة مموّهًا: الدالة متصلة فهي صحيحة أيضًا (قرار المالك 2026-12-05)
+    wrong, kinds = tagged_wrongs(answer, *pool, ("concept", "$(-5,5)$"), ("concept", NONE_FOUND))
     return Problem(
         "3.1",
         f"يبيّن الشكل التمثيل البياني للدالة $f$ على الفترة $[-5,5]$. حدد فترات {word} الدالة.",
@@ -380,18 +378,31 @@ def positions_text(points: list[int]) -> str:
 
 @variant("3.2", example=1)
 def extrema_from_corner_graph(rng: random.Random) -> Problem:
-    """مواقع القيم القصوى المحلية من رسم فيه رؤوس حادة (غير قابلة للاشتقاق) وتصنيفها."""
+    """مواقع القيم القصوى المحلية من رسم فيه رؤوس حادة (غير قابلة للاشتقاق) وتصنيفها.
+
+    طرفا الفترة [−5, 5] قيمتان قصويان محليتان بتعريف الكتاب (ص 154، قرار المالك 2026-12-05): المنحنى الذي يبدأ
+    صاعدًا من −5 قيمته عنده صغرى، والذي يصل صاعدًا إلى 5 قيمته عنده عظمى. والرؤوس وحدها بلا الطرفين مموّه."""
     xs, slopes, start = zigzag(rng, allow_flat=False)
     graph = zigzag_graph(xs, slopes, start)
     corners = list(zip(xs[1:-1], slopes, slopes[1:], strict=False))
-    maxima = [c for c, left, right in corners if left > 0 > right]
-    minima = [c for c, left, right in corners if left < 0 < right]
+    inner_max = [c for c, left, right in corners if left > 0 > right]
+    inner_min = [c for c, left, right in corners if left < 0 < right]
+    first_max, last_max = bool(slopes[0] < 0), bool(slopes[-1] > 0)
+    maxima = ([xs[0]] if first_max else []) + inner_max + ([xs[-1]] if last_max else [])
+    minima = ([] if first_max else [xs[0]]) + inner_min + ([] if last_max else [xs[-1]])
     want_max = rng.choice([True, False])
     found, other = (maxima, minima) if want_max else (minima, maxima)
     answer = positions_text(found)
     word = "عظمى" if want_max else "صغرى"
+    rise = {True: "هابطًا", False: "صاعدًا"}
+    ends = (
+        f"وعند الطرف نقارن بالقيم المجاورة داخل الفترة: يبدأ المنحنى من $x={xs[0]}$ {rise[first_max]} فقيمته عنده "
+        f"{'عظمى' if first_max else 'صغرى'} محلية، ويصل إلى $x={xs[-1]}$ {rise[not last_max]} فقيمته عنده "
+        f"{'عظمى' if last_max else 'صغرى'} محلية."
+    )
     wrong, kinds = tagged_wrongs(
         answer,
+        ("partial", positions_text(inner_max if want_max else inner_min)),
         ("direction", positions_text(other)),
         ("partial", positions_text(xs[1:-1])),
         ("partial", positions_text(found[:1])),
@@ -404,8 +415,9 @@ def extrema_from_corner_graph(rng: random.Random) -> Problem:
         answer,
         wrong,
         (
-            "نرسم فترة مفتوحة صغيرة حول كل رأس ونقارن قيمة الدالة عنده بالقيم المجاورة.",
+            "نقارن قيمة الدالة عند كل رأس بالقيم المجاورة له من الجهتين.",
             "القيمة العظمى المحلية عند رأس يصعد قبله المنحنى ويهبط بعده، والصغرى عكسها، ولو لم تكن الدالة قابلة للاشتقاق عنده.",
+            ends,
             f"القيم ال{word} المحلية عند: {answer}",
         ),
         "K",

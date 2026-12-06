@@ -372,6 +372,15 @@ def m(value: Any) -> str:
     return f"${tex(value)}$"
 
 
+AND = " و"
+
+
+def interval_union(intervals: Collection[str]) -> str:
+    """فترات منفصلة بـ «و» بينها كما يكتبها الكتاب (ص 150)، كل فترة في معادلتها، لا ∪ (قرار المالك 2026-12-05).
+    مصدر واحد لكل جواب أو بديل أو خطوة فيها أكثر من فترة."""
+    return AND.join(f"${interval}$" for interval in intervals)
+
+
 def nz(rng: random.Random, low: int, high: int) -> int:
     return rng.choice([n for n in range(low, high + 1) if n != 0])
 
@@ -771,11 +780,11 @@ def infinite_limit_sides(rng: random.Random) -> Problem:
     answer = NO_LIMIT if side == "both" else infinity(k if side == "+" else -k)
     at = c if side == "both" else f"{c}^{side}"
     one_sided = "partial" if side == "both" else "sign"
+    # بلا «غير موجودة» مموّهًا: الجواب ∞± بالرمز وحده صحيح (الدليل ص 7)، فالمموّهات عددية
     wrong, kinds = tagged_wrongs(
         answer,
         (one_sided, POS_INF),
         (one_sided, NEG_INF),
-        ("concept", NO_LIMIT),
         ("concept", "$0$"),
         ("coefficient", m(k)),
     )
@@ -802,13 +811,14 @@ def infinite_limit_square(rng: random.Random) -> Problem:
     shift = f"+{d}" if d > 0 else (f"{d}" if d < 0 else "")
     shown = frac(k, f"({tex(x - c)})^2") + shift
     answer = infinity(k)
+    # الجواب ∞± فلا «غير موجودة» مموّهًا (الدليل ص 7)؛ والبسط تتمة حين تنطبق الإزاحة d = 0 على الصفر
     wrong, kinds = tagged_wrongs(
         answer,
         ("sign", POS_INF),
         ("sign", NEG_INF),
-        ("concept", NO_LIMIT),
         ("coefficient", m(d)),
         ("concept", "$0$"),
+        ("coefficient", m(k)),
     )
     return Problem(
         "1.1",
@@ -900,11 +910,11 @@ def limit_dne_after_cancel(rng: random.Random) -> Problem:
     answer = NO_LIMIT if side == "both" else infinity(k if side == "+" else -k)
     at = c if side == "both" else f"{c}^{side}"
     one_sided = "partial" if side == "both" else "sign"
+    # بلا «غير موجودة» مموّهًا: الجواب ∞± بالرمز وحده صحيح (الدليل ص 7)، فالمموّهات عددية
     wrong, kinds = tagged_wrongs(
         answer,
         (one_sided, POS_INF),
         (one_sided, NEG_INF),
-        ("concept", NO_LIMIT),
         ("concept", "$0$"),
         ("formula", m(sp.Rational(k, c - b))),
     )
@@ -1967,7 +1977,7 @@ def implicit_second_derivative(rng: random.Random) -> Problem:
 def monotonic_intervals(rng: random.Random) -> Problem:
     f, p, q, sign = cubic_with_critical_points(rng)
     ask_increasing = rng.choice([True, False])
-    middle, outer = f"$({p},{q})$", rf"$(-\infty,{p})\cup({q},\infty)$"
+    middle, outer = f"$({p},{q})$", interval_union([rf"(-\infty,{p})", rf"({q},\infty)"])
     inner_increasing = sign < 0
     answer = middle if ask_increasing == inner_increasing else outer
     word = "تزايد" if ask_increasing else "تناقص"
@@ -2375,7 +2385,7 @@ def absolute_extrema_quartic(rng: random.Random) -> Problem:
 def intervals_tex(intervals: list[tuple[sp.Expr, sp.Expr]]) -> str:
     if not intervals:
         return NONE_FOUND
-    return "$" + r"\cup".join(rf"\left({tex(a)},{tex(b)}\right)" for a, b in intervals) + "$"
+    return interval_union([rf"\left({tex(a)},{tex(b)}\right)" for a, b in intervals])
 
 
 @variant("3.3", example=1)
@@ -2481,6 +2491,7 @@ def second_derivative_test(rng: random.Random) -> Problem:
             f"$f''(x)={tex(second)}$: $f''({p})={tex(second.subs(x, p))}$ و$f''({q})={tex(second.subs(x, q))}$.",
             "المشتقة الثانية السالبة تعني قيمة عظمى محلية، والموجبة صغرى.",
         )
+        tests = "اختبار المشتقة الثانية"
     else:
         a, k = rng.choice([1, 2]), rng.choice([-2, -1, 1, 2])
         f = k * (3 * x**5 - 5 * a**2 * x**3)
@@ -2491,9 +2502,11 @@ def second_derivative_test(rng: random.Random) -> Problem:
             f"$f''(x)={tex(second)}$: $f''({-a})={tex(second.subs(x, -a))}$ و$f''(0)=0$ و$f''({a})={tex(second.subs(x, a))}$.",
             "عند $x=0$ يفشل اختبار المشتقة الثانية، فنستعمل الأولى: العامل $x^2$ لا يغيّر إشارتها هناك.",
         )
+        # الاختبار الثاني وحده لا يحكم عند x = 0، فالسؤال يطلب الأول حيث يفشل (قرار المالك 2026-12-05)
+        tests = "اختبار المشتقة الثانية، واختبار المشتقة الأولى حيث يفشل،"
     return extrema_problem(
         "3.3",
-        f"استعمل اختبار المشتقة الثانية لإيجاد القيم القصوى المحلية للدالة $f(x)={tex(f)}$.",
+        f"استعمل {tests} لإيجاد القيم القصوى المحلية للدالة $f(x)={tex(f)}$.",
         f,
         points,
         steps,
