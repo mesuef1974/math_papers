@@ -352,7 +352,7 @@ initiatives:
         done_when: المنسّق يرى شعب مدرسته وحدها بأعداد بلا أسماء طلاب، والمعلم لا يرى لوحة المنسّق.
         probes:
           - {path: apps/planning/tests/test_coordinator_board.py, has: test_coordinator_sees_own_school_only}
-        cards: []
+        cards: ["20261206-a61465"]
     kpis:
       - {key: active_schools, title: مدارس فعّالة, unit: مدرسة, baseline: 1, target: 2}
     decisions:

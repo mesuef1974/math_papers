@@ -18,6 +18,8 @@ from django.utils import timezone
 from apps.assets.models import Asset
 from apps.assets.selectors import asset_bytes
 from apps.assets.storage import Storage
+from apps.core.models import School
+from apps.core.selectors import membership_of, school_members
 from apps.curriculum.courses import GRADE10_SLUG, grade_label
 from apps.curriculum.models import Blueprint, Course, Lesson
 from apps.curriculum.selectors import calendar_data, lessons, term_plan_data
@@ -310,12 +312,18 @@ def _blueprint(slug: str) -> Blueprint:
     return record
 
 
-def _blueprint_readiness(owner: AbstractBaseUser, record: Blueprint, sections: Sequence[str]) -> list:
-    """قياس خانات الجدول بترتيبها في `sections` من نتائج المعلم وحده في مقرر الجدول (`domain.readiness`)."""
-    cells = [
+def _blueprint_cells(record: Blueprint) -> list[Cell]:
+    return [
         Cell(i.question_number, i.position, i.lesson.code, i.kind, i.marks, i.level or None)
         for i in record.items.select_related("lesson").order_by("question_number", "position")
     ]
+
+
+def _blueprint_readiness(
+    owner: AbstractBaseUser, record: Blueprint, sections: Sequence[str], cells: Sequence[Cell] | None = None
+) -> list:
+    """قياس خانات الجدول بترتيبها في `sections` من نتائج المعلم وحده في مقرر الجدول (`domain.readiness`)."""
+    cells = _blueprint_cells(record) if cells is None else cells
     rows = (
         ItemResult.objects.filter(student__owner=owner, lesson__course=record.course)
         .filter(lesson__code__in={c.lesson for c in cells}, student__section__in=sections)
@@ -350,12 +358,75 @@ def readiness_map(owner: AbstractBaseUser, blueprint: str) -> dict:
                 "kind": m.cell.kind,
                 "marks": m.cell.marks,
                 "level": m.cell.level,
-                "sections": {
-                    section: {"rate": r.rate, "correct": r.correct, "total": r.total, "mastery": r.mastery}
-                    for section, r in m.sections.items()
-                },
+                "sections": {section: _reading(r) for section, r in m.sections.items()},
             }
             for m in _blueprint_readiness(owner, record, sections)
+        ],
+    }
+
+
+def _reading(r) -> dict:
+    """قراءة خانة في شعبة كما تعرضها الخريطة ولوحة المنسّق: النسبة (None «لم تُقَس») والأعداد وفئة الإتقان."""
+    return {"rate": r.rate, "correct": r.correct, "total": r.total, "mastery": r.mastery}
+
+
+class NotCoordinatorError(PermissionError):
+    """الحساب ليس منسّق مادة في مدرسته: لا لوحة مقارنة له."""
+
+
+def coordinator_school(user: AbstractBaseUser) -> School:
+    """مدرسة منسّق المادة من عضويته في القاعدة (فيسري السحب فورًا)؛ `NotCoordinatorError` لغيره، ومنه المشرف العام."""
+    membership = membership_of(user)
+    if membership is None or not membership.is_coordinator:
+        raise NotCoordinatorError("لوحة المقارنة لمنسّق المادة وحده")
+    return membership.school
+
+
+def teacher_label(user: AbstractBaseUser) -> str:
+    """اسم المعلم المعروض في لوحة المنسّق: الاسم الأول والأخير، وإلا اسم الدخول."""
+    return user.get_full_name().strip() or user.get_username()
+
+
+def coordinator_board(coordinator: AbstractBaseUser, blueprint: str) -> dict:
+    """لوحة مقارنة شعب المدرسة (M10.2، قرار المالك 2026-12-06): لكل معلم في مدرسة المنسّق (ومنهم المنسّق) شعبه في مقرر
+    الجدول (`course_sections`) صفوفًا (المعلم باسمه المعروض، الشعبة)، فشعبتان بالاسم نفسه لمعلمين صفّان؛ وقراءة كل صف في
+    كل خانة من خريطة جاهزية معلمه نفسها (`_blueprint_readiness`). معلم مدرسة أخرى لا يظهر. `NotCoordinatorError` قبل أي
+    قراءة أخرى، و`ResultsNotFoundError` لجدول مجهول. أعداد بلا أسماء طلاب ولا أرقام قيد."""
+    school = coordinator_school(coordinator)
+    record = _blueprint(blueprint)
+    cells = _blueprint_cells(record)
+    rows: list[dict] = []
+    columns: list[list[dict]] = [[] for _ in cells]
+    teachers = 0
+    for teacher in sorted(school_members(school), key=lambda user: (teacher_label(user), user.pk)):
+        sections = course_sections(teacher, record.course)
+        if not sections:
+            continue
+        teachers += 1
+        rows += [{"teacher": teacher_label(teacher), "section": section} for section in sections]
+        for column, measured in zip(
+            columns, _blueprint_readiness(teacher, record, sections, cells), strict=True
+        ):
+            column += [_reading(measured.sections[section]) for section in sections]
+    return {
+        "blueprint": record.slug,
+        "title": record.title,
+        "course": record.course.slug,
+        "school": school.name,
+        "teachers": teachers,
+        "rows": rows,
+        "lesson_titles": dict(record.items.values_list("lesson__code", "lesson__title").distinct()),
+        "cells": [
+            {
+                "question": cell.question,
+                "position": cell.position,
+                "lesson": cell.lesson,
+                "kind": cell.kind,
+                "marks": cell.marks,
+                "level": cell.level,
+                "readings": column,
+            }
+            for cell, column in zip(cells, columns, strict=True)
         ],
     }
 

@@ -31,6 +31,8 @@
 - GET  /readiness                     جداول المواصفات بجاهزيتها للتوليد (صفحة الجاهزية)
 - GET  /readiness/<جدول>              خريطة الجاهزية: خانة × شعبة من شعب المعلم في مقرر الجدول
 - GET  /readiness/<جدول>/review?section=&periods=  خطة مراجعة شعبة المعلم قبل الاختبار؛ 403 لشعبة ليست له
+- GET  /coordinator/readiness         الجداول نفسها لمنسّق المادة وحده (M10.2)؛ 403 لغيره ويُسجَّل
+- GET  /coordinator/readiness/<جدول>  لوحة مقارنة شعب مدرسة المنسّق: صف لكل (معلم، شعبة) بأعداد بلا أسماء طلاب
 - GET  /consents/<مقرر>?section=       طلاب شعبة المعلم وحالة موافقة أولياء أمورهم في عام المقرر؛ 403 لشعبة ليست له
 - POST /consents/<مقرر>                وصول الموافقة الموقّعة لطلاب من الشعبة (idempotent؛ بلا بيان لولي الأمر)
 - POST /consents/<مقرر>/withdraw       سحب موافقة طالب (idempotent): لا تقرير يُبنى له بعدها، ويُحذف ملف التقارير المبني
@@ -560,8 +562,8 @@ def _read_section(
 
 def _audited_read(
     request: HttpRequest, response: HttpResponse, scope: str, target: str, read, counts
-) -> dict:
-    """قراءة مدققة لبيانات شعب المعلم: 403 لشعبة ليست له و404 لما لا يوجد، وكل قراءة وكل رفض في سجل التدقيق بالأعداد
+) -> dict | list:
+    """قراءة مدققة لبيانات شعب المعلم: 403 لشعبة ليست له (أو لغير المنسّق في لوحته) و404 لما لا يوجد، وكل قراءة وكل رفض في سجل التدقيق بالأعداد
     وحدها (`counts`) بلا أسماء ولا أرقام قيد، والرد لا يُخزَّن."""
     try:
         data = read()
@@ -570,6 +572,11 @@ def _audited_read(
             action=f"{scope}.denied", actor=request.user, target=target, request_id=request_id_of(request)
         )
         raise HttpError(403, "الشعبة ليست من شعبك") from error
+    except selectors.NotCoordinatorError as error:
+        record_audit(
+            action=f"{scope}.denied", actor=request.user, target=target, request_id=request_id_of(request)
+        )
+        raise HttpError(403, str(error)) from error
     except selectors.ResultsNotFoundError as error:
         raise HttpError(404, str(error)) from error
     record_audit(
@@ -870,6 +877,11 @@ class ReviewPlanOut(Schema):
 @router.get("readiness", response=list[ReadinessBlueprintOut])
 def readiness_blueprints(request: HttpRequest):
     """جداول المواصفات كلها بجاهزيتها للتوليد (`papers.services.blueprint_ready`): الخريطة لكل جدول، والتنزيل للجاهز."""
+    return _blueprint_rows()
+
+
+def _blueprint_rows() -> list[dict]:
+    """قائمة الجداول بجاهزيتها للتوليد، مصدر واحد لصفحة الجاهزية ولوحة المنسّق."""
     ready = {row.slug for row in paper_services.ready_blueprints()}
     return [
         {
@@ -922,6 +934,76 @@ def readiness_review(request: HttpRequest, response: HttpResponse, blueprint: st
             "requested": data["requested"],
             "days": len(data["days"]),
             "lessons": len(data["lessons"]),
+        },
+    )
+
+
+# ───── لوحة منسّق المادة (M10.2، قرار المالك 2026-12-06) ─────
+
+
+class BoardRowOut(Schema):
+    teacher: str  # اسم المعلم المعروض: الاسم الأول والأخير، وإلا اسم الدخول
+    section: str
+
+
+class BoardCellOut(Schema):
+    question: int
+    position: int
+    lesson: str
+    kind: str
+    kind_label: str
+    marks: int
+    level: str | None
+    readings: list[ReadingOut]  # بترتيب `rows`
+
+    @staticmethod
+    def resolve_kind_label(obj) -> str:
+        return AssessmentSlot.Kind(obj["kind"]).label
+
+
+class CoordinatorBoardOut(Schema):
+    blueprint: str
+    title: str
+    course: str
+    school: str
+    teachers: int
+    rows: list[BoardRowOut]
+    lesson_titles: dict[str, str]
+    cells: list[BoardCellOut]
+
+
+def _coordinator_blueprints(user: AbstractBaseUser) -> list[dict]:
+    selectors.coordinator_school(user)  # NotCoordinatorError قبل أي قراءة
+    return _blueprint_rows()
+
+
+@router.get("coordinator/readiness", response=list[ReadinessBlueprintOut])
+def coordinator_blueprints(request: HttpRequest, response: HttpResponse):
+    """جداول المواصفات بجاهزيتها كـ /readiness، لمنسّق المادة وحده: غيره 403 ويُسجَّل `coordinator.denied`."""
+    return _audited_read(
+        request,
+        response,
+        "coordinator",
+        "blueprints",
+        lambda: _coordinator_blueprints(request.user),
+        lambda rows: {"blueprints": len(rows)},
+    )
+
+
+@router.get("coordinator/readiness/{blueprint}", response=CoordinatorBoardOut)
+def coordinator_readiness(request: HttpRequest, response: HttpResponse, blueprint: str):
+    """لوحة مقارنة شعب مدرسة المنسّق على الجدول (`selectors.coordinator_board`): غير المنسّق 403 (ويُسجَّل) قبل البحث عن
+    الجدول، و404 لجدول مجهول. السجل أعداد (معلمون وشعب وخانات) بلا أسماء، والرد لا يُخزَّن."""
+    return _audited_read(
+        request,
+        response,
+        "coordinator",
+        services.readiness_target(blueprint[:64]),
+        lambda: selectors.coordinator_board(request.user, blueprint),
+        lambda data: {
+            "teachers": data["teachers"],
+            "sections": len(data["rows"]),
+            "cells": len(data["cells"]),
         },
     )
 

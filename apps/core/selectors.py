@@ -47,12 +47,28 @@ def board_snapshot() -> BoardSnapshot | None:
     return BoardSnapshot.objects.filter(pk=1).first()
 
 
-def school_of(user: AbstractBaseUser | None) -> School | None:
-    """مدرسة الحساب الثابتة، أو None لحساب بلا عضوية (يعمل كما كان قبل M10)."""
+def membership_of(user: AbstractBaseUser | None) -> SchoolMembership | None:
+    """عضوية الحساب بمدرستها من القاعدة في كل قراءة (فيسري سحب صلاحية المنسّق فورًا)، أو None بلا عضوية."""
     if user is None or not getattr(user, "pk", None):
         return None
-    membership = SchoolMembership.objects.select_related("school").filter(user_id=user.pk).first()
+    return SchoolMembership.objects.select_related("school").filter(user_id=user.pk).first()
+
+
+def school_of(user: AbstractBaseUser | None) -> School | None:
+    """مدرسة الحساب الثابتة، أو None لحساب بلا عضوية (يعمل كما كان قبل M10)."""
+    membership = membership_of(user)
     return None if membership is None else membership.school
+
+
+def is_coordinator(user: AbstractBaseUser | None) -> bool:
+    """منسّق المادة في مدرسته: العلم في عضويته وحده، ولا يملكه المشرف العام ضمنًا."""
+    membership = membership_of(user)
+    return membership is not None and membership.is_coordinator
+
+
+def school_members(school: School) -> QuerySet:
+    """حسابات المدرسة كلها بترتيب ثابت؛ الحساب في مدرسة واحدة فلا يظهر عضو مدرسة أخرى."""
+    return get_user_model().objects.filter(school_membership__school=school).order_by("pk")
 
 
 def unassigned_staff(group: str) -> QuerySet:

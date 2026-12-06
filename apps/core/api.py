@@ -42,6 +42,7 @@ class MeOut(Schema):
     admin_url: str = ""  # يظهر للطاقم فقط
     permissions: list[str]
     school: str | None = None  # اسم مدرسة الحساب (M10)، وnull لحساب بلا مدرسة
+    is_coordinator: bool = False  # منسّق المادة في مدرسته (M10.2): لوحة مقارنة شعب المدرسة
 
 
 class LoginIn(Schema):
@@ -68,9 +69,10 @@ def ping(request: HttpRequest):
 
 
 def me_payload(user) -> dict:
-    school = selectors.school_of(user)
+    membership = selectors.membership_of(user)
     return {
-        "school": None if school is None else school.name,
+        "school": None if membership is None else membership.school.name,
+        "is_coordinator": membership is not None and membership.is_coordinator,
         "admin_url": f"/{settings.ADMIN_URL}" if user.is_staff else "",
         "id": user.pk,
         "username": user.get_username(),
