@@ -97,9 +97,11 @@ describe("PrintPage: صفحة الطباعة للمتصفح الخادمي", () 
       { lesson: "1.1", title: "مفهوم النهاية", count: 1, levels: { K: 1 } },
       { lesson: "1.2", title: "حساب النهايات", count: 1, levels: { A: 1 } },
     ];
+    // عنوان الحزمة يختمه الخادم على أوراق حمولتها من فصل مقرر جدولها
+    const stamped = { ...sheet, bundle_title: "حزمة أوراق العمل: كل دروس الفصل الأول" };
     get.mockResolvedValue({
       ...payload,
-      papers: [sheet, { ...sheet, lesson_code: "1.2", title: "ورقة عمل: 1.2 حساب النهايات" }],
+      papers: [stamped, { ...stamped, lesson_code: "1.2", title: "ورقة عمل: 1.2 حساب النهايات" }],
       bundle: { plan, seed: 9 },
       show_key: false,
       bubble: false,
