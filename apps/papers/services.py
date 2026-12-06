@@ -25,6 +25,7 @@ from apps.knowledge import selectors as knowledge_selectors
 
 from .domain.answer_positions import balanced_positions
 from .domain.book_source import book_source
+from .domain.contexts import contextualize
 from .domain.form_catalog import declared_forms
 from .domain.generators import (
     ERROR_SPOTTING,
@@ -189,6 +190,21 @@ def render_part(problem: Problem, slot: PartSlot, rng: random.Random) -> dict:
         # رسم الإجابة كذلك: يُضاف لصيغ «مثّل بيانيًا» وحدها، ويعرضه المفتاح لا ورقة الطالب
         **({"answer_graph": problem.answer_graph} if problem.answer_graph else {}),
     }
+
+
+def _place(
+    problem: Problem, slot: PartSlot, rng: random.Random, context_rng: random.Random | None, used: set[str]
+) -> dict:
+    """جزء الورقة من مسألتها، بسياق قالبها المعتمد حين يُعطى مولّد السياق (M8.3)، ومفاتيح ما أخذته في used.
+
+    الجزء بسياق يحمل اسم قالبه (`context`)، وبلا سياق كما كان بايتًا ببايت."""
+    used.add(problem.key)
+    if context_rng is None:
+        return render_part(problem, slot, rng)
+    taken = contextualize(problem, context_rng, slot.kind, used, slot.course)
+    used.update((taken.base.key, taken.shown.key))
+    part = render_part(taken.shown, slot, rng)
+    return {**part, "context": taken.context} if taken.context else part
 
 
 def lessons_offering_error_spotting(course: str) -> set[str]:
@@ -465,10 +481,13 @@ def build_worksheet(
     purpose: str = "",
     course: str = "",
     spotting: bool = False,
+    contexts: bool = False,
 ) -> dict:
     """ورقة عمل لدرس. purpose=remedial يحصرها في السهل ويسمّيها علاجية، وenrichment في مهارات العليا إثرائية.
 
     spotting (اختيار المعلم) يضيف مسألة «اكتشف الخطأ» بعد المسائل، بمولّد أعداد خاص فلا تتغير مسائل البذرة.
+    contexts (اختيار المعلم، M8.3) يلبس كل مسألة لصيغتها قالب سياق معتمد سياقَه (`contexts.contextualize`) بمولّد
+    أعداد خاص، والورقة بلا الخيار كما كانت.
     """
     course_row = _resolve_course(course)
     lesson = selectors.lessons(course_row).filter(code=lesson_code).first()
@@ -481,10 +500,18 @@ def build_worksheet(
         level = PURPOSES[purpose][0]
     if form == "B":
         paper_a = build_worksheet(
-            lesson_code, count, seed, level, purpose=purpose, course=course_row.slug, spotting=spotting
+            lesson_code,
+            count,
+            seed,
+            level,
+            purpose=purpose,
+            course=course_row.slug,
+            spotting=spotting,
+            contexts=contexts,
         )
-        return build_form_b(paper_a, course_row.slug)
+        return build_form_b(paper_a, course_row.slug, contexts=contexts)
     rng = random.Random(seed)  # noqa: S311 — بذرة قابلة للإعادة، لا استعمال أمني
+    context_rng = random.Random(f"contexts-{seed}")  # noqa: S311 — حتمية لا أمنية
     used: set[str] = set()
     questions = []
     for number in range(1, count + 1):
@@ -494,13 +521,11 @@ def build_worksheet(
             )
         except LevelUnavailableError as error:
             raise UnknownLessonError(lesson_code) from error
-        used.add(problem.key)
         slot = PartSlot(
             "", lesson.code, lesson.title, BlueprintItem.Kind.ESSAY, 0, level or "", course=course_row.slug
         )
-        questions.append(
-            {"number": number, "kind": slot.kind, "marks": 0, "parts": [render_part(problem, slot, rng)]}
-        )
+        part = _place(problem, slot, rng, context_rng if contexts else None, used)
+        questions.append({"number": number, "kind": slot.kind, "marks": 0, "parts": [part]})
     if spotting:
         spot_rng = random.Random(f"error-spotting-{seed}")  # noqa: S311 — حتمية لا أمنية
         item = generate_error_spotting(lesson.code, spot_rng, course=course_row.slug)
@@ -569,15 +594,20 @@ def build_quiz(lesson_codes: list[str], seed: int | None = None, form: str = "A"
 
 
 def build_form_b(
-    paper_a: dict, course: str = DEFAULT_COURSE, lessons: dict[tuple[int, int], tuple[str, str]] | None = None
+    paper_a: dict,
+    course: str = DEFAULT_COURSE,
+    lessons: dict[tuple[int, int], tuple[str, str]] | None = None,
+    contexts: bool = False,
 ) -> dict:
     """النموذج ب من النموذج أ: الخانات نفسها والصيغ نفسها (البنية) بأعداد مختلفة، ولا مسألة مشتركة.
 
     lessons (الاختبار ذو المجموعات) يعطي فرعًا درسًا غير درسه في أ: يُولَّد بمستوى الخانة ونوعها بلا قيد الصيغة.
+    contexts (ورقة العمل بسياق، M8.3) يلبس مسائله سياق قوالبها المعتمدة كالنموذج أ.
 
     حتمي من بذرة أ، فيُعاد بالرقم نفسه. صيغة لا تعطي بديلًا جديدًا تُستبدل بأي صيغة مطابقة للخانة.
     """
     rng = random.Random(f"{paper_a['seed']}:B")  # noqa: S311 — حتمية لا أمنية
+    context_rng = random.Random(f"contexts-{paper_a['seed']}:B") if contexts else None  # noqa: S311 — حتمية لا أمنية
     avoid = {part["fingerprint"] for q in paper_a["questions"] for part in q["parts"]}
     places: list[tuple[dict, PartSlot]] = []
     for question in paper_a["questions"]:
@@ -615,10 +645,11 @@ def build_form_b(
                 parts.append(render_error_spotting(item, slot))
                 continue
             problem = fill_slot(plan, next(planned), rng, avoid)
-            avoid.add(problem.key)
             avoid.add(problem.fingerprint)
             level_marks[problem.level] += slot.marks
-            parts.append(render_part(problem, slot, rng))
+            part = _place(problem, slot, rng, context_rng, avoid)
+            avoid.add(part["fingerprint"])
+            parts.append(part)
         questions.append({**question, "parts": parts})
     balance_answers(questions, random.Random(f"answer-positions-{paper_a['seed']}:B"))  # noqa: S311 — حتمية لا أمنية
     return {
@@ -652,11 +683,12 @@ def replacement_part(
     course: str = "",
     spotting: bool = False,
     present: Iterable[tuple[str, str]] = (),
+    contexts: bool = False,
 ) -> dict:
     """جزء جديد للخانة نفسها (النوع والمستوى والرسم) يخالف بصمات ما في الورقة. البذرة تعيد الجزء نفسه.
 
     present صيغ أجزاء الاختبار الباقية (درس، اسم الصيغة): البديل لا يأخذ فكرة جزء منها ما وُجد غيرها. ورقة العمل
-    تكرر الصيغة عمدًا فلا تمررها.
+    تكرر الصيغة عمدًا فلا تمررها. contexts (ورقة العمل بسياق، M8.3) يلبس البديل سياق قالبه المعتمد كأجزائها.
     """
     course_row = _resolve_course(course)
     lesson = selectors.lessons(course_row).filter(code=lesson_code).first()
@@ -686,7 +718,8 @@ def replacement_part(
         slot.needs_graph,
         course_row.slug,
     )
-    return {**render_part(problem, full, rng), "seed": seed}
+    context_rng = random.Random(f"contexts-{seed}") if contexts else None  # noqa: S311 — حتمية لا أمنية
+    return {**_place(problem, full, rng, context_rng, set(exclude)), "seed": seed}
 
 
 # الأوراق المحفوظة: لقطة كاملة (تُطبع كما كانت) ووصفة (كيف وُلّدت وما استُبدل)، والوصفة هي هوية الورقة.

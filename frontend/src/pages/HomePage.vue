@@ -37,6 +37,7 @@ const level = ref<Level | "">("");
 const purpose = ref<Purpose>("");
 const twin = ref(false);
 const spotting = ref(false); // أضف مسألة «اكتشف الخطأ» إلى ورقة العمل
+const contexts = ref(false); // مسائل بسياق من قوالبها المعتمدة (M8.3)، غير مفعّل افتراضًا بقرار المالك
 const sheetWrap = ref<HTMLElement | null>(null);
 usePaperFit(sheetWrap); // الورقة بعرض A4، وتُصغَّر كلها حين تضيق الشاشة
 const forms = computed(() => (store.paper ? [store.paper, ...(store.twin ? [store.twin] : [])] : []));
@@ -58,6 +59,7 @@ const serverRequest = computed<PdfRequest | null>(() =>
 
 const lessonLevels = computed(() => store.lessons.find((item) => item.code === lesson.value)?.levels ?? []);
 const lessonSpotting = computed(() => store.lessons.find((item) => item.code === lesson.value)?.has_error_spotting ?? false);
+const lessonContexts = computed(() => store.lessons.find((item) => item.code === lesson.value)?.has_contexts ?? false);
 watch(lesson, () => {
   if (level.value && !lessonLevels.value.includes(level.value)) level.value = "";
   if (purpose.value && !lessonLevels.value.includes(PURPOSE_LEVEL[purpose.value])) purpose.value = "";
@@ -182,6 +184,7 @@ async function generate() {
         twin.value,
         purpose.value,
         spotting.value && lessonSpotting.value,
+        contexts.value && lessonContexts.value,
       );
   }
   if ((store.paper || store.bundle) && !store.error) {
@@ -284,6 +287,10 @@ function downloadServerFile(format: "pdf" | "docx", template: "awraq" | "school"
         <label v-if="mode === 'worksheet' && lessonSpotting" class="check field-check">
           <input v-model="spotting" type="checkbox" name="spotting" />
           أضف مسألة «اكتشف الخطأ»
+        </label>
+        <label v-if="mode === 'worksheet' && lessonContexts" class="check field-check">
+          <input v-model="contexts" type="checkbox" name="contexts" />
+          مسائل بسياق (المسائل التي لصيغتها قالب سياق معتمد)
         </label>
         <label v-if="mode !== 'bundle'" class="check field-check">
           <input v-model="twin" type="checkbox" />

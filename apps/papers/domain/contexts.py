@@ -9,6 +9,9 @@
 والمعادلات واحد لكل نوع، وعيّنة واحدة لكل مشهد ونوع تعرض كل ما قد يراه الطالب. بصمة الصياغة (`wording_digest`) من
 اسم الصيغة والحدود وهذه النصوص، والقالب معتمد حين يطابق سجلُّ اعتماد المالك (`context_approvals.APPROVALS`) بصمته
 الحالية، فأي تعديل لنصه أو حدوده يعيده مسودة حتى يُعتمد من جديد (قرار المالك 2026-12-05).
+
+ظهورها في الأوراق (M8.3، قرار المالك 2026-12-06): `contextualize` وحده يُدخل مسألة بسياق ورقةً، من قالب معتمد يطابق
+بصمته، ولا يناديه إلا بناء ورقة العمل حين يختار المعلم «مسائل بسياق».
 """
 
 from __future__ import annotations
@@ -18,9 +21,10 @@ import random
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import cache
 from typing import Any
 
-from .generators import ExhaustedError, LevelUnavailableError, Problem, candidates
+from .generators import ExhaustedError, LevelUnavailableError, Problem, candidates, generate
 
 # المحاولات قبل إعلان النفاد لمشهد بعينه: أضيق المشاهد يقبل نحو مسألة من خمسين، فاحتمال النفاد نحو 1e-9.
 CONTEXT_ATTEMPTS = 1000
@@ -148,6 +152,68 @@ def is_approved(context: Context) -> bool:
 
     approval = APPROVALS.get(context.name)
     return approval is not None and approval.digest == wording_digest(context)
+
+
+@cache
+def verified(name: str) -> bool:
+    """`is_approved` للقالب بالاسم مرة لكل عملية: البصمة تولّد عيّنات كل مشهد (نحو 30 ms للقالب)."""
+    return name in CONTEXTS and is_approved(CONTEXTS[name])
+
+
+def approved_context(course: str, lesson: str, variant: str) -> Context | None:
+    """القالب المعتمد الذي يلبس الصيغة ويطابق بصمته، أو None (M8.3): لا تدخل ورقةً مسألةٌ بسياق إلا منه."""
+    return next(
+        (
+            context
+            for context in CONTEXTS.values()
+            if (context.course, context.lesson, context.variant) == (course, lesson, variant)
+            and verified(context.name)
+        ),
+        None,
+    )
+
+
+def lessons_with_contexts(course: str) -> set[str]:
+    """دروس المقرر التي لصيغة منها قالب في سجل الاعتماد (لعرض خيار المعلم بلا حساب البصمات)."""
+    from .context_approvals import APPROVALS
+
+    return {
+        context.lesson for name, context in CONTEXTS.items() if context.course == course and name in APPROVALS
+    }
+
+
+@dataclass(frozen=True)
+class InContext:
+    """ما أخذته الورقة: المسألة المجرّدة التي لُبست (أو الأصلية) والمعروضة واسم قالبها (فارغ بلا سياق)."""
+
+    base: Problem
+    shown: Problem
+    context: str = ""
+
+
+def contextualize(problem: Problem, rng: random.Random, kind: str, avoid: set[str], course: str) -> InContext:
+    """المسألة بسياق قالبها المعتمد إن كان لصيغتها قالب (قرار المالك 2026-12-06).
+
+    أعدادها كما هي إن وقعت في حدوده وصلح لها مشهد، وإلا تُعاد بالصيغة والمستوى نفسيهما متفاديةً `avoid` حتى تقع،
+    والجواب والبدائل والمستوى واسم الصيغة كالمجرّدة. والمسألة بسياقها تتفادى `avoid` كذلك (مفاتيح الورقة وبصمات ما فيها
+    من مسائل بسياق في النموذج ب والاستبدال)، فلا تتكرر مسألة بنصها. المسألة بلا قالب معتمد، أو التي نفدت محاولاتها، تبقى
+    مجرّدة.
+    """
+    context = approved_context(course, problem.lesson, problem.variant)
+    if context is None:
+        return InContext(problem, problem)
+    base = problem
+    for _ in range(CONTEXT_ATTEMPTS):
+        dressed = dress(context, base, rng)
+        if dressed is not None and dressed.key not in avoid and dressed.fingerprint not in avoid:
+            return InContext(base, dressed, context.name)
+        try:
+            base = generate(
+                base.lesson, rng, kind, avoid, base.level, variant_name=base.variant, course=course
+            )
+        except ExhaustedError:
+            break
+    return InContext(problem, problem)
 
 
 from . import grade10_contexts  # noqa: E402, F401, I001
