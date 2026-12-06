@@ -836,6 +836,10 @@ class PrintPayload(PdfIn):
     codes: list[SheetCodeOut] = Field([], max_length=MAX_BUNDLE_PAPERS)
     # مفتاح كل نموذج استُعمل مرة بعد نسخ الطلاب من ورقة محفوظة (M7.1 ب2) بلا اسم؛ فارغة لغيرها
     keys: list[PaperOut] = Field([], max_length=MAX_FORMS)
+    # نسخ الطلاب من ورقة محفوظة (`planning.student_copies`): نموذج كل نسخة في ترويستها مع الاسم، وكل نسخة تبدأ ورقة
+    # جديدة على الوجهين (صفحة فارغة عمدًا بعد كل نسخة يطلبها `blank_after` بترتيب `papers`، و`ODD_PAGE` في Word)
+    copies: bool = False
+    blank_after: list[bool] = Field([], max_length=MAX_BUNDLE_PAPERS)
     # باقة الحصة (يبنيها الخادم من لقطاتها المحفوظة): بلا أوراق `papers`
     papers: list[PaperOut] = Field([], max_length=MAX_BUNDLE_PAPERS)
     package: PackagePrintOut | None = None
@@ -845,8 +849,10 @@ class PrintPayload(PdfIn):
     def max_papers(self) -> int:
         if self.codes and len(self.codes) != len(self.students):
             raise ValueError("الرموز لأوراق الطلاب بأسمائهم وحدها")
-        if self.keys and not self.students:
+        if (self.keys or self.copies) and not self.students:
             raise ValueError("مفاتيح النماذج لنسخ الطلاب وحدها")
+        if self.blank_after and (not self.copies or len(self.blank_after) != len(self.papers)):
+            raise ValueError("صفحات الفراغ لنسخ الطلاب وحدها بعدد أوراقها")
         if not self.students:
             return super().max_papers()
         if len(self.students) != len(self.papers):

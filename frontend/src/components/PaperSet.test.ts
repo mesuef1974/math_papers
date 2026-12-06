@@ -150,6 +150,7 @@ describe("PaperSet", () => {
         students: NAMES,
         codes,
         keys: [quiz("A"), quiz("B")],
+        copies: true,
       },
     });
     const sheets = wrapper.findAll(".sheet:not(.answer-key):not(.answer-sheet)");
@@ -181,6 +182,7 @@ describe("PaperSet", () => {
         students: NAMES,
         codes,
         keys: [paper("A"), paper("B")],
+        copies: true,
       },
     });
     const covers = wrapper.findAll(".sheet:not(.answer-key):not(.answer-sheet) p.student");
@@ -198,5 +200,40 @@ describe("PaperSet", () => {
     expect(keySheets).toHaveLength(2);
     expect(keySheets.some((s) => s.find("[data-test='sheet-code']").exists())).toBe(false);
     expect(keySheets.map((s) => NAMES.some((name) => s.text().includes(name)))).toEqual([false, false]);
+  });
+
+  it("الوجهان: صفحة فارغة عمدًا بعد النسخة التي يطلبها الخادم وحدها، قبل التالية وقبل المفاتيح", () => {
+    const quiz = (form: "A" | "B"): Paper => ({ ...paper(form), kind: "quiz" });
+    const NAMES = ["سالم المري", "مريم الكواري", "نورة السادة"];
+    const props = {
+      papers: [quiz("A"), quiz("B"), quiz("A")],
+      header,
+      showKey: false,
+      students: NAMES,
+      keys: [quiz("A"), quiz("B")],
+      copies: true,
+    };
+    const wrapper = mount(PaperSet, { props: { ...props, blankAfter: [true, false, true] } });
+    const blocks = wrapper.findAll(".form-block");
+    const kinds = blocks.map((b) => (b.find(".blank-page").exists() ? "فراغ" : b.find(".answer-key").exists() ? "مفتاح" : "نسخة"));
+    expect(kinds).toEqual(["نسخة", "فراغ", "نسخة", "نسخة", "فراغ", "مفتاح", "مفتاح"]);
+    expect(wrapper.find(".blank-page").text()).toBe("هذه الصفحة فارغة عمدًا.");
+    // بلا الحقل كما كان: لا صفحة فارغة في أي مخرج آخر
+    expect(mount(PaperSet, { props }).findAll(".blank-page")).toHaveLength(0);
+    expect(mount(PaperSet, { props: { papers: [paper("A"), paper("B")], header, showKey: true } }).findAll(".blank-page")).toHaveLength(0);
+  });
+
+  it("نموذج النسخة في ترويستها من `copies` لا من المفاتيح: النسخة المطبوعة منفردة لعدّ صفحاتها بترويستها نفسها", () => {
+    const quiz = (form: "A" | "B"): Paper => ({ ...paper(form), kind: "quiz" });
+    const formOf = (copies: boolean) => {
+      const wrapper = mount(PaperSet, {
+        props: { papers: [quiz("B")], header, showKey: false, students: ["سالم المري"], copies },
+      });
+      const sheet = wrapper.find(".sheet:not(.answer-key):not(.answer-sheet)");
+      const pair = sheet.findAll(".paper-header dt").findIndex((d) => d.text() === "النموذج");
+      return pair < 0 ? "" : sheet.findAll(".paper-header dd")[pair].text();
+    };
+    expect(formOf(true)).toBe("ب");
+    expect(formOf(false)).toBe(""); // ورقة طالب في الحزمة العلاجية بلا نموذج
   });
 });

@@ -1340,8 +1340,12 @@ def build_docx(payload: dict[str, Any]) -> bytes:
     students = payload.get("students") or [""] * len(papers)
     codes = payload.get("codes") or []
     keys = payload.get("keys") or []  # مفتاح كل نموذج مرة بعد نسخ الطلاب (M7.1 ب2)
+    copies = bool(payload.get("copies"))
+    # نسخ الطلاب: كل نسخة وقسم المفاتيح يبدأ صفحة فردية فيبدأ ورقة جديدة على الوجهين (Word يضيف الفراغ بنفسه، والترقيم
+    # متصل فالفردية فردية الورقة؛ `blank_after` في PDF)
+    new_section = WD_SECTION.ODD_PAGE if copies else WD_SECTION.NEW_PAGE
     headers = [
-        header_of(p, profile, payload.get("date", ""), payload.get("section", ""), multi, student, bool(keys))
+        header_of(p, profile, payload.get("date", ""), payload.get("section", ""), multi, student, copies)
         for p, student in zip(papers, students, strict=True)
     ]
     if payload.get("key_only"):
@@ -1377,7 +1381,7 @@ def build_docx(payload: dict[str, Any]) -> bytes:
             if school_template and paper["kind"] == "worksheet":
                 school.worksheet_sheet(doc, paper, header, first=index == 0)
                 continue
-            section = doc.sections[0] if index == 0 else doc.add_section(WD_SECTION.NEW_PAGE)
+            section = doc.sections[0] if index == 0 else doc.add_section(new_section)
             footer = (
                 " – ".join(v for v in (header["subject"], header["title"], short_grade(header["grade"])) if v)
                 if paper["kind"] == "exam"
@@ -1399,7 +1403,7 @@ def build_docx(payload: dict[str, Any]) -> bytes:
     elif payload.get("show_key"):
         keyed = list(zip(papers, headers, strict=True))
     if keyed and not school_template and not payload.get("key_only"):
-        section = doc.add_section(WD_SECTION.NEW_PAGE)
+        section = doc.add_section(new_section)
         _configure_section(section, "مفتاح الحل")
         for index, (paper, header) in enumerate(keyed):
             # القسم الجديد يبدأ صفحة بنفسه؛ فاصل الصفحة قبل الترويسة لما بعد المفتاح الأول فقط

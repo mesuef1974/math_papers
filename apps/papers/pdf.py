@@ -14,7 +14,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import cache as memoize
@@ -36,6 +36,7 @@ MAX_QUEUE = 4  # أقصى مهام بانتظار الخيط الواحد؛ فو
 BUSY = "الخادم مشغول بتوليد ملفات أخرى. حاول بعد قليل."
 UNAVAILABLE = "توليد PDF في الخادم غير مفعّل هنا. استعمل «طباعة أو حفظ PDF» من المتصفح."
 FAILED = "تعذر توليد الملف. حاول مرة أخرى، أو اطبع من المتصفح."
+PAGINATION = "تعذّر ترتيب صفحات الطلاب للطباعة على الوجهين: أعد الطلب"
 
 
 class BusyError(RuntimeError):
@@ -44,6 +45,10 @@ class BusyError(RuntimeError):
 
 class UnavailableError(RuntimeError):
     pass
+
+
+class PaginationError(RuntimeError):
+    """جزء من ملف الطلاب لم تُعدّ صفحاته، أو ملف لا يطابق عدد صفحاته المنتظر: لا يُرتَّب للطباعة على الوجهين."""
 
 
 def base_url() -> str:
@@ -128,6 +133,24 @@ def render_payloads(payloads: Iterable[dict[str, Any]]) -> list[bytes]:
         return out
 
 
+def part_pages(parts: Sequence[dict[str, Any]]) -> list[int]:
+    """صفحات كل جزء من ملف الطلاب (طالب يبدأ صفحة جديدة) مطبوعًا منفردًا بحمولته في متصفح واحد (`render_payloads`)،
+    فعدده منفردًا عدده في الملف الكامل. PaginationError لجزء بلا صفحات. (Chromium لا يحترم `break-before: right`،
+    فالطباعة على الوجهين تُرتَّب بالعدّ.)"""
+    pages = [count_pages(single) for single in render_payloads(parts)]
+    if not all(pages):
+        raise PaginationError(PAGINATION)
+    return pages
+
+
+def duplex_blanks(pages: Sequence[int], *, followed: bool = False) -> tuple[list[bool], int]:
+    """الطباعة على الوجهين (تقارير الأسبوع ونسخ الطلاب) من صفحات كل جزء (`part_pages`): صفحة فارغة عمدًا بعد كل جزء
+    صفحاته فردية فيبدأ ما بعده ورقة جديدة، وبعد الأخير أيضًا إن تلاه شيء في الملف (`followed`: مفاتيح النسخ)، فلا يقع
+    على ظهر ورقة طالب ما ليس له. يعيد (الفراغ بعد كل جزء، صفحات الأجزاء بفراغها). Word يبدأ القسم بصفحة فردية بنفسه."""
+    blanks = [bool(count % 2) and (followed or index < len(pages) - 1) for index, count in enumerate(pages)]
+    return blanks, sum(pages) + sum(blanks)
+
+
 _PAGE_OBJECT = re.compile(rb"/Type\s*/Page(?![A-Za-z])")
 
 
@@ -175,8 +198,10 @@ def _render_job(job_id: str) -> None:
         _render(job_id, meta)
 
 
-def _render(job_id: str, meta: dict[str, Any]) -> None:
-    """يطبع حمولة المهمة المحفوظة في الكاش (PDF بصفحة الطباعة أو Word) ويضع الملف والحالة بجانبها."""
+def _render(job_id: str, meta: dict[str, Any], expected: int = 0) -> None:
+    """يطبع حمولة المهمة المحفوظة في الكاش (PDF بصفحة الطباعة أو Word) ويضع الملف والحالة بجانبها. ومع `expected`
+    (صفحات ملف رُتّب للوجهين بـ `duplex_blanks`) يُرفض الملف الذي يخالفه قبل أن يُحفظ، فلا يُنزَّل ملف تقع فيه صفحة
+    طالب على ظهر ورقة غيره."""
     cache.set(_key(job_id), {**meta, "status": "running", "started": time.time()}, TTL)
     token = signing.dumps({"job": job_id}, salt=TOKEN_SALT)
     try:
@@ -191,6 +216,10 @@ def _render(job_id: str, meta: dict[str, Any]) -> None:
         cache.set(_key(job_id), {**meta, "status": "error", "error": FAILED}, TTL)
         return
     pages = count_pages(data) if meta.get("format") != "docx" else 0
+    if expected and pages != expected:
+        log.error("job %s: %s pages, expected %s for duplex", job_id, pages, expected)
+        cache.set(_key(job_id), {**meta, "status": "error", "error": PAGINATION}, TTL)
+        return
     cache.set(_key(job_id, "file"), data, TTL)
     cache.set(_key(job_id), {**meta, "status": "done", "size": len(data), "pages": pages}, TTL)
 
@@ -232,15 +261,16 @@ def register_job(owner_id: int, title: str, fmt: str = "pdf") -> dict[str, Any]:
     return meta
 
 
-def complete_job(job_id: str, payload: dict[str, Any]) -> None:
+def complete_job(job_id: str, payload: dict[str, Any], pages: int = 0) -> None:
     """يطبع حمولة مهمة مسجَّلة داخل العامل ثم يحذفها (قد تحمل أسماء طلاب)؛ الملف يبقى في الكاش مهلته وحدها.
-    مهمة انتهت مهلتها لا تُطبع. idempotent: إعادتها تطبع الحمولة نفسها في المفتاح نفسه."""
+    مهمة انتهت مهلتها لا تُطبع. و`pages` عدد صفحات PDF المنتظر من `duplex_blanks` (الصفر بلا فحص). idempotent:
+    إعادتها تطبع الحمولة نفسها في المفتاح نفسه."""
     meta = cache.get(_key(job_id))
     if not meta:
         return
     cache.set(_key(job_id, "payload"), payload, TTL)
     try:
-        _render(job_id, meta)
+        _render(job_id, meta, pages)
     finally:
         cache.delete(_key(job_id, "payload"))
 

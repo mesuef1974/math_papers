@@ -41,7 +41,7 @@ FAILED = "تعذّر بناء تقارير الأسبوع"
 NO_REPORTS = "لا تقرير يُبنى: لا نتائج في هذا الأسبوع لطالب له موافقة سارية"
 WITHDRAWN = "سُحبت موافقة أثناء البناء فحُذف الملف: أعد الطلب"
 WEEK_TITLE = "تدريب الأسبوع"
-PAGINATION = "تعذّر ترتيب صفحات الطلاب للطباعة على الوجهين: أعد الطلب"
+PAGINATION = pdf.PAGINATION
 
 
 @dataclass(frozen=True)
@@ -199,21 +199,20 @@ def payload(current: ReportView, date_text: str = "") -> dict:
 
 
 def paginate(data: dict) -> int:
-    """يضع `blank_after` لكل تقرير في الحمولة: بعد كل طالب صفحاته فردية عدا الأخير، فيبدأ كل طالب صفحة فردية. الصفحات
-    من طباعة كل طالب منفردًا في متصفح واحد (`pdf.render_payloads`)، وكل طالب يبدأ صفحة جديدة فعدده منفردًا عدده في
-    الملف. يعيد عدد صفحات الملف الكامل المنتظر."""
+    """يضع `blank_after` لكل تقرير في الحمولة: بعد كل طالب صفحاته فردية عدا الأخير (لا شيء بعده)، فيبدأ كل طالب صفحة
+    فردية؛ العدّ من `pdf.part_pages` و`pdf.duplex_blanks` المشتركين مع نسخ الطلاب. يعيد عدد صفحات الملف الكامل
+    المنتظر."""
     guardian = data["guardian"]
     reports = guardian["reports"]
-    singles = pdf.render_payloads(
-        [{**data, "guardian": {**guardian, "reports": [report]}} for report in reports]
-    )
-    total = 0
-    for index, (report, single) in enumerate(zip(reports, singles, strict=True)):
-        pages = pdf.count_pages(single)
-        if not pages:
-            raise PlanningError(PAGINATION)
-        report["blank_after"] = bool(pages % 2) and index < len(reports) - 1
-        total += pages + report["blank_after"]
+    try:
+        pages = pdf.part_pages(
+            [{**data, "guardian": {**guardian, "reports": [report]}} for report in reports]
+        )
+    except pdf.PaginationError:
+        raise PlanningError(PAGINATION) from None
+    blanks, total = pdf.duplex_blanks(pages)
+    for report, blank in zip(reports, blanks, strict=True):
+        report["blank_after"] = blank
     return total
 
 

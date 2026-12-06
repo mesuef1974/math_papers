@@ -23,6 +23,8 @@ const bundle = ref<{ plan: BundleEntry[]; seed: number } | null>(null);
 const students = ref<string[]>([]);
 const codes = ref<SheetCodeData[]>([]);
 const keys = ref<Paper[]>([]);
+const copies = ref(false);
+const blankAfter = ref<boolean[]>([]);
 const error = ref("");
 const pack = ref<LessonPackage | null>(null);
 const guardian = ref<GuardianReports | null>(null);
@@ -39,6 +41,8 @@ onMounted(async () => {
         students?: string[];
         codes?: SheetCodeData[];
         keys?: Paper[];
+        copies?: boolean;
+        blank_after?: boolean[];
         package?: LessonPackage | null;
         guardian?: GuardianReports | null;
       }
@@ -52,6 +56,8 @@ onMounted(async () => {
     students.value = payload.students ?? [];
     codes.value = payload.codes ?? [];
     keys.value = payload.keys ?? [];
+    copies.value = payload.copies ?? false;
+    blankAfter.value = payload.blank_after ?? [];
     pack.value = payload.package ?? null;
     guardian.value = payload.guardian ?? null;
     papers.value = payload.papers;
@@ -90,5 +96,7 @@ const hasMcq = () => papers.value.some((paper) => paper.questions.some((q) => q.
     :students="students"
     :codes="codes"
     :keys="keys"
+    :copies="copies"
+    :blank-after="blankAfter"
   />
 </template>
