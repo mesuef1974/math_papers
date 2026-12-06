@@ -322,6 +322,11 @@ def test_grade12_s2_forecast_matches_the_weighted_forecast_and_builds_both_forms
             assert [q["number"] for q in paper["questions"]] == list(range(1, 14))
             assert sum(q["marks"] for q in paper["questions"]) == paper["total_marks"] == 60
             assert paper["level_marks"] == {"K": 14, "A": 46}
+    # «كل أوراق العمل بضغطة»: ورقة لكل درس في الجدول على الأقل، وكل ورقة تُبنى
+    plan = papers.bundle_plan(G12_S2_FORECAST)
+    assert lessons <= {row["lesson"] for row in plan}
+    for row in plan:
+        assert papers.build_bundle_item(G12_S2_FORECAST, row["lesson"], 1)["questions"]
 
 
 def test_makeup_blueprint_follows_the_appendix_map():
