@@ -336,6 +336,46 @@ def test_cover_helpers():
     assert school.count_line(10, 8).startswith("تأكد من أن الاختبار مكون من 18 سؤالًا")
 
 
+def header_lines(doc) -> list[tuple[str, float]]:
+    """سطور الترويسة بهامشيها: فقرات المتن التي هامشاها الأيسر والأيمن متساويان من قيم `HEADER_RESERVE_CM`."""
+    reserves = {x.twips(cm): cm for cm in school.HEADER_RESERVE_CM.values()}
+    lines = []
+    for paragraph in doc.element.body.iter(f"{W}p"):
+        ind = paragraph.find(f"{W}pPr/{W}ind")
+        left = int(ind.get(f"{W}left") or 0) if ind is not None else 0
+        if left in reserves and ind.get(f"{W}right") == str(left):
+            lines.append(("".join(t.text or "" for t in paragraph.iter(f"{W}t")), reserves[left]))
+    return lines
+
+
+@pytest.mark.parametrize("kind", ["worksheet", "key", "exam", "exam_key"])
+def test_header_lines_keep_clear_of_the_triangle_of_student_fields(kind):
+    """سطور الترويسة الموسّطة (المدرسة والعنوان والمادة) بهامشين متساويين من `HEADER_RESERVE_CM` في كل ملف بقالب
+    المدرسة، فالعنوان الأطول يلتف إلى سطر ثانٍ ولا يبلغ المثلث وحقول الطالب المائلة في يساره (قرار المالك
+    2026-12-06؛ قبله كان عنوان المفتاح يلامس «الشعبة» في PDF يصدّره Word). ورقة 2.1 أطول عناوين دروس العاشر."""
+    load_all()
+    school_cm, title_cm, subject_cm = (
+        school.HEADER_RESERVE_CM[k] for k in ("{school}", "{exam}", "{subject}")
+    )
+    subject = "مادة الرياضيات للصف العاشر"
+    if kind.startswith("exam"):
+        payload = two_forms(key_only=kind == "exam_key")
+        prefix = "دليل تقدير الدرجات: " if kind == "exam_key" else ""
+        titles = [f"{prefix}اختبار نهاية الفصل الأول (النموذج {form})" for form in "أب"]
+    else:
+        sheet = papers.build_worksheet("2.1", 2, seed=3, course="g10-s1")
+        payload = {"papers": [sheet], "profile": PROFILE, "template": "school", "key_only": kind == "key"}
+        titles = [("مفتاح الحل: " if kind == "key" else "") + sheet["title"]]
+    lines = header_lines(Document(io.BytesIO(build_docx(payload))))
+    expected = [
+        line
+        for title in titles
+        for line in ((PROFILE["school"], school_cm), (title, title_cm), (subject, subject_cm))
+    ]
+    assert lines == expected
+    assert school_cm > title_cm  # سطر المدرسة أعلى فأقرب إلى رأس المثلث
+
+
 def test_docx_api_accepts_only_known_templates(client):
     payload = two_forms()
     payload["papers"] = [payload["papers"][0]]

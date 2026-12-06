@@ -24,7 +24,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm
 
 from .. import ooxml as x
-from .fill import fill
+from .fill import fill, leaf_paragraphs
 
 COVER = (Path(__file__).parent.parent / "assets" / "school" / "cover.docx").read_bytes()
 MARGIN_CM = 1.27  # هوامش القالب (720 twips)؛ الغلاف مثبَّت عليها
@@ -56,6 +56,12 @@ AFTER_BIDI = tuple(
         "textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange"
     ).split()
 )
+AFTER_IND = AFTER_BIDI[AFTER_BIDI.index(qn("w:ind")) + 1 :]
+# عرض محجوز على جانبي سطور الترويسة الموسّطة (قرار المالك 2026-12-06): المثلث وحقول الطالب المائلة في يسار القالب
+# تضيّق كل سطر بقدر موضعه منها، فيُحجز للسطر هامشان متساويان يبقى بهما وسطه، والأطول منه يلتف إلى سطر ثانٍ بدل أن
+# يبلغها. القيم مقيسة من PDF يصدّره Word نفسه (Word يرسم الحقول المائلة أشكالًا): سطر المدرسة أعلى فأضيق ويسع اسم
+# مدرسة القالب بسطر واحد كما كان، وسطرا العنوان والمادة أدنى فيسعان «ورقة عمل: <الدرس>» لأكثر الدروس.
+HEADER_RESERVE_CM = {"{school}": 5.1, "{exam}": 4.2, "{subject}": 4.2}
 
 
 def _explicit_bidi(paragraph) -> None:
@@ -199,6 +205,28 @@ def _header_only(elements: list, values: dict[str, str]) -> list:
     return kept
 
 
+def _reserve_header_width(elements: list) -> None:
+    """هامشا كل سطر من سطور الترويسة (`HEADER_RESERVE_CM`) متساويان، ويُستبدلان بما في القالب ويبقى سطره الأول."""
+    for paragraph in leaf_paragraphs(elements):
+        text = "".join(t.text or "" for t in paragraph.iter(qn("w:t")))
+        reserve = next((cm for key, cm in HEADER_RESERVE_CM.items() if key in text), None)
+        if reserve is None:
+            continue
+        ppr = paragraph.find(qn("w:pPr"))
+        ind = ppr.find(qn("w:ind"))
+        if ind is None:
+            ind = parse_xml(f"<w:ind {x.W}/>")
+            later = next((child for child in ppr if child.tag in AFTER_IND), None)
+            if later is None:
+                ppr.append(ind)
+            else:
+                later.addprevious(ind)
+        for side in ("start", "end", "left", "right", "startChars", "endChars", "leftChars", "rightChars"):
+            ind.attrib.pop(qn(f"w:{side}"), None)
+        ind.set(qn("w:left"), str(x.twips(reserve)))
+        ind.set(qn("w:right"), str(x.twips(reserve)))
+
+
 def cover(doc, header: dict, paper: dict, duration: str, *, full: bool = True, prefix: str = "") -> None:
     """الغلاف كاملًا للاختبار، أو ترويسته وحدها (full=False) لورقة العمل وللمفتاح المستقل (prefix قبل العنوان)."""
     body = doc.element.body
@@ -208,6 +236,7 @@ def cover(doc, header: dict, paper: dict, duration: str, *, full: bool = True, p
     elements = [copy.deepcopy(element) for element in doc._school_cover]
     if not full:
         elements = _header_only(elements, values)
+    _reserve_header_width(elements)
     fill(elements, values)
     for element in elements:
         if element.tag == qn("w:tbl") and "رقم السؤال" in "".join(element.itertext()):
