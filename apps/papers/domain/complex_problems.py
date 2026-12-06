@@ -93,6 +93,10 @@ def ci(b: Any) -> str:
 def cx(u: Z) -> str:
     """الصورة القياسية $a+bi$: الجزء الصفري يسقط، والعدد الصفري $0$."""
     a, b = sp.sympify(u[0]), sp.sympify(u[1])
+    if isinstance(a, sp.Add) or isinstance(
+        b, sp.Add
+    ):  # جزء من حدين يُكتب ملتصقًا بـ i أو بلا تبسيط: يُمنع عند البناء
+        raise ValueError(f"جزء من حدين في الصورة القياسية: {u}")
     if b == 0:
         return t(a)
     imag = ci(b)
@@ -204,6 +208,23 @@ def pick(
         texts[0], *[(kind, text) for (kind, _), text in zip(pairs, texts[1:], strict=True)]
     )
     return texts[0], wrong, kinds
+
+
+def choose_wrongs(
+    value: Any, pool: Pairs, number: Callable[[Any], Any] = as_complex, count: int = 3
+) -> Pairs | None:
+    """أول count مشتتات من pool تختلف قيمها عن الجواب وعن بعضها، فلا يُسقط retry حالةً (ربعًا أو أسًّا أو رتبة)
+    يتطابق فيها مشتتّان من قائمة ثابتة؛ None إن لم يكفِ pool."""
+    chosen: list[tuple[str, Any]] = []
+    seen = [number(value)]
+    for kind, candidate in pool:
+        found = number(candidate)
+        if all(_differ(found, other) for other in seen):
+            chosen.append((kind, candidate))
+            seen.append(found)
+        if len(chosen) == count:
+            return tuple(chosen)
+    return None
 
 
 def _plain(value: Any) -> Any:
@@ -657,8 +678,8 @@ def pure_imaginary_roots(rng: random.Random) -> Problem:
 
     a, k, c, value, pairs, made = retry(build)
     steps = (
-        f"${a}x^2=-{c}$ ومنها $x^2=-{k * k}$",
-        f"$x=\\pm\\sqrt{{-{k * k}}}=\\pm {ci(k)}$",
+        f"${a}x^2+{c}={a}\\left(x^2+{k * k}\\right)={a}\\left(x+{ci(k)}\\right)\\left(x-{ci(k)}\\right)=0$",
+        f"فـ $x=-{ci(k)}$ أو $x={ci(k)}$، أي $x=\\pm {ci(k)}$",
     )
     return make(
         "7.1",
@@ -1113,39 +1134,12 @@ def polar_given(r: Any, angle: Any) -> dict[str, Any]:
     return {"r": r, "angle": angle}
 
 
-@unit7("7.3", example=1)
-def polar_to_standard(rng: random.Random) -> Problem:
-    """من القطبية إلى القياسية: $a=r\\cos\\theta$ و$b=r\\sin\\theta$ بالقيم المضبوطة للزوايا الخاصة."""
-
-    def build() -> tuple | None:
-        r, angle = rng.randint(2, 9), rng.choice(SPECIAL_DEGREES)
-        value = cis(r, angle, "deg")
-        pairs = (("swap", (value[1], value[0])), ("sign", zconj(value)), ("partial", cis(1, angle, "deg")))
-        made = pick(value, pairs, number_text)
-        return (r, angle, value, pairs, made) if made else None
-
-    r, angle, value, pairs, made = retry(build)
-    shown = polar(r, angle, "deg")
-    steps = (
-        f"$a={r}\\cos {angle}^\\circ={t(value[0])}$ و$b={r}\\sin {angle}^\\circ={t(value[1])}$",
-        f"فالعدد ${cx(value)}$",
-    )
-    return make(
-        "7.3",
-        f"اكتب العدد ${shown}$ بالصورة القياسية.",
-        made,
-        steps,
-        "K",
-        check("complex", "identity", "number", value, pairs, z=polar_given(r, angle), unit="deg"),
-        mcq_stem=f"ما الصورة القياسية للعدد ${shown}$؟",
-    )
-
-
-def special_number(rng: random.Random) -> tuple[Z, Any, Any]:
-    """عدد سعته زاوية خاصة غير محورية بجزأين بسيطين: $k\\pm ki$ (المقياس $k\\sqrt{2}$) أو $k\\sqrt{3}\\pm ki$ و$k\\pm k\\sqrt{3}\\,i$
-    (المقياس $2k$)، مع سعته بالراديان في $[0, 2\\pi)$."""
+def special_number(rng: random.Random, family: int | None = None) -> tuple[Z, Any, Any]:
+    """عدد سعته زاوية خاصة غير محورية بجزأين بسيطين: $k\\pm ki$ (المقياس $k\\sqrt{2}$، العائلة 4) أو $k\\sqrt{3}\\pm ki$
+    و$k\\pm k\\sqrt{3}\\,i$ (المقياس $2k$، العائلة 6)، مع سعته بالراديان في $[0, 2\\pi)$. عددان من عائلة واحدة مجموع سعتيهما
+    زاوية خاصة، فلا يخرج جزء من حدين في ناتج ضربهما."""
     k = rng.randint(1, 5)
-    family = rng.choice([4, 6, 6])
+    family = family or rng.choice([4, 6, 6])
     quarter = rng.randint(0, 3)
     if family == 4:
         reference, r = sp.pi / 4, k * sp.sqrt(2)
@@ -1164,11 +1158,16 @@ def standard_to_polar(rng: random.Random) -> Problem:
         u, r, angle = special_number(rng)
         reference = sp.atan(abs(u[1] / u[0]))
         value = (r, angle)
-        pairs = (
+        pool = (
             ("direction", (r, reference)),
-            ("square", (r * r, angle)),
             ("sign", (r, 2 * sp.pi - angle)),
+            ("square", (r * r, angle)),
+            ("swap", (r, (sp.pi / 2 - angle) % (2 * sp.pi))),
+            ("concept", (r, (angle + sp.pi) % (2 * sp.pi))),
         )
+        pairs = choose_wrongs(value, pool, polar_number("rad"))
+        if pairs is None:
+            return None
         made = pick(value, pairs, polar_text("rad"), polar_number("rad"))
         return (u, r, angle, reference, value, pairs, made) if made else None
 
@@ -1190,6 +1189,43 @@ def standard_to_polar(rng: random.Random) -> Problem:
         "A",
         check("complex", "identity", "polar", value, pairs, z=u, unit="rad", principal=True),
         mcq_stem=f"ما الصورة القطبية للعدد ${cx(u)}$، حيث ${condition}$؟",
+    )
+
+
+@unit7("7.3", example=1)
+def polar_to_standard(rng: random.Random) -> Problem:
+    """من القطبية إلى القياسية: $a=r\\cos\\theta$ و$b=r\\sin\\theta$ بالقيم المضبوطة للزوايا الخاصة."""
+
+    def build() -> tuple | None:
+        r, angle = rng.randint(2, 9), rng.choice(SPECIAL_DEGREES)
+        value = cis(r, angle, "deg")
+        pool = (
+            ("swap", (value[1], value[0])),
+            ("sign", zconj(value)),
+            ("partial", cis(1, angle, "deg")),
+            ("direction", (abs(value[0]), abs(value[1]))),
+            ("concept", (-value[0], -value[1])),
+        )
+        pairs = choose_wrongs(value, pool)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, number_text)
+        return (r, angle, value, pairs, made) if made else None
+
+    r, angle, value, pairs, made = retry(build)
+    shown = polar(r, angle, "deg")
+    steps = (
+        f"$a={r}\\cos {angle}^\\circ={t(value[0])}$ و$b={r}\\sin {angle}^\\circ={t(value[1])}$",
+        f"فالعدد ${cx(value)}$",
+    )
+    return make(
+        "7.3",
+        f"اكتب العدد ${shown}$ بالصورة القياسية.",
+        made,
+        steps,
+        "K",
+        check("complex", "identity", "number", value, pairs, z=polar_given(r, angle), unit="deg"),
+        mcq_stem=f"ما الصورة القياسية للعدد ${shown}$؟",
     )
 
 
@@ -1292,7 +1328,8 @@ def standard_product_reduced(rng: random.Random) -> Problem:
     """ضرب عددين قياسيين بالصورة القطبية: ضرب المقياسين وجمع السعتين، واختزال السعة بطرح دورة كاملة، ثم القياسية."""
 
     def build() -> tuple | None:
-        (u, r1, a1), (v, r2, a2) = special_number(rng), special_number(rng)
+        family = rng.choice([4, 6])
+        (u, r1, a1), (v, r2, a2) = special_number(rng, family), special_number(rng, family)
         total = a1 + a2
         if total < 2 * sp.pi:
             return None
@@ -1449,6 +1486,48 @@ def is_root(w: Z, n: int, base: Z) -> bool:
     return not _differ(as_complex(zpow(w, n)), as_complex(base))
 
 
+# أعداد في الربع الأول بزاوية خاصة: (الجزآن لمعامل 1، المقياس، السعة بالدرجات)
+FIRST_QUADRANT = (((1, 1), sp.sqrt(2), 45), ((sp.sqrt(3), 1), 2, 30), ((1, sp.sqrt(3)), 2, 60))
+
+
+@unit7("7.4", example=1)
+def de_moivre_power(rng: random.Random) -> Problem:
+    """قوة عدد في الربع الأول بنظرية ديموافر: المقياس والسعة، ثم رفع المقياس وضرب السعة، ثم الصورة القياسية."""
+
+    def build() -> tuple | None:
+        (a, b), r1, angle = rng.choice(FIRST_QUADRANT)
+        k, n = rng.randint(1, 2), rng.randint(3, 8)
+        u, r = z(k * a, k * b), k * r1
+        if sp.sympify(r) ** n > 5000:
+            return None
+        value = zpow(u, n)
+        pairs = (
+            ("partial", cis(r, n * angle, "deg")),
+            ("formula", cis(sp.sympify(r) ** n, angle, "deg")),
+            ("swap", (value[1], value[0])),
+        )
+        made = pick(value, pairs, number_text)
+        return (u, r, angle, n, value, pairs, made) if made else None
+
+    u, r, angle, n, value, pairs, made = retry(build)
+    power = sp.radsimp(sp.sympify(r) ** n)
+    steps = (
+        f"$r={t(r)}$ و$\\theta={angle}^\\circ$ (الربع الأول)",
+        f"${zp(u)}^{{{n}}}={t(power)}\\left(\\cos {n * angle}^\\circ+i\\,\\sin {n * angle}^\\circ\\right)$",
+        f"$={cx(value)}$",
+    )
+    stem, mcq = standard_question(f"{zp(u)}^{{{n}}}")
+    return make(
+        "7.4",
+        stem,
+        made,
+        steps,
+        "A",
+        check("complex", "power", "number", value, pairs, z=u, n=n),
+        mcq_stem=mcq,
+    )
+
+
 @unit7("7.4", example=1)
 def polar_power(rng: random.Random) -> Problem:
     """نظرية ديموافر: $\\left[r\\left(\\cos\\theta+i\\,\\sin\\theta\\right)\\right]^n=r^n\\left(\\cos n\\theta+i\\,\\sin n\\theta\\right)$،
@@ -1495,48 +1574,6 @@ def polar_power(rng: random.Random) -> Problem:
     )
 
 
-# أعداد في الربع الأول بزاوية خاصة: (الجزآن لمعامل 1، المقياس، السعة بالدرجات)
-FIRST_QUADRANT = (((1, 1), sp.sqrt(2), 45), ((sp.sqrt(3), 1), 2, 30), ((1, sp.sqrt(3)), 2, 60))
-
-
-@unit7("7.4", example=1)
-def de_moivre_power(rng: random.Random) -> Problem:
-    """قوة عدد في الربع الأول بنظرية ديموافر: المقياس والسعة، ثم رفع المقياس وضرب السعة، ثم الصورة القياسية."""
-
-    def build() -> tuple | None:
-        (a, b), r1, angle = rng.choice(FIRST_QUADRANT)
-        k, n = rng.randint(1, 2), rng.randint(3, 8)
-        u, r = z(k * a, k * b), k * r1
-        if sp.sympify(r) ** n > 5000:
-            return None
-        value = zpow(u, n)
-        pairs = (
-            ("partial", cis(r, n * angle, "deg")),
-            ("formula", cis(sp.sympify(r) ** n, angle, "deg")),
-            ("swap", (value[1], value[0])),
-        )
-        made = pick(value, pairs, number_text)
-        return (u, r, angle, n, value, pairs, made) if made else None
-
-    u, r, angle, n, value, pairs, made = retry(build)
-    power = sp.radsimp(sp.sympify(r) ** n)
-    steps = (
-        f"$r={t(r)}$ و$\\theta={angle}^\\circ$ (الربع الأول)",
-        f"${zp(u)}^{{{n}}}={t(power)}\\left(\\cos {n * angle}^\\circ+i\\,\\sin {n * angle}^\\circ\\right)$",
-        f"$={cx(value)}$",
-    )
-    stem, mcq = standard_question(f"{zp(u)}^{{{n}}}")
-    return make(
-        "7.4",
-        stem,
-        made,
-        steps,
-        "A",
-        check("complex", "power", "number", value, pairs, z=u, n=n),
-        mcq_stem=mcq,
-    )
-
-
 # أعداد مقياسها 1 في الربع الثاني: السعة بالدرجات
 SECOND_QUADRANT = (120, 135, 150)
 
@@ -1550,11 +1587,16 @@ def unit_circle_high_power(rng: random.Random) -> Problem:
         u = cis(1, angle, "deg")
         final = reduced(n * angle)
         value = cis(1, final, "deg")
-        pairs = (
+        pool = (
             ("direction", cis(1, n * (180 - angle), "deg")),
             ("sign", zconj(value)),
             ("concept", cis(1, final + 180, "deg")),
+            ("partial", u),
+            ("swap", (value[1], value[0])),
         )
+        pairs = choose_wrongs(value, pool)
+        if pairs is None:
+            return None
         made = pick(value, pairs, number_text)
         return (u, angle, n, final, value, pairs, made) if made else None
 
@@ -1686,12 +1728,19 @@ def root_of_unity_choice(rng: random.Random) -> Problem:
         k = rng.randint(1, n - 1)
         angle = sp.Rational(360 * k, n)
         value = cis(1, angle, "deg")
-        pairs = (
-            ("partial", cis(2, angle, "deg")),
-            ("formula", cis(1, angle + sp.Rational(180, n), "deg")),
-            ("swap", (value[1], value[0])),
+        # نقاط أخرى على دائرة الوحدة بزوايا خاصة ليست جذورًا، أقربها إلى الجواب أولًا
+        near = sorted(
+            (b for b in (*SPECIAL_DEGREES, 90, 180, 270) if not is_root(cis(1, b, "deg"), n, z(1))),
+            key=lambda b: min(abs(b - angle), 360 - abs(b - angle)),
         )
-        if any(is_root(w, n, z(1)) for _, w in pairs):
+        pool = (
+            ("partial", cis(2, angle, "deg")),
+            ("swap", (value[1], value[0])),
+            *(("nearby", cis(1, b, "deg")) for b in near),
+        )
+        pool = tuple((kind, w) for kind, w in pool if not is_root(w, n, z(1)))
+        pairs = choose_wrongs(value, pool)
+        if pairs is None:
             return None
         made = pick(value, pairs, number_text)
         return (n, angle, value, pairs, made) if made else None
