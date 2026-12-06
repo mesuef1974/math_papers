@@ -163,8 +163,10 @@ def roots_text(value: Any) -> str:
 # البدائل والمسألة
 
 
-def _close(a: Any, b: Any) -> bool:
-    return abs(complex(sp.N(sp.sympify(a), 30)) - complex(sp.N(sp.sympify(b), 30))) < 1e-6
+def _close(a: Any, b: Any, apart: float = 1e-6) -> bool:
+    """قيمتان متقاربتان: أكبر فرق بين جزأيهما أقل من apart (نصف وحدة التقريب للمقرَّب)."""
+    gap = complex(sp.N(sp.sympify(a), 30)) - complex(sp.N(sp.sympify(b), 30))
+    return max(abs(gap.real), abs(gap.imag)) < apart
 
 
 def as_complex(value: Any) -> Any:
@@ -176,18 +178,24 @@ def as_complex(value: Any) -> Any:
     return value
 
 
-def _differ(a: Any, b: Any) -> bool:
-    a, b = as_complex(a), as_complex(b)
+def _differ(a: Any, b: Any, apart: float = 1e-6) -> bool:
     if isinstance(a, list) or isinstance(b, list):
         a, b = (a if isinstance(a, list) else [a]), (b if isinstance(b, list) else [b])
-        return len(a) != len(b) or any(not any(_close(p, q) for q in b) for p in a)
-    return not _close(a, b)
+        return len(a) != len(b) or any(not any(_close(p, q, apart) for q in b) for p in a)
+    return not _close(a, b, apart)
 
 
-def pick(value: Any, pairs: Pairs, shown: Callable[[Any], str]) -> Made | None:
-    """(الجواب، المشتتات، أنواعها) بنص العرض؛ None إن تساوت قيمتان أو نصّان، فيعيد retry البناء."""
+def pick(
+    value: Any,
+    pairs: Pairs,
+    shown: Callable[[Any], str],
+    number: Callable[[Any], Any] = as_complex,
+    apart: float = 1e-6,
+) -> Made | None:
+    """(الجواب، المشتتات، أنواعها) بنص العرض؛ None إن تقاربت قيمتان (بقيمتهما عددًا: الصورة القطبية بمقياسها وسعتها،
+    والمقرَّب بمنزلته) أو تساوى نصّان، فيعيد retry البناء."""
     values = [value, *(v for _, v in pairs)]
-    if not all(_differ(a, b) for a, b in combinations(values, 2)):
+    if not all(_differ(number(a), number(b), apart) for a, b in combinations(values, 2)):
         return None
     texts = [shown(v) for v in values]
     if len(set(texts)) != len(texts):
@@ -1036,4 +1044,382 @@ def distance_unknown(rng: random.Random) -> Problem:
             distance=m,
             sign=sign,
         ),
+    )
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 7.3 الصورة القطبية للعدد المركب
+
+# زوايا خاصة غير محورية: قيم جيبها وجيب تمامها مضبوطة
+SPECIAL_DEGREES = (30, 45, 60, 120, 135, 150, 210, 225, 240, 300, 315, 330)
+HUNDREDTH = "مقرّبًا لأقرب جزء من مئة"
+
+
+def angle_of(angle: Any, unit: str) -> sp.Expr:
+    """السعة بالراديان للحساب المضبوط."""
+    return sp.pi * sp.sympify(angle) / 180 if unit == "deg" else sp.sympify(angle)
+
+
+def cis(r: Any, angle: Any, unit: str) -> Z:
+    """$r\\left(\\cos\\theta+i\\,\\sin\\theta\\right)$ جزءين مضبوطين."""
+    theta = angle_of(angle, unit)
+    return (sp.radsimp(sp.sympify(r) * sp.cos(theta)), sp.radsimp(sp.sympify(r) * sp.sin(theta)))
+
+
+def angle_text(angle: Any, unit: str) -> str:
+    """السعة كما تُكتب بعد cos وsin: $150^\\circ$ و$\\frac{5\\pi}{6}$، والسالبة بين قوسين."""
+    angle = sp.sympify(angle)
+    text = f"{t(angle)}^\\circ" if unit == "deg" else t(angle)
+    return rf"\left({text}\right)" if angle < 0 else text
+
+
+def polar(r: Any, angle: Any, unit: str) -> str:
+    """الصورة القطبية: $4\\left(\\cos 150^\\circ+i\\,\\sin 150^\\circ\\right)$، والمقياس واحد لا يُكتب."""
+    a = angle_text(angle, unit)
+    body = rf"\cos {a}+i\,\sin {a}"
+    r = sp.sympify(r)
+    return body if r == 1 else rf"{t(r)}\left({body}\right)"
+
+
+def polar_text(unit: str) -> Callable[[Any], str]:
+    return lambda value: f"${polar(value[0], value[1], unit)}$"
+
+
+def polar_number(unit: str) -> Callable[[Any], Any]:
+    """قيمة الصورة القطبية عددًا لمقارنة البدائل: سعتان بينهما دورة عدد واحد."""
+    return lambda value: as_complex(cis(value[0], value[1], unit))
+
+
+def decimal(value: Any, digits: int = 2) -> str:
+    """القيمة مقرّبة إلى digits منزلة بلا أصفار زائدة، والصفر بلا إشارة."""
+    text = f"{float(sp.N(value, 30)):.{digits}f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return "0" if text in ("-0", "") else text
+
+
+def decimal_number(value: Any) -> str:
+    """الصورة القياسية مقرّبة لأقرب جزء من مئة: $-1.29+4.83i$."""
+    a, b = decimal(value[0]), decimal(value[1])
+    imag = "i" if b.lstrip("-") == "1" else f"{b.lstrip('-')}i"
+    if b == "0":
+        return f"${a}$"
+    if a == "0":
+        return f"${'-' if b.startswith('-') else ''}{imag}$"
+    return f"${a}{'-' if b.startswith('-') else '+'}{imag}$"
+
+
+def polar_given(r: Any, angle: Any) -> dict[str, Any]:
+    return {"r": r, "angle": angle}
+
+
+@unit7("7.3", example=1)
+def polar_to_standard(rng: random.Random) -> Problem:
+    """من القطبية إلى القياسية: $a=r\\cos\\theta$ و$b=r\\sin\\theta$ بالقيم المضبوطة للزوايا الخاصة."""
+
+    def build() -> tuple | None:
+        r, angle = rng.randint(2, 9), rng.choice(SPECIAL_DEGREES)
+        value = cis(r, angle, "deg")
+        pairs = (("swap", (value[1], value[0])), ("sign", zconj(value)), ("partial", cis(1, angle, "deg")))
+        made = pick(value, pairs, number_text)
+        return (r, angle, value, pairs, made) if made else None
+
+    r, angle, value, pairs, made = retry(build)
+    shown = polar(r, angle, "deg")
+    steps = (
+        f"$a={r}\\cos {angle}^\\circ={t(value[0])}$ و$b={r}\\sin {angle}^\\circ={t(value[1])}$",
+        f"فالعدد ${cx(value)}$",
+    )
+    return make(
+        "7.3",
+        f"اكتب العدد ${shown}$ بالصورة القياسية.",
+        made,
+        steps,
+        "K",
+        check("complex", "identity", "number", value, pairs, z=polar_given(r, angle), unit="deg"),
+        mcq_stem=f"ما الصورة القياسية للعدد ${shown}$؟",
+    )
+
+
+def special_number(rng: random.Random) -> tuple[Z, Any, Any]:
+    """عدد سعته زاوية خاصة غير محورية بجزأين بسيطين: $k\\pm ki$ (المقياس $k\\sqrt{2}$) أو $k\\sqrt{3}\\pm ki$ و$k\\pm k\\sqrt{3}\\,i$
+    (المقياس $2k$)، مع سعته بالراديان في $[0, 2\\pi)$."""
+    k = rng.randint(1, 5)
+    family = rng.choice([4, 6, 6])
+    quarter = rng.randint(0, 3)
+    if family == 4:
+        reference, r = sp.pi / 4, k * sp.sqrt(2)
+    else:
+        reference, r = rng.choice([sp.pi / 6, sp.pi / 3]), 2 * k
+    angle = [reference, sp.pi - reference, sp.pi + reference, 2 * sp.pi - reference][quarter]
+    return cis(r, angle, "rad"), r, angle
+
+
+@unit7("7.3", example=1)
+def standard_to_polar(rng: random.Random) -> Problem:
+    """من القياسية إلى القطبية: المقياس $\\sqrt{a^2+b^2}$، والزاوية المرجعية من $\\tan^{-1}\\left|\\frac{b}{a}\\right|$ ثم
+    الربع بإشارتي الجزأين."""
+
+    def build() -> tuple | None:
+        u, r, angle = special_number(rng)
+        reference = sp.atan(abs(u[1] / u[0]))
+        value = (r, angle)
+        pairs = (
+            ("direction", (r, reference)),
+            ("square", (r * r, angle)),
+            ("sign", (r, 2 * sp.pi - angle)),
+        )
+        made = pick(value, pairs, polar_text("rad"), polar_number("rad"))
+        return (u, r, angle, reference, value, pairs, made) if made else None
+
+    u, r, angle, reference, value, pairs, made = retry(build)
+    quarter = {True: {True: "الأول", False: "الرابع"}, False: {True: "الثاني", False: "الثالث"}}[u[0] > 0][
+        u[1] > 0
+    ]
+    steps = (
+        f"$r=\\sqrt{{{t(u[0] ** 2)}+{t(u[1] ** 2)}}}={t(r)}$",
+        f"الزاوية المرجعية ${t(reference)}$، والعدد في الربع {quarter}، فـ $\\theta={t(angle)}$",
+        f"${cx(u)}={polar(r, angle, 'rad')}$",
+    )
+    condition = r"0\le\theta<2\pi"
+    return make(
+        "7.3",
+        f"اكتب العدد ${cx(u)}$ بالصورة القطبية، حيث ${condition}$.",
+        made,
+        steps,
+        "A",
+        check("complex", "identity", "polar", value, pairs, z=u, unit="rad", principal=True),
+        mcq_stem=f"ما الصورة القطبية للعدد ${cx(u)}$، حيث ${condition}$؟",
+    )
+
+
+def radian_angle(rng: random.Random, low: int = 1, high: int = 11) -> sp.Expr:
+    return sp.pi * sp.Rational(rng.randint(low, high), 12)
+
+
+@unit7("7.3", example=2)
+def polar_product_radians(rng: random.Random) -> Problem:
+    """الضرب بالصورة القطبية: نضرب المقياسين ونجمع السعتين."""
+
+    def build() -> tuple | None:
+        r1, r2 = rng.randint(2, 6), rng.randint(2, 6)
+        a1, a2 = radian_angle(rng), radian_angle(rng)
+        if a1 + a2 >= 2 * sp.pi or a1 == a2:
+            return None
+        value = (r1 * r2, a1 + a2)
+        pairs = (
+            ("formula", (r1 + r2, a1 + a2)),
+            ("sign", (r1 * r2, a1 - a2)),
+            ("direction", (r1 * r2, a2 - a1)),
+        )
+        made = pick(value, pairs, polar_text("rad"), polar_number("rad"))
+        return (r1, r2, a1, a2, value, pairs, made) if made else None
+
+    r1, r2, a1, a2, value, pairs, made = retry(build)
+    z1, z2 = polar(r1, a1, "rad"), polar(r2, a2, "rad")
+    steps = (
+        f"نضرب المقياسين: ${r1}\\cdot {r2}={r1 * r2}$، ونجمع السعتين: ${t(a1)}+{t(a2)}={t(a1 + a2)}$",
+        f"$z_1z_2={polar(*value, 'rad')}$",
+    )
+    return make(
+        "7.3",
+        f"إذا كان $z_1={z1}$ و$z_2={z2}$، فأوجد $z_1z_2$ بالصورة القطبية.",
+        made,
+        steps,
+        "A",
+        check(
+            "complex",
+            "mul",
+            "polar",
+            value,
+            pairs,
+            z1=polar_given(r1, a1),
+            z2=polar_given(r2, a2),
+            unit="rad",
+        ),
+    )
+
+
+@unit7("7.3", example=2)
+def polar_product_to_standard(rng: random.Random) -> Problem:
+    """الضرب بالصورة القطبية ثم التحويل إلى القياسية مقرّبًا بالحاسبة."""
+
+    def build() -> tuple | None:
+        r1, r2 = rng.randint(2, 5), rng.randint(2, 5)
+        a1 = sp.pi * sp.Rational(rng.randint(1, 9), rng.choice([5, 7, 9, 10]))
+        a2 = sp.pi * sp.Rational(rng.randint(1, 9), rng.choice([5, 7, 9, 10]))
+        if a1 + a2 >= 2 * sp.pi:
+            return None
+        value = cis(r1 * r2, a1 + a2, "rad")
+        pairs = (
+            ("formula", cis(r1 + r2, a1 + a2, "rad")),
+            ("sign", cis(r1 * r2, a1 - a2, "rad")),
+            ("swap", (value[1], value[0])),
+        )
+        made = pick(value, pairs, decimal_number, apart=0.01)
+        return (r1, r2, a1, a2, value, pairs, made) if made else None
+
+    r1, r2, a1, a2, value, pairs, made = retry(build)
+    z1, z2 = polar(r1, a1, "rad"), polar(r2, a2, "rad")
+    total = a1 + a2
+    steps = (
+        f"$z_1z_2={polar(r1 * r2, total, 'rad')}$",
+        f"$={r1 * r2}\\cos {t(total)}+{r1 * r2}i\\,\\sin {t(total)}\\approx {decimal_number(value)[1:-1]}$",
+    )
+    return make(
+        "7.3",
+        f"إذا كان $z_1={z1}$ و$z_2={z2}$، فاكتب $z_1z_2$ بالصورة القياسية {HUNDREDTH}.",
+        made,
+        steps,
+        "R",
+        check(
+            "complex",
+            "mul",
+            "number",
+            value,
+            pairs,
+            digits=2,
+            z1=polar_given(r1, a1),
+            z2=polar_given(r2, a2),
+            unit="rad",
+        ),
+        mcq_stem=f"إذا كان $z_1={z1}$ و$z_2={z2}$، فما $z_1z_2$ بالصورة القياسية {HUNDREDTH}؟",
+    )
+
+
+@unit7("7.3", example=3)
+def standard_product_reduced(rng: random.Random) -> Problem:
+    """ضرب عددين قياسيين بالصورة القطبية: ضرب المقياسين وجمع السعتين، واختزال السعة بطرح دورة كاملة، ثم القياسية."""
+
+    def build() -> tuple | None:
+        (u, r1, a1), (v, r2, a2) = special_number(rng), special_number(rng)
+        total = a1 + a2
+        if total < 2 * sp.pi:
+            return None
+        value = cis(r1 * r2, total - 2 * sp.pi, "rad")
+        pairs = (
+            ("formula", cis(r1 + r2, total, "rad")),
+            ("sign", cis(r1 * r2, a1 - a2, "rad")),
+            ("concept", cis(r1 * r2, total - sp.pi, "rad")),
+        )
+        made = pick(value, pairs, number_text)
+        return (u, v, r1, r2, a1, a2, value, pairs, made) if made else None
+
+    u, v, r1, r2, a1, a2, value, pairs, made = retry(build)
+    reduced = a1 + a2 - 2 * sp.pi
+    steps = (
+        f"$z_1={polar(r1, a1, 'rad')}$ و$z_2={polar(r2, a2, 'rad')}$",
+        f"$z_1z_2={t(r1 * r2)}\\left(\\cos {t(a1 + a2)}+i\\,\\sin {t(a1 + a2)}\\right)$، ونطرح دورة كاملة: "
+        f"${t(a1 + a2)}-2\\pi={t(reduced)}$",
+        f"$z_1z_2={polar(r1 * r2, reduced, 'rad')}={cx(value)}$",
+    )
+    question = f"$z_1z_2$ بالصورة القياسية مستعملًا الصورة القطبية، حيث $z_1={cx(u)}$ و$z_2={cx(v)}$"
+    return make(
+        "7.3",
+        f"اكتب {question}.",
+        made,
+        steps,
+        "R",
+        check("complex", "mul", "number", value, pairs, z1=u, z2=v),
+        mcq_stem=f"ما $z_1z_2$ بالصورة القياسية، حيث $z_1={cx(u)}$ و$z_2={cx(v)}$؟",
+    )
+
+
+def degree_pair(rng: random.Random) -> tuple[int, int]:
+    """سعتان بالدرجات (مضاعفات 5) والثانية أكبر، فسعة القسمة سالبة."""
+    a1 = 5 * rng.randint(2, 40)
+    a2 = a1 + 5 * rng.randint(2, 20)
+    return a1, a2
+
+
+@unit7("7.3", example=4)
+def polar_quotient_degrees(rng: random.Random) -> Problem:
+    """القسمة بالصورة القطبية: نقسم المقياسين ونطرح السعتين، فتنتج سعة سالبة حين تكبر سعة المقسوم عليه."""
+
+    def build() -> tuple | None:
+        r2 = rng.randint(2, 5)
+        r1 = r2 * rng.randint(2, 4) if rng.random() < 0.6 else rng.randint(2, 15)
+        a1, a2 = degree_pair(rng)
+        if a2 >= 360:
+            return None
+        ratio = sp.Rational(r1, r2)
+        value = (ratio, a1 - a2)
+        pairs = (
+            ("formula", (r1 * r2, a1 - a2)),
+            ("direction", (ratio, a2 - a1)),
+            ("sign", (ratio, a1 + a2)),
+        )
+        made = pick(value, pairs, polar_text("deg"), polar_number("deg"))
+        return (r1, r2, a1, a2, value, pairs, made) if made else None
+
+    r1, r2, a1, a2, value, pairs, made = retry(build)
+    z1, z2 = polar(r1, a1, "deg"), polar(r2, a2, "deg")
+    steps = (
+        rf"نقسم المقياسين: $\frac{{{r1}}}{{{r2}}}={t(value[0])}$، ونطرح السعتين: ${a1}^\circ-{a2}^\circ={a1 - a2}^\circ$",
+        rf"$\frac{{z_1}}{{z_2}}={polar(*value, 'deg')}$",
+    )
+    return make(
+        "7.3",
+        rf"إذا كان $z_1={z1}$ و$z_2={z2}$، فأوجد $\frac{{z_1}}{{z_2}}$ بالصورة القطبية.",
+        made,
+        steps,
+        "A",
+        check(
+            "complex",
+            "div",
+            "polar",
+            value,
+            pairs,
+            z1=polar_given(r1, a1),
+            z2=polar_given(r2, a2),
+            unit="deg",
+        ),
+    )
+
+
+@unit7("7.3", example=4)
+def polar_quotient_to_standard(rng: random.Random) -> Problem:
+    """القسمة بالصورة القطبية بسعة سالبة، ثم الصورة القياسية مقرّبة بالحاسبة."""
+
+    def build() -> tuple | None:
+        r2 = rng.randint(2, 5)
+        r1 = r2 * rng.randint(2, 4)
+        a1, a2 = degree_pair(rng)
+        if a2 >= 360:
+            return None
+        ratio = sp.Rational(r1, r2)
+        value = cis(ratio, a1 - a2, "deg")
+        pairs = (
+            ("formula", cis(r1 * r2, a1 - a2, "deg")),
+            ("sign", cis(ratio, a1 + a2, "deg")),
+            ("direction", cis(ratio, a2 - a1, "deg")),
+        )
+        made = pick(value, pairs, decimal_number, apart=0.01)
+        return (r1, r2, a1, a2, ratio, value, pairs, made) if made else None
+
+    r1, r2, a1, a2, ratio, value, pairs, made = retry(build)
+    z1, z2 = polar(r1, a1, "deg"), polar(r2, a2, "deg")
+    steps = (
+        rf"$\frac{{z_1}}{{z_2}}={polar(ratio, a1 - a2, 'deg')}$",
+        f"$={t(ratio)}\\cos {angle_text(a1 - a2, 'deg')}+{t(ratio)}i\\,\\sin {angle_text(a1 - a2, 'deg')}"
+        f"\\approx {decimal_number(value)[1:-1]}$",
+    )
+    return make(
+        "7.3",
+        rf"إذا كان $z_1={z1}$ و$z_2={z2}$، فاكتب $\frac{{z_1}}{{z_2}}$ بالصورة القياسية {HUNDREDTH}.",
+        made,
+        steps,
+        "R",
+        check(
+            "complex",
+            "div",
+            "number",
+            value,
+            pairs,
+            digits=2,
+            z1=polar_given(r1, a1),
+            z2=polar_given(r2, a2),
+            unit="deg",
+        ),
+        mcq_stem=rf"إذا كان $z_1={z1}$ و$z_2={z2}$، فما $\frac{{z_1}}{{z_2}}$ بالصورة القياسية {HUNDREDTH}؟",
     )

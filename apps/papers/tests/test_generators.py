@@ -654,6 +654,9 @@ def assert_complex(c):
     assert gap(c["value"]) <= accept, (c["value"], expected)
     for wrong in c["wrongs"]:
         assert gap(wrong) >= apart, wrong
+    if c.get("principal"):  # السعة في الدورة الأولى كما يشترط السؤال
+        turn = 360 if c["unit"] == "deg" else 2 * math.pi
+        assert 0 <= fv(c["value"][1]) < turn, c["value"]
 
 
 def assert_complex_scalar(c):
@@ -2701,7 +2704,7 @@ def test_grade12_second_semester_has_generators_for_units_four_to_seven():
     unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
-    unit_seven = {"7.1", "7.2"}
+    unit_seven = {"7.1", "7.2", "7.3"}
     assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven
 
 
