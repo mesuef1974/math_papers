@@ -18,6 +18,7 @@ from . import pdf, services, sheet_code
 from . import selectors as paper_selectors
 from .access import TeacherAuth
 from .domain.book_source import source_cells, source_label
+from .domain.contexts import lessons_with_contexts
 from .domain.generators import ERROR_KINDS, ExhaustedError, available_lessons, lesson_levels
 from .domain.marking import marking
 from .models import SavedPaper
@@ -51,6 +52,7 @@ class LessonOut(Schema):
     has_generator: bool
     levels: list[str]
     has_error_spotting: bool
+    has_contexts: bool  # لصيغة من الدرس قالب سياق معتمد (M8.3)
 
 
 class BlueprintOut(Schema):
@@ -227,6 +229,7 @@ class PartOut(Schema):
     fingerprint: str
     slot: SlotOut
     spotting: SpottingOut | None = None  # لأجزاء «اكتشف الخطأ» وحدها
+    context: str = ""  # اسم قالب السياق الذي لبسه الجزء (M8.3)، وفارغ للمجرّد
 
     @model_validator(mode="after")
     def derive_marking(self):
@@ -287,6 +290,13 @@ class PaperOut(Schema):
             raise ValueError("مسألة «اكتشف الخطأ» لأوراق العمل وحدها")
         return self
 
+    @model_validator(mode="after")
+    def contexts_in_worksheets_only(self):
+        """قرار المالك 2026-12-06 (M8.3): مسائل السياق لأوراق العمل وحدها."""
+        if self.kind != "worksheet" and any(p.context for q in self.questions for p in q.parts):
+            raise ValueError("مسائل السياق لأوراق العمل وحدها")
+        return self
+
 
 COURSE_MAX = 48  # حد معرّف المقرر؛ الفارغ هو المقرر الحالي
 
@@ -306,6 +316,7 @@ class WorksheetQuery(Schema):
     purpose: Literal["", "remedial", "enrichment"] = ""
     course: str = Field("", max_length=COURSE_MAX)
     spotting: bool = False  # أضف مسألة «اكتشف الخطأ»
+    contexts: bool = False  # مسائل بسياق من قوالبها المعتمدة (M8.3)
 
 
 class QuizQuery(Schema):
@@ -374,6 +385,7 @@ class ReplacePartIn(Schema):
     seed: Seed | None = None
     course: str = Field("", max_length=COURSE_MAX)
     spotting: bool = False  # الجزء المستبدَل «اكتشف الخطأ»
+    contexts: bool = False  # ورقة العمل بسياق: البديل بسياق قالبه المعتمد كأجزائها
 
 
 class ReplacedPartOut(PartOut):
@@ -402,6 +414,7 @@ class RecipeIn(Schema):
     # فارغ = المقرر الحالي؛ لا يدخل الوصفة إلا إن مُلئ فلا تتغير بصمات الأوراق المحفوظة قبل المقررات
     course: str = Field("", max_length=COURSE_MAX)
     spotting: bool = False  # كالمقرر: لا يدخل الوصفة إلا إن اختير
+    contexts: bool = False  # كذلك (M8.3)
 
 
 class SavePaperIn(Schema):
@@ -480,6 +493,7 @@ def lessons(request: HttpRequest, course: str = ""):
         raise HttpError(404, "المقرر غير موجود") from error
     ready = available_lessons(course_row.slug)
     spotting = services.lessons_offering_error_spotting(course_row.slug)
+    contexts = lessons_with_contexts(course_row.slug)
     return [
         {
             "code": row.code,
@@ -489,6 +503,7 @@ def lessons(request: HttpRequest, course: str = ""):
             "has_generator": row.code in ready,
             "levels": lesson_levels(row.code, course=course_row.slug) if row.code in ready else [],
             "has_error_spotting": row.code in spotting,
+            "has_contexts": row.code in contexts and row.code in ready,
         }
         for row in selectors.lessons(course_row)
     ]
@@ -527,6 +542,7 @@ def worksheet(request: HttpRequest, query: Query[WorksheetQuery]):
             query.purpose,
             query.course,
             query.spotting,
+            query.contexts,
         )
     except services.NoErrorSpottingError as error:
         raise HttpError(404, NO_SPOTTING) from error
@@ -590,6 +606,7 @@ def replace_part(request: HttpRequest, payload: ReplacePartIn):
             payload.course,
             payload.spotting,
             [(part.lesson, part.variant) for part in payload.present],
+            payload.contexts,
         )
     except services.NoErrorSpottingError as error:
         raise HttpError(404, NO_SPOTTING) from error
@@ -605,6 +622,8 @@ def _recipe_dict(recipe: RecipeIn) -> dict:
         del data["course"]  # بصمة الوصفة (recipe_hash) تبقى كما كانت للأوراق بلا مقرر
     if not data["spotting"]:
         del data["spotting"]
+    if not data["contexts"]:
+        del data["contexts"]
     return data
 
 

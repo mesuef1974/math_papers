@@ -10,6 +10,7 @@ export interface Lesson {
   has_generator: boolean;
   levels: Level[];
   has_error_spotting?: boolean;
+  has_contexts?: boolean; // لصيغة من الدرس قالب سياق معتمد (M8.3)
 }
 
 export type Level = "K" | "A" | "R";
@@ -123,6 +124,7 @@ export interface Part {
   fingerprint: string;
   slot: Slot;
   spotting?: Spotting | null; // لأجزاء «اكتشف الخطأ» وحدها (أوراق العمل)
+  context?: string; // اسم قالب السياق الذي لبسه الجزء (أوراق العمل بسياق)، وفارغ للمجرّد
 }
 
 export interface Question {
@@ -177,6 +179,7 @@ export interface Recipe {
   replacements: Replacement[];
   course?: string; // فارغ أو غائب في الأوراق المحفوظة قبل المقررات = المقرر الحالي في الخادم
   spotting?: boolean; // أُضيفت مسألة «اكتشف الخطأ»
+  contexts?: boolean; // مسائل بسياق من قوالبها المعتمدة
 }
 
 export interface BundleEntry {
@@ -286,12 +289,23 @@ export const usePapersStore = defineStore("papers", {
       twin = false,
       purpose: Purpose = "",
       spotting = false,
+      contexts = false,
     ) {
       // الغرض يحدد المستوى في الخادم؛ لا يُرسل مستوى معه حتى لا يتعارضا.
       const effectiveLevel = purpose ? "" : level;
+      const flags = { spotting: spotting ? "true" : "", contexts: contexts ? "true" : "" };
       return this.fetchPaper(
-        `/papers/worksheet?${query({ lesson, count, seed, level: effectiveLevel, purpose, course: this.course, spotting: spotting ? "true" : "" })}`,
-        { kind: "worksheet", blueprint: "", lesson_code: lesson, count, level: effectiveLevel, purpose, ...(spotting ? { spotting } : {}) },
+        `/papers/worksheet?${query({ lesson, count, seed, level: effectiveLevel, purpose, course: this.course, ...flags })}`,
+        {
+          kind: "worksheet",
+          blueprint: "",
+          lesson_code: lesson,
+          count,
+          level: effectiveLevel,
+          purpose,
+          ...(spotting ? { spotting } : {}),
+          ...(contexts ? { contexts } : {}),
+        },
         twin,
       );
     },
@@ -326,6 +340,8 @@ export const usePapersStore = defineStore("papers", {
           exclude,
           ...(this.paper.kind !== "worksheet" ? { present } : {}),
           ...(old.spotting ? { spotting: true } : {}),
+          // ورقة العمل بسياق: البديل يلبس سياق قالبه المعتمد كأجزائها
+          ...(this.recipe.contexts && !old.spotting ? { contexts: true } : {}),
           // مقرر الورقة نفسها لا المختار الآن: ورقة محفوظة من كتاب آخر تُستبدل من كتابها
           ...(this.recipe.course ? { course: this.recipe.course } : {}),
         });
