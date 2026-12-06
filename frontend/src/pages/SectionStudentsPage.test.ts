@@ -49,6 +49,14 @@ const students = [
 
 let sections: string[] = [];
 let rosterOut: unknown;
+const guardianOut = {
+  status: "idle",
+  detail: "",
+  week_start: "2026-11-29",
+  week_end: "2026-12-03",
+  consented: 1,
+  reports: 1,
+};
 const get = vi.fn();
 const post = vi.fn();
 vi.mock("@/api/client", async (importOriginal) => {
@@ -92,6 +100,7 @@ describe("SectionStudentsPage", () => {
     get.mockReset().mockImplementation((path: string) => {
       if (path === "/courses") return Promise.resolve(courses);
       if (path === "/results/sections") return Promise.resolve(sections);
+      if (path.startsWith("/guardian-reports/")) return Promise.resolve(guardianOut);
       return Promise.resolve(rosterOut);
     });
     useAuthStore().user = {
@@ -219,6 +228,7 @@ describe("SectionStudentsPage", () => {
     get.mockImplementation((path: string) => {
       if (path === "/courses") return Promise.resolve([unplanned]);
       if (path === "/results/sections") return Promise.resolve(sections);
+      if (path.startsWith("/guardian-reports/")) return Promise.resolve(guardianOut);
       return Promise.resolve(rosterOut);
     });
     const wrapper = await open();
@@ -232,6 +242,21 @@ describe("SectionStudentsPage", () => {
     sections = ["10/3"];
     await open();
     expect(get).toHaveBeenCalledWith("/consents/g10-s1?section=10%2F3");
+  });
+
+  it("لوحة تقرير الأسبوع تحت الجدول للمقرر والشعبة، وتعيد قراءة حالتها بعد تسجيل موافقة", async () => {
+    const wrapper = await open();
+    const guardian = () => get.mock.calls.filter(([p]) => p.startsWith("/guardian-reports/"));
+    expect(wrapper.find("#guardian-title").text()).toBe("تقرير الأسبوع لأولياء الأمور");
+    expect(guardian()).toHaveLength(1);
+    expect(guardian()[0][0]).toMatch(/^\/guardian-reports\/g10-s1\?section=10%2F3&week=\d{4}-\d{2}-\d{2}$/);
+    expect(wrapper.find('[data-test="guardian-without"]').text()).toBe("لا تقرير لـ 2 لغياب الموافقة.");
+
+    await rows(wrapper)[2].find('input[name="pick"]').setValue(true);
+    post.mockResolvedValue({ students: 1 });
+    await wrapper.find('[data-test="record"]').trigger("click");
+    await flushPromises();
+    expect(guardian()).toHaveLength(2);
   });
 
   it("الأسماء لا تدخل تخزين المتصفح وتُفرغ عند مغادرة الصفحة", async () => {
