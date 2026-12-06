@@ -1423,3 +1423,291 @@ def polar_quotient_to_standard(rng: random.Random) -> Problem:
         ),
         mcq_stem=rf"إذا كان $z_1={z1}$ و$z_2={z2}$، فما $\frac{{z_1}}{{z_2}}$ بالصورة القياسية {HUNDREDTH}؟",
     )
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 7.4 نظرية ديموافر والجذور
+
+ORDINAL = {2: "الثانية", 3: "الثالثة", 4: "الرابعة", 5: "الخامسة", 6: "السادسة", 8: "الثامنة"}
+QUADRANTS = {1: "الأول", 2: "الثاني", 3: "الثالث", 4: "الرابع"}
+
+
+def reduced(angle: Any) -> Any:
+    """السعة بالدرجات في الدورة الأولى $[0^\\circ, 360^\\circ)$."""
+    return sp.sympify(angle) % 360
+
+
+def quadrant_of(angle: Any) -> int | None:
+    """ربع السعة بالدرجات، أو None على محور."""
+    angle = reduced(angle)
+    if angle % 90 == 0:
+        return None
+    return int(angle // 90) + 1
+
+
+def is_root(w: Z, n: int, base: Z) -> bool:
+    return not _differ(as_complex(zpow(w, n)), as_complex(base))
+
+
+@unit7("7.4", example=1)
+def polar_power(rng: random.Random) -> Problem:
+    """نظرية ديموافر: $\\left[r\\left(\\cos\\theta+i\\,\\sin\\theta\\right)\\right]^n=r^n\\left(\\cos n\\theta+i\\,\\sin n\\theta\\right)$،
+    والسعة في الدورة الأولى."""
+
+    def build() -> tuple | None:
+        r, n, angle = rng.randint(2, 3), rng.randint(2, 6), 5 * rng.randint(1, 35)
+        if r**n > 300:
+            return None
+        value = (r**n, reduced(n * angle))
+        pairs = (
+            ("partial", (r, reduced(n * angle))),
+            ("formula", (r * n, reduced(n * angle))),
+            ("concept", (r**n, angle)),
+        )
+        made = pick(value, pairs, polar_text("deg"), polar_number("deg"))
+        return (r, n, angle, value, pairs, made) if made else None
+
+    r, n, angle, value, pairs, made = retry(build)
+    base = rf"\left[{polar(r, angle, 'deg')}\right]^{{{n}}}"
+    full = n * angle
+    turn = f"، ونطرح دورات كاملة: ${full}^\\circ\\to {value[1]}^\\circ$" if full >= 360 else ""
+    steps = (
+        f"$r^n={r}^{{{n}}}={r**n}$ و$n\\theta={n}\\cdot {angle}^\\circ={full}^\\circ${turn}",
+        f"${base}={polar(*value, 'deg')}$",
+    )
+    return make(
+        "7.4",
+        f"أوجد ${base}$ بالصورة القطبية، حيث $0^\\circ\\le\\theta<360^\\circ$.",
+        made,
+        steps,
+        "K",
+        check(
+            "complex",
+            "power",
+            "polar",
+            value,
+            pairs,
+            z=polar_given(r, angle),
+            n=n,
+            unit="deg",
+            principal=True,
+        ),
+    )
+
+
+# أعداد في الربع الأول بزاوية خاصة: (الجزآن لمعامل 1، المقياس، السعة بالدرجات)
+FIRST_QUADRANT = (((1, 1), sp.sqrt(2), 45), ((sp.sqrt(3), 1), 2, 30), ((1, sp.sqrt(3)), 2, 60))
+
+
+@unit7("7.4", example=1)
+def de_moivre_power(rng: random.Random) -> Problem:
+    """قوة عدد في الربع الأول بنظرية ديموافر: المقياس والسعة، ثم رفع المقياس وضرب السعة، ثم الصورة القياسية."""
+
+    def build() -> tuple | None:
+        (a, b), r1, angle = rng.choice(FIRST_QUADRANT)
+        k, n = rng.randint(1, 2), rng.randint(3, 8)
+        u, r = z(k * a, k * b), k * r1
+        if sp.sympify(r) ** n > 5000:
+            return None
+        value = zpow(u, n)
+        pairs = (
+            ("partial", cis(r, n * angle, "deg")),
+            ("formula", cis(sp.sympify(r) ** n, angle, "deg")),
+            ("swap", (value[1], value[0])),
+        )
+        made = pick(value, pairs, number_text)
+        return (u, r, angle, n, value, pairs, made) if made else None
+
+    u, r, angle, n, value, pairs, made = retry(build)
+    power = sp.radsimp(sp.sympify(r) ** n)
+    steps = (
+        f"$r={t(r)}$ و$\\theta={angle}^\\circ$ (الربع الأول)",
+        f"${zp(u)}^{{{n}}}={t(power)}\\left(\\cos {n * angle}^\\circ+i\\,\\sin {n * angle}^\\circ\\right)$",
+        f"$={cx(value)}$",
+    )
+    stem, mcq = standard_question(f"{zp(u)}^{{{n}}}")
+    return make(
+        "7.4",
+        stem,
+        made,
+        steps,
+        "A",
+        check("complex", "power", "number", value, pairs, z=u, n=n),
+        mcq_stem=mcq,
+    )
+
+
+# أعداد مقياسها 1 في الربع الثاني: السعة بالدرجات
+SECOND_QUADRANT = (120, 135, 150)
+
+
+@unit7("7.4", example=2)
+def unit_circle_high_power(rng: random.Random) -> Problem:
+    """قوة عالية لعدد مقياسه 1 في الربع الثاني: السعة من الزاوية المرجعية، ثم ضربها في الأس واختزالها بدورات كاملة."""
+
+    def build() -> tuple | None:
+        angle, n = rng.choice(SECOND_QUADRANT), rng.randint(10, 40)
+        u = cis(1, angle, "deg")
+        final = reduced(n * angle)
+        value = cis(1, final, "deg")
+        pairs = (
+            ("direction", cis(1, n * (180 - angle), "deg")),
+            ("sign", zconj(value)),
+            ("concept", cis(1, final + 180, "deg")),
+        )
+        made = pick(value, pairs, number_text)
+        return (u, angle, n, final, value, pairs, made) if made else None
+
+    u, angle, n, final, value, pairs, made = retry(build)
+    steps = (
+        f"$|z|=1$، والزاوية المرجعية ${180 - angle}^\\circ$ في الربع الثاني، فـ $\\theta={angle}^\\circ$",
+        f"$z^{{{n}}}=\\cos {n * angle}^\\circ+i\\,\\sin {n * angle}^\\circ$، ونطرح دورات كاملة: "
+        f"${n * angle}^\\circ-{n * angle - final}^\\circ={final}^\\circ$",
+        f"$z^{{{n}}}={cx(value)}$",
+    )
+    stem, mcq = standard_question(f"{zp(u)}^{{{n}}}")
+    return make(
+        "7.4",
+        stem,
+        made,
+        steps,
+        "R",
+        check("complex", "power", "number", value, pairs, z=u, n=n),
+        mcq_stem=mcq,
+    )
+
+
+@unit7("7.4", example=3)
+def polar_root_between(rng: random.Random) -> Problem:
+    """جذور عدد قطبي: المقياس $\\sqrt[n]{r}$ والسعات $\\frac{\\theta+360^\\circ k}{n}$، ثم الجذر الذي تقع سعته بين زاويتين."""
+
+    def build() -> tuple | None:
+        n = rng.randint(3, 6)
+        rho = rng.randint(1, 3 if n <= 4 else 2)
+        alpha = 5 * rng.randint(1, 72 // n - 1)
+        angles = [alpha + sp.Rational(360 * k, n) for k in range(n)]
+        if any(a % 90 == 0 for a in angles):
+            return None
+        quarter = rng.randint(1, 4)
+        inside = [a for a in angles if quadrant_of(a) == quarter]
+        outside = [a for a in angles if quadrant_of(a) != quarter]
+        if len(inside) != 1 or not outside:
+            return None
+        target, other = inside[0], rng.choice(outside)
+        value = (rho, target)
+        pairs = (
+            ("concept", (rho, other)),
+            ("partial", (rho**n, target)),
+            ("formula", (rho, reduced(n * alpha + target - alpha))),
+        )
+        made = pick(value, pairs, polar_text("deg"), polar_number("deg"))
+        return (n, rho, alpha, angles, quarter, value, pairs, made) if made else None
+
+    n, rho, alpha, angles, quarter, value, pairs, made = retry(build)
+    big, phi = rho**n, n * alpha
+    low, high = 90 * (quarter - 1), 90 * quarter
+    shown = polar(big, phi, "deg")
+    listed = "، ".join(f"{t(a)}^\\circ" for a in angles)
+    steps = (
+        f"مقياس كل جذر $\\sqrt[{n}]{{{big}}}={rho}$، والسعات $\\frac{{{phi}^\\circ+360^\\circ k}}{{{n}}}$: ${listed}$",
+        f"السعة الواقعة بين ${low}^\\circ$ و${high}^\\circ$ هي ${t(value[1])}^\\circ$، فالجذر ${polar(*value, 'deg')}$",
+    )
+    return make(
+        "7.4",
+        f"أوجد الجذر من الرتبة {ORDINAL[n]} للعدد ${shown}$ الذي سعته بين ${low}^\\circ$ و${high}^\\circ$.",
+        made,
+        steps,
+        "A",
+        check(
+            "complex",
+            "root",
+            "polar",
+            value,
+            pairs,
+            z=polar_given(big, phi),
+            n=n,
+            unit="deg",
+            between=[low, high],
+        ),
+    )
+
+
+NEGATIVE_ROOTS = {3: (1, 2, 3, 4, 5), 4: (1, 2, 3), 6: (1, 2)}
+
+
+@unit7("7.4", example=4)
+def negative_real_root(rng: random.Random) -> Problem:
+    """جذور عدد حقيقي سالب: الصورة القطبية $r\\left(\\cos 180^\\circ+i\\,\\sin 180^\\circ\\right)$ وقاعدة الجذور، ثم الجذر
+    الواقع في ربع معلوم بالصورة القياسية."""
+
+    def build() -> tuple | None:
+        n = rng.choice(list(NEGATIVE_ROOTS))
+        rho = rng.choice(NEGATIVE_ROOTS[n])
+        angles = [sp.Rational(180 + 360 * k, n) for k in range(n)]
+        quarter = rng.randint(1, 4)
+        inside = [a for a in angles if quadrant_of(a) == quarter]
+        if len(inside) != 1:
+            return None
+        target = inside[0]
+        other = rng.choice([a for a in angles if a != target])
+        value = cis(rho, target, "deg")
+        pairs = (
+            ("concept", cis(rho, other, "deg")),
+            ("partial", cis(rho**n, target, "deg")),
+            ("formula", cis(rho, target + sp.Rational(180, n), "deg")),
+        )
+        made = pick(value, pairs, number_text)
+        return (n, rho, angles, quarter, value, pairs, made) if made else None
+
+    n, rho, angles, quarter, value, pairs, made = retry(build)
+    big = rho**n
+    listed = "، ".join(f"{t(a)}^\\circ" for a in angles)
+    steps = (
+        f"$-{big}={big}\\left(\\cos 180^\\circ+i\\,\\sin 180^\\circ\\right)$",
+        f"مقياس كل جذر $\\sqrt[{n}]{{{big}}}={rho}$، والسعات $\\frac{{180^\\circ+360^\\circ k}}{{{n}}}$: ${listed}$",
+        f"الجذر الواقع في الربع {QUADRANTS[quarter]}: ${cx(value)}$",
+    )
+    return make(
+        "7.4",
+        f"أوجد الجذر من الرتبة {ORDINAL[n]} للعدد $-{big}$ الواقع في الربع {QUADRANTS[quarter]}، بالصورة القياسية.",
+        made,
+        steps,
+        "A",
+        check("complex", "root", "number", value, pairs, z=z(-big), n=n, quadrant=quarter),
+    )
+
+
+@unit7("7.4", example=5)
+def root_of_unity_choice(rng: random.Random) -> Problem:
+    """جذور الواحد: $\\cos\\frac{360^\\circ k}{n}+i\\,\\sin\\frac{360^\\circ k}{n}$ على دائرة الوحدة؛ البدائل الأخرى ليست جذورًا."""
+
+    def build() -> tuple | None:
+        n = rng.choice([3, 4, 6, 8])
+        k = rng.randint(1, n - 1)
+        angle = sp.Rational(360 * k, n)
+        value = cis(1, angle, "deg")
+        pairs = (
+            ("partial", cis(2, angle, "deg")),
+            ("formula", cis(1, angle + sp.Rational(180, n), "deg")),
+            ("swap", (value[1], value[0])),
+        )
+        if any(is_root(w, n, z(1)) for _, w in pairs):
+            return None
+        made = pick(value, pairs, number_text)
+        return (n, angle, value, pairs, made) if made else None
+
+    n, angle, value, pairs, made = retry(build)
+    steps = (
+        f"$1=\\cos 0^\\circ+i\\,\\sin 0^\\circ$، فجذوره من الرتبة {ORDINAL[n]} سعاتها "
+        f"$\\frac{{360^\\circ k}}{{{n}}}$ ومقياسها $1$",
+        f"منها $\\cos {t(angle)}^\\circ+i\\,\\sin {t(angle)}^\\circ={cx(value)}$، وكل جذر يقابله مرافقه",
+    )
+    return make(
+        "7.4",
+        f"أي مما يأتي أحد الجذور من الرتبة {ORDINAL[n]} للعدد $1$؟",
+        made,
+        steps,
+        "K",
+        check("complex", "root", "number", value, pairs, z=z(1), n=n),
+        essay_ok=False,
+    )

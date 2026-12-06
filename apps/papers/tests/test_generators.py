@@ -633,6 +633,22 @@ def complex_holds(c):
             return abs(roots[0] - roots[1]) > 1e-9 and all(abs(a * w * w + b * w + k) < 1e-9 for w in roots)
 
         return holds
+    if op == "root":  # قوة الجذر تعطي العدد، وموضعه كما يشترط السؤال (سعته بين زاويتين أو ربعه)
+        base, n = given_number(c, "z"), c["n"]
+
+        def holds(v):
+            w = complex_answer(v, c)
+            if abs(w**n - base) > 1e-9 * max(1.0, abs(base)):
+                return False
+            if "between" in c:
+                low, high = c["between"]
+                return low < math.degrees(cmath.phase(w)) % 360 < high
+            if "quadrant" in c:
+                sx, sy = {1: (1, 1), 2: (-1, 1), 3: (-1, -1), 4: (1, -1)}[c["quadrant"]]
+                return w.real * sx > 1e-9 and w.imag * sy > 1e-9
+            return True
+
+        return holds
     return None
 
 
@@ -2704,7 +2720,7 @@ def test_grade12_second_semester_has_generators_for_units_four_to_seven():
     unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
-    unit_seven = {"7.1", "7.2", "7.3"}
+    unit_seven = {"7.1", "7.2", "7.3", "7.4"}
     assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven
 
 
