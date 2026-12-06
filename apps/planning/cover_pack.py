@@ -1,7 +1,8 @@
 """حزمة المعلم البديل (M6.1، قرار المالك 2026-12-05): ملف مضغوط واحد لمن يغطّي حصة المعلم.
 
-فيه صفحة سير الحصة (Word، `domain.run_sheet`)، والعرض إن بُني، والورقة الصفية وبطاقة الخروج ومفتاحهما (PDF) من لقطة
-باقة الحصة نفسها؛ ولحصة غير الدرس أوراقها المربوطة بلا عرض. يطلبها المعلم لحصصه بنسخته من التحضير، ويرسلها لمن يغطّي.
+فيه صفحة سير الحصة (Word، `domain.run_sheet`)، والعرض إن بُني، والورقة الصفية وبطاقة الخروج وما يذكره سير الحصة باسمه
+(اختبار الدرس في آخر حصة الدرس، قرار المالك 2026-12-06) ومفتاحها (PDF) من لقطة باقة الحصة نفسها؛ ولحصة غير الدرس
+أوراقها المربوطة بلا عرض. يطلبها المعلم لحصصه بنسخته من التحضير، ويرسلها لمن يغطّي.
 ومع شعبة من شعبه اعتمد تهيئتها (M6.2، قرار المالك 2026-12-05) عرضها وسير حصتها بتهيئتها المعتمدة كباقتها.
 
 مفتاح الملف مشتق من مدخلاته: بصمة باقة الحصة (التحضير وملف الطباعة والعرض وتأشير الخطة) وصفحة السير والمعلم والحصة.
@@ -25,11 +26,11 @@ from apps.core.services import record_audit
 
 from . import package_build, selectors
 from .domain.lesson_package import CLASSWORK, EXIT, TITLES
-from .domain.run_sheet import RunSheet, left_out_note, run_sheet
+from .domain.run_sheet import RunSheet, left_out_note, mentioned_kinds, run_sheet
 from .run_sheet_word import run_sheet_docx, run_sheet_filename
 
 COVER_LAYOUT = 1  # يُرفع حين يتغير شكل الحزمة فتُبنى الحزم من جديد بمفاتيح جديدة
-KINDS = (CLASSWORK, EXIT)
+KINDS = (CLASSWORK, EXIT)  # أوراق كل حصة درس، ومعها ما يذكره سير الحصة باسمه (`mentioned_kinds`)
 BUSY = "الحزمة قيد البناء"
 FAILED = "تعذّر بناء الحزمة"
 INDEX_NAME = "فهرس الحزمة.txt"
@@ -82,8 +83,9 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str
     else:
         sheet = other
     if package.other is None:
-        hand_outs = [(kind, TITLES[kind]) for kind in KINDS if TITLES[kind] in package.sheets]
-        notes = tuple(
+        kinds = (*KINDS, *mentioned_kinds(sheet))
+        hand_outs = [(kind, TITLES[kind]) for kind in kinds if TITLES[kind] in package.sheets]
+        notes = tuple(  # والمذكور بلا ورقة في الباقة سطره «ليس في الحزمة» وحده
             f"{TITLES[kind]}: لا ورقة لها في هذه الحصة"
             for kind in KINDS
             if TITLES[kind] not in package.sheets
@@ -156,7 +158,7 @@ def build(scope: CoverScope, *, storage: Storage | None = None) -> str:
         with package_build.stage("صفحة سير الحصة"):
             files = [(run_sheet_filename(current.run), run_sheet_docx(current.run))]
         if current.package.other is None:
-            kinds = [kind for kind in KINDS if TITLES[kind] in current.sheets]
+            kinds = [kind for kind, title in TITLES.items() if title in current.sheets]
             more, missing = package_build.lesson_files(owner, here, storage, kinds)
         else:
             more, missing = package_build.other_files(current.package.other, owner)

@@ -1,8 +1,9 @@
-"""حزمة المعلم البديل (M6.1): صفحة سير الحصة والعرض والورقة الصفية وبطاقة الخروج ومفتاحهما في ملف مضغوط واحد، مفتاحه
-مشتق من مدخلاته فإعادة الطلب تعيد الملف نفسه، ويطلبها المعلم لحصصه وحده."""
+"""حزمة المعلم البديل (M6.1): صفحة سير الحصة والعرض والورقة الصفية وبطاقة الخروج واختبار الدرس في آخر حصة الدرس
+ومفتاحها في ملف مضغوط واحد، مفتاحه مشتق من مدخلاته فإعادة الطلب تعيد الملف نفسه، ويطلبها المعلم لحصصه وحده."""
 
 import io
 import zipfile
+from dataclasses import replace
 
 import pytest
 from django.core.cache import cache
@@ -258,21 +259,56 @@ def test_unreachable_broker_marks_the_build_failed(teacher_client, monkeypatch, 
     assert teacher_client.get(url).json()["detail"] == failed
 
 
-def test_last_period_names_what_is_not_in_the_pack(teacher_client):
-    """آخر حصة الدرس يغلقها اختبار الدرس وليس في الحزمة: سطر «ليس في الحزمة» في الصفحة والفهرس والتطبيق."""
-    teacher = _teacher()
-    last = next(
-        r.prep
+def _last_period() -> int:
+    return next(
+        r.prep.k
         for r in selectors.lesson_preps(GRADE10_SLUG)
         if r.prep.lesson == LESSON and r.prep.k == r.prep.n
     )
-    current = cover_pack.view(teacher, GRADE10_SLUG, LESSON, last.k)
+
+
+def test_last_period_hands_out_the_lesson_quiz(teacher_client, rendered):
+    """آخر حصة الدرس يغلقها اختبار الدرس فيدخل الحزمة ومفتاحها ويوزَّع في الغلق (قرار المالك 2026-12-06)، فلا سطر
+    «ليس في الحزمة»؛ وما قبلها بلا اختبار ولا سطر له."""
+    teacher = _teacher()
+    last = _last_period()
+    current = cover_pack.view(teacher, GRADE10_SLUG, LESSON, last)
+    sheet = selectors.teacher_sheet(GRADE10_SLUG, LESSON, last, teacher).sheet
+    closing = next(stage.label for stage in sheet.stages if stage.name == "closing")
+    assert TITLES[QUIZ] in current.sheets
+    assert [row.stage for row in current.run.rows if TITLES[QUIZ] in row.hand_outs] == [closing]
+    assert not [n for n in current.notes + current.run.notes if n.startswith("ليس في")]
+    url = f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/{last}/cover-pack"
+    body = teacher_client.get(url).json()
+    assert TITLES[QUIZ] in body["sheets"] and not [n for n in body["notes"] if n.startswith("ليس في")]
+
+    assert teacher_client.post(url).json()["status"] == "ready"
+    names = zipfile.ZipFile(io.BytesIO(teacher_client.get(f"{url}/download").content)).namelist()
+    assert any(n.endswith(f"- {TITLES[QUIZ]}.pdf") for n in names) and package_build.KEY_NAME in names
+    # المفتاح لأوراق الحزمة وحدها، واختبار الدرس منها
+    kinds = [kind for kind in (CLASSWORK, EXIT, QUIZ) if TITLES[kind] in current.sheets]
+    assert rendered[-1]["package"]["part"] == "key"
+    assert [s["kind"] for s in rendered[-1]["package"]["sheets"]] == kinds
+    earlier = cover_pack.view(teacher, GRADE10_SLUG, LESSON, K)
+    assert TITLES[QUIZ] not in earlier.sheets and not [n for n in earlier.notes if TITLES[QUIZ] in n]
+
+
+def test_quiz_without_a_sheet_is_one_note(monkeypatch):
+    """اختبار درس يذكره سير الحصة ولم تبنِ الباقة ورقته (درس بلا مثال يُقاس): سطر «ليس في الحزمة» وحده، بلا سطر
+    «لا ورقة لها» ولا توزيع."""
+    teacher = _teacher()
+    real = package_build.view
+
+    def without_quiz(*args, **kwargs):
+        package = real(*args, **kwargs)
+        return replace(package, sheets=tuple(t for t in package.sheets if t != TITLES[QUIZ]))
+
+    monkeypatch.setattr(package_build, "view", without_quiz)
+    current = cover_pack.view(teacher, GRADE10_SLUG, LESSON, _last_period())
     note = f"ليس في الحزمة: {TITLES[QUIZ]}."
-    assert note in current.run.notes and note in current.notes
-    assert any(TITLES[QUIZ] in task for row in current.run.rows for task in row.tasks)
-    url = f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/{last.k}/cover-pack"
-    assert note in teacher_client.get(url).json()["notes"]
-    assert not [n for n in cover_pack.view(teacher, GRADE10_SLUG, LESSON, K).notes if n.startswith("ليس في")]
+    assert TITLES[QUIZ] not in current.sheets
+    assert [n for n in current.notes if TITLES[QUIZ] in n] == [note] and note in current.run.notes
+    assert not any(TITLES[QUIZ] in row.hand_outs for row in current.run.rows)
 
 
 def test_requires_session_and_teacher_permission(outsider_client):
@@ -355,6 +391,12 @@ def test_every_period_of_every_planned_course_has_a_run_sheet():
         # ما يذكره سير الحصة من الأوراق باسمه وليس في الحزمة له سطر «ليس في الحزمة»
         if any(TITLES[QUIZ] in task for row in run.rows for task in row.tasks):
             assert left_out_note(sheet, hand_outs) in run.notes and run.notes[-1].startswith("ليس في"), where
+        # واختبار الدرس في الحزمة يوزَّع في الغلق ولا سطر له (قرار المالك 2026-12-06)
+        if sheet.kind == "lesson" and sheet.quiz:
+            handed = run_sheet(sheet, [*hand_outs, (QUIZ, TITLES[QUIZ])])
+            closing = next((stage.label for stage in sheet.stages if stage.name == "closing"), None)
+            assert [row.stage for row in handed.rows if TITLES[QUIZ] in row.hand_outs] == [closing], where
+            assert not [n for n in handed.notes if n.startswith("ليس في")], where
         # ملف Word لكل حصة برسم ولأول حصة من كل نوع في كل مقرر (رسم الصور أبطأ ما في الحزمة)
         graphs = sum(len(row.graphs) for row in run.rows)
         if graphs or (course, sheet.kind) not in rendered_kinds:

@@ -3,7 +3,8 @@
 الهدفان، والمراحل بدقائقها وما يُفعل في كل منها (الأمثلة بأرقامها وصفحاتها كما في التحضير)، وما يوزَّع ومتى. نقي حتمي
 بلا قاعدة: المصدر الوحيد `PrepSheet` الذي يبني منه تحضير Word، فلا يُكتب نص الحصة مرتين. أول سطر من كل حقل هو
 النشاط، وما بعده أدوار المعلم والطالب التي لا تتسع لها الصفحة. وكل سؤال يظهر نصه يحمل رسمه من خانته في التحضير
-(`stage_graphs`، يحرسه `test_graph_gate.py`)، وكل ورقة يذكرها سير الحصة باسمها وليست في الحزمة سطر «ليس في الحزمة».
+(`stage_graphs`، يحرسه `test_graph_gate.py`). وكل ورقة يذكرها سير الحصة باسمها تدخل الحزمة وتوزَّع في مرحلتها (قرار
+المالك 2026-12-06)، وما لم تبنِه الباقة منها سطر «ليس في الحزمة».
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field
 from .lesson_package import CLASSWORK, EXIT, QUIZ, TITLES
 from .prep_sheet import Graphs, PrepSheet
 
-HAND_OUT_STAGE = {CLASSWORK: "independent", EXIT: "closing"}
+HAND_OUT_STAGE = {CLASSWORK: "independent", EXIT: "closing", QUIZ: "closing"}
 OTHER_STAGE = "activity"  # أوراق حصة غير الدرس تُوزَّع في نشاطها
 KEY_NOTE = "مفتاح الإجابة للمعلم وحده ولا يوزَّع."
 TITLE = "سير الحصة للمعلم البديل"
@@ -95,8 +96,8 @@ def stage_graphs(sheet: PrepSheet, name: str) -> Graphs:
 
 
 def mentioned_kinds(sheet: PrepSheet) -> tuple[str, ...]:
-    """أنواع الأوراق التي يذكرها سير الحصة باسمها: اختبار الدرس في غلق الحصة الأخيرة (`PrepSheet.quiz`). وتمارين
-    التمايز والواجب تُذكر بأرقامها وصفحاتها في الكتاب فلا تحتاج ورقة."""
+    """أنواع الأوراق التي يذكرها سير الحصة باسمها فتدخل حزمة البديل: اختبار الدرس في غلق الحصة الأخيرة
+    (`PrepSheet.quiz`). وتمارين التمايز والواجب تُذكر بأرقامها وصفحاتها في الكتاب فلا تحتاج ورقة."""
     return (QUIZ,) if sheet.quiz else ()
 
 
