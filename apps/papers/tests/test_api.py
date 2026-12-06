@@ -186,7 +186,10 @@ def test_blueprint_without_generators_is_hidden_and_answers_409(client, monkeypa
     pending = "g10-s1-2026-27-final"
     assert Blueprint.objects.filter(slug=pending).exists()
     rows = client.get("/api/v1/blueprints").json()
-    assert [(row["slug"], row["course"]) for row in rows] == [(SLUG, "g12-sci-s1")]  # الواجهة تصفّي بالمقرر
+    assert sorted((row["slug"], row["course"]) for row in rows) == [
+        (SLUG, "g12-sci-s1"),
+        ("g12-sci-s2-2026-27-forecast", "g12-sci-s2"),
+    ]  # الواجهة تصفّي بالمقرر
     res = client.get(f"/api/v1/papers/exam?blueprint={pending}&seed=1")
     assert res.status_code == 409 and "مولّدات" in res.json()["detail"]
     # حزمة أوراق العمل تسرد من دروس الجدول ما له مولّد وحده، فتكبر مع كل مرحلة مولّدات
