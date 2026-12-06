@@ -246,9 +246,20 @@ def populate(world: World) -> None:
     paper = ok(
         client.get("/api/v1/papers/worksheet", {"lesson": LESSON, "count": 2, "seed": 5}), "ورقة"
     ).json()
-    recipe = {"kind": "worksheet", "lesson_code": LESSON, "count": 2, "seed": paper["seed"], "course": COURSE}
+    # المحفوظة اختبار قصير: النوع الذي تُطلب له نسخ الطلاب، فيصيب ضابط الأول مسار النسخ لا رفض النوع
+    quiz = ok(
+        client.get("/api/v1/papers/quiz", {"lessons": LESSON, "seed": 4, "course": COURSE}), "اختبار قصير"
+    ).json()
+    recipe = {
+        "kind": quiz["kind"],
+        "blueprint": quiz["blueprint"],
+        "lesson_code": quiz["lesson_code"],
+        "level": quiz["level"],
+        "seed": quiz["seed"],
+        "course": COURSE,
+    }
     saved = ok(
-        post(client, "/api/v1/saved", {"title": world.title, "paper": paper, "recipe": recipe}), "الحفظ"
+        post(client, "/api/v1/saved", {"title": world.title, "paper": quiz, "recipe": recipe}), "الحفظ"
     )
     world.saved_pk = saved.json()["id"]
     world.job_id = pdf.register_job(world.user.pk, world.title, "docx")["id"]
@@ -368,6 +379,7 @@ VALUES: dict[str, Callable[[World], Any] | Any] = {
     "level": OMIT,
     "purpose": OMIT,
     "spotting": OMIT,
+    "contexts": OMIT,
 }
 
 
@@ -410,6 +422,7 @@ BODIES: dict[str, Callable[[World], dict]] = {
         "recipe": {"kind": "worksheet", "lesson_code": LESSON, "count": 2, "seed": 5, "course": COURSE},
     },
     "PATCH /saved/{int:pk}": lambda w: {"title": "عنوان من الثاني"},
+    "POST /saved/{int:pk}/copies": lambda w: {"section": SECTION, "form": "A", "format": "pdf"},
     "POST /consents/{course}": lambda w: {
         "section": SECTION,
         "received_on": timezone.localdate().isoformat(),
