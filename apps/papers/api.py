@@ -345,6 +345,7 @@ class BundleItemQuery(Schema):
 
 class PrintProfileOut(Schema):
     school: str
+    school_locked: bool = False  # اسم المدرسة من سجلها (M10) فالحقل للقراءة وحدها
     teacher_name: str
     subject: str
     grade: str
@@ -685,9 +686,13 @@ def saved_delete(request: HttpRequest, pk: int):
     return Status(204, None)
 
 
+def _profile_out(user, profile: dict) -> dict:
+    return {**profile, "school_locked": paper_selectors.school_locked(user)}
+
+
 @router.get("/print-profile", response=PrintProfileOut)
 def get_print_profile(request: HttpRequest):
-    return paper_selectors.print_profile(request.user)
+    return _profile_out(request.user, paper_selectors.print_profile(request.user))
 
 
 @router.put("/print-profile", response=PrintProfileOut)
@@ -695,7 +700,7 @@ def put_print_profile(request: HttpRequest, payload: PrintProfileIn):
     cleaned = {
         key: value.strip() if isinstance(value, str) else value for key, value in payload.dict().items()
     }
-    return services.save_print_profile(request.user, cleaned)
+    return _profile_out(request.user, services.save_print_profile(request.user, cleaned))
 
 
 # ---------- PDF وWord خادميان ----------
@@ -876,7 +881,9 @@ def _create_document(request: HttpRequest, payload: PdfIn, fmt: str):
         title = BUNDLE_TITLE if payload.bundle else payload.papers[0].title
         if payload.key_only:
             title = f"مفتاح الحل – {title}"
-        meta = pdf.create_job(request.user.pk, payload.dict(), title, fmt)
+        data = payload.dict()
+        data["profile"] = paper_selectors.with_school(request.user, data["profile"])
+        meta = pdf.create_job(request.user.pk, data, title, fmt)
     except pdf.UnavailableError as error:
         raise HttpError(503, str(error)) from error
     except pdf.BusyError as error:

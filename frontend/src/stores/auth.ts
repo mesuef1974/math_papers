@@ -8,6 +8,7 @@ export interface Me {
   is_superuser?: boolean;
   admin_url: string;
   permissions: string[];
+  school?: string | null; // اسم مدرسة الحساب (M10)، وnull لحساب بلا مدرسة
 }
 
 export const GENERATE_PERMISSION = "curriculum.generate_paper";

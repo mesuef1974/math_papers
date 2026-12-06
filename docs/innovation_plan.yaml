@@ -346,7 +346,7 @@ initiatives:
         done_when: اختبار يثبت أن معلم مدرسة لا يقرأ شعبة ولا نتيجة ولا ورقة محفوظة من مدرسة أخرى في كل المسارات.
         probes:
           - {path: apps/core/tests/test_school_isolation.py, has: test_no_cross_school_read}
-        cards: []
+        cards: ["20261206-9c837f"]
       - id: M10.2
         title: دور منسّق المادة ولوحة مقارنة الشعب على جدول المواصفات
         done_when: المنسّق يرى شعب مدرسته وحدها بأعداد بلا أسماء طلاب، والمعلم لا يرى لوحة المنسّق.

@@ -12,6 +12,7 @@ export interface PrintProfile {
   exam_minutes: number;
   exam_instructions: string;
   worksheet_instructions: string;
+  school_locked?: boolean; // اسم المدرسة من سجلها (M10): يُعرض ولا يُحفظ من هنا
 }
 
 export interface PaperHeaderData {

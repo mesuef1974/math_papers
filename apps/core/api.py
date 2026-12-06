@@ -41,6 +41,7 @@ class MeOut(Schema):
     is_superuser: bool
     admin_url: str = ""  # يظهر للطاقم فقط
     permissions: list[str]
+    school: str | None = None  # اسم مدرسة الحساب (M10)، وnull لحساب بلا مدرسة
 
 
 class LoginIn(Schema):
@@ -67,7 +68,9 @@ def ping(request: HttpRequest):
 
 
 def me_payload(user) -> dict:
+    school = selectors.school_of(user)
     return {
+        "school": None if school is None else school.name,
         "admin_url": f"/{settings.ADMIN_URL}" if user.is_staff else "",
         "id": user.pk,
         "username": user.get_username(),

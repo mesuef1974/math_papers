@@ -13,7 +13,7 @@ from django.db import transaction
 from django.http import HttpRequest
 
 from .middleware import request_id_of
-from .models import AuditLog, BoardSnapshot
+from .models import AuditLog, BoardSnapshot, School, SchoolMembership
 from .selectors import plan_metrics
 
 PLAN_FILE = "docs/innovation_plan.yaml"
@@ -105,3 +105,37 @@ def sign_out(request: HttpRequest) -> None:
 def store_board_snapshot(payload: dict) -> None:
     """idempotent: صف واحد يُستبدل، و`updated_at` وقت آخر وصول."""
     BoardSnapshot.objects.update_or_create(pk=1, defaults={"payload": payload})
+
+
+class SchoolLockedError(ValueError):
+    """الحساب عضو في مدرسة أخرى: العضوية ثابتة والمنتقل يأخذ حسابًا جديدًا، فلا نقل."""
+
+
+@transaction.atomic
+def ensure_school(slug: str, name: str, actor: AbstractBaseUser | None = None) -> tuple[School, bool]:
+    """idempotent: ينشئ المدرسة أو يحدّث اسمها، وسجل تدقيق لكل تغيير وحده (school.create أو school.rename)."""
+    name = name.strip()
+    if not name:
+        raise ValueError("اسم المدرسة مطلوب")
+    school, created = School.objects.select_for_update().get_or_create(slug=slug, defaults={"name": name})
+    if created:
+        record_audit(action="school.create", actor=actor, target=slug)
+    elif school.name != name:
+        school.name = name
+        school.save(update_fields=["name", "updated_at"])
+        record_audit(action="school.rename", actor=actor, target=slug)
+    return school, created
+
+
+@transaction.atomic
+def assign_school(user: AbstractBaseUser, school: School, actor: AbstractBaseUser | None = None) -> bool:
+    """idempotent: يسند الحساب إلى المدرسة (school.assign) ويعيد True إن أنشأ العضوية؛ المدرسة نفسها لا شيء،
+    وعضوية قائمة في مدرسة أخرى SchoolLockedError بلا نقل."""
+    membership = SchoolMembership.objects.select_for_update().filter(user_id=user.pk).first()
+    if membership is not None:
+        if membership.school_id != school.pk:
+            raise SchoolLockedError(f"الحساب {user.get_username()} عضو في مدرسة أخرى ولا يُنقل")
+        return False
+    SchoolMembership.objects.create(user=user, school=school)
+    record_audit(action="school.assign", actor=actor, target=school.slug, payload={"user": user.pk})
+    return True

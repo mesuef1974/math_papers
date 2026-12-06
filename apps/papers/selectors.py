@@ -8,6 +8,7 @@ from typing import Any
 from django.contrib.auth.models import AbstractBaseUser
 from django.db.models import QuerySet
 
+from apps.core.selectors import school_of
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.selectors import term_plan_data
 from apps.knowledge.selectors import course_index
@@ -39,10 +40,10 @@ PLAN_METRIC_SEEDS = range(5)
 
 
 def print_profile(user: AbstractBaseUser) -> dict[str, Any]:
-    """ترويسة المعلم، أو الافتراضيات إن لم يحفظ شيئًا بعد (لا كتابة عند القراءة)."""
+    """ترويسة المعلم، أو الافتراضيات إن لم يحفظ شيئًا بعد (لا كتابة عند القراءة)، واسم المدرسة لعضوها من نموذجها."""
     row = PrintProfile.objects.filter(user=user).first()
     if row is None:
-        return {
+        profile = {
             "school": "",
             "teacher_name": "",
             "subject": DEFAULT_SUBJECT,
@@ -51,7 +52,21 @@ def print_profile(user: AbstractBaseUser) -> dict[str, Any]:
             "exam_instructions": DEFAULT_EXAM_INSTRUCTIONS,
             "worksheet_instructions": DEFAULT_WORKSHEET_INSTRUCTIONS,
         }
-    return {name: getattr(row, name) for name in PROFILE_FIELDS}
+    else:
+        profile = {name: getattr(row, name) for name in PROFILE_FIELDS}
+    return with_school(user, profile)
+
+
+def school_locked(user: AbstractBaseUser) -> bool:
+    """للحساب مدرسة (M10): اسمها من نموذجها ولا يُحفظ من ملف الطباعة."""
+    return school_of(user) is not None
+
+
+def with_school(user: AbstractBaseUser, profile: dict[str, Any]) -> dict[str, Any]:
+    """المصدر الواحد لاسم المدرسة المطبوع: لعضو مدرسة اسمها من نموذجها، ولغيره نص ملف طباعته كما هو. يمرّ به
+    ما يُقرأ من ملف الطباعة وما يرسله العميل للطباعة (PDF وWord) فلا يطبع عضوٌ اسمًا غير اسم مدرسته."""
+    school = school_of(user)
+    return profile if school is None else {**profile, "school": school.name}
 
 
 def tagged_objective_formulas_pct() -> float | None:

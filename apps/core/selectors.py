@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-from django.db.models import QuerySet
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AbstractBaseUser
+from django.db.models import Q, QuerySet
 
-from .models import AuditLog, BoardSnapshot
+from .models import AuditLog, BoardSnapshot, School, SchoolMembership
 
 Metric = Callable[[], float | None]
 
@@ -43,3 +45,21 @@ def plan_metrics(keys: Iterable[str]) -> dict[str, float | None]:
 
 def board_snapshot() -> BoardSnapshot | None:
     return BoardSnapshot.objects.filter(pk=1).first()
+
+
+def school_of(user: AbstractBaseUser | None) -> School | None:
+    """مدرسة الحساب الثابتة، أو None لحساب بلا عضوية (يعمل كما كان قبل M10)."""
+    if user is None or not getattr(user, "pk", None):
+        return None
+    membership = SchoolMembership.objects.select_related("school").filter(user_id=user.pk).first()
+    return None if membership is None else membership.school
+
+
+def unassigned_staff(group: str) -> QuerySet:
+    """أعضاء المجموعة المسمّاة والمشرفون العامّون بلا مدرسة، بترتيب ثابت؛ المجموعة تُمرَّر فلا يستورد core التطبيقات."""
+    return (
+        get_user_model()
+        .objects.filter(Q(groups__name=group) | Q(is_superuser=True), school_membership__isnull=True)
+        .distinct()
+        .order_by("pk")
+    )

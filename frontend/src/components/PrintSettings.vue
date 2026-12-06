@@ -13,7 +13,15 @@ onMounted(() => void print.load());
     <form class="grid" :aria-busy="print.saving" @submit.prevent="print.save()">
       <label class="field wide">
         اسم المدرسة
-        <input v-model="print.profile.school" class="input" maxlength="160" autocomplete="organization" />
+        <input
+          v-model="print.profile.school"
+          class="input"
+          maxlength="160"
+          autocomplete="organization"
+          :readonly="print.profile.school_locked"
+          :aria-describedby="print.profile.school_locked ? 'school-locked-hint' : undefined"
+        />
+        <span v-if="print.profile.school_locked" id="school-locked-hint" class="hint">من سجل المدرسة</span>
       </label>
       <label class="field">
         اسم المعلم

@@ -40,6 +40,43 @@ class AuditLog(TimeStampedModel):
         return f"{self.action} {self.target}".strip()
 
 
+class School(TimeStampedModel):
+    """مدرسة في النشر الواحد (M10، قرار المالك 2026-12-06): اسمها كما يُطبع في الترويسات والأغلفة."""
+
+    slug = models.SlugField(max_length=60, unique=True, verbose_name="المعرّف")
+    name = models.CharField(max_length=160, verbose_name="الاسم")
+
+    class Meta:
+        verbose_name = "مدرسة"
+        verbose_name_plural = "المدارس"
+        ordering = ["slug"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class SchoolMembership(TimeStampedModel):
+    """مدرسة الحساب الثابتة: حساب واحد في مدرسة واحدة، والمنتقل يأخذ حسابًا جديدًا فلا نقل."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="school_membership",
+        verbose_name="المستخدم",
+    )
+    school = models.ForeignKey(
+        School, on_delete=models.PROTECT, related_name="memberships", verbose_name="المدرسة"
+    )
+    is_coordinator = models.BooleanField(default=False, verbose_name="منسّق")
+
+    class Meta:
+        verbose_name = "عضوية مدرسة"
+        verbose_name_plural = "عضويات المدارس"
+
+    def __str__(self) -> str:
+        return f"{self.user_id} @ {self.school_id}"
+
+
 class BoardSnapshot(TimeStampedModel):
     """آخر لقطة لبطاقات المشغّل كما أرسلها جهاز المالك: صف واحد يُستبدل (pk=1)."""
 
