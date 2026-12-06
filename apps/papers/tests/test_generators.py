@@ -568,6 +568,149 @@ def assert_vector_scalar(c):
     assert_vector_value(got, c)
 
 
+# الوحدة 7 من الثاني عشر ف2 (الأعداد المركبة): المعطيات كما كُتبت في السؤال، والحساب هنا بحساب Python المركّب و`cmath`
+# لا بطريق المولّد (التوزيع وإبدال $i^2$ والضرب في المرافق ونظرية ديموافر وقاعدة الجذور): الحلول والمجاهيل بالتعويض، والجذور
+# بأن قوتها تعطي العدد وبشرط موضعها، والصورة القطبية بـ `cmath.rect`. القيمة المقرَّبة تُقبل بنصف وحدة من منزلتها، وكل مشتتّ
+# يبعد عن المحسوب نصف وحدة على الأقل (والمضبوط بـ 1e-6)، أو لا يحقق المعادلة أو الشرط.
+def cnum(pair):
+    return complex(fv(pair[0]), fv(pair[1]))
+
+
+def polar_number(r, angle, unit):
+    return cmath.rect(fv(r), math.radians(fv(angle)) if unit == "deg" else fv(angle))
+
+
+def complex_answer(value, c):
+    """الجواب عددًا مركبًا بصورته: number وpoint جزءان، وpolar مقياس وسعة بوحدة السؤال."""
+    if c["form"] == "polar":
+        return polar_number(value[0], value[1], c["unit"])
+    return cnum(value)
+
+
+def given_number(c, key):
+    """عدد معطى في السؤال: جزءان، أو {r, angle} بالصورة القطبية بوحدة السؤال."""
+    value = c[key]
+    if isinstance(value, dict):
+        return polar_number(value["r"], value["angle"], c["unit"])
+    return cnum(value)
+
+
+def complex_expected(c):
+    op = c["op"]
+    if op == "sqrt":
+        return cmath.sqrt(-c["n"])
+    if op == "root_product":
+        return cmath.sqrt(-c["a"]) * cmath.sqrt(-c["b"])
+    if op in ("add", "sub", "mul", "div"):
+        u, v = given_number(c, "z1"), given_number(c, "z2")
+        return {"add": u + v, "sub": u - v, "mul": u * v, "div": u / v}[op]
+    if op == "power":
+        return given_number(c, "z") ** c["n"]
+    if op == "conjugate":
+        return given_number(c, "z").conjugate()
+    if op == "identity":  # تحويل الصورة: العدد نفسه
+        return given_number(c, "z")
+    raise AssertionError(op)
+
+
+def complex_holds(c):
+    """شرط الجواب حين يُعرف بخاصيته: مجهولان يحققان التساوي، وحلول تحقق المعادلة، وجذر يحقق القوة وموضعه."""
+    op = c["op"]
+    if op == "equal":
+        right = cnum(c["right"])
+
+        def holds(v):
+            x0, y0 = fv(v[0]), fv(v[1])
+            p, q = (row[0] * x0 + row[1] * y0 + row[2] for row in (c["real"], c["imag"]))
+            return abs(complex(p, q) - right) < 1e-9
+
+        return holds
+    if op == "quadratic":
+        a, b, k = c["coefficients"]
+
+        def holds(v):
+            roots = [cnum(w) for w in v]
+            return abs(roots[0] - roots[1]) > 1e-9 and all(abs(a * w * w + b * w + k) < 1e-9 for w in roots)
+
+        return holds
+    if (
+        op == "root"
+    ):  # قوة الجذر تعطي العدد، وموضعه كما يشترط السؤال (سعته بين زاويتين أو ربعه أو مرافق جذر معطى)
+        base, n = given_number(c, "z"), c["n"]
+
+        def holds(v):
+            w = complex_answer(v, c)
+            if abs(w**n - base) > 1e-9 * max(1.0, abs(base)):
+                return False
+            if "conjugate_of" in c:
+                return abs(w - given_number(c, "conjugate_of").conjugate()) <= 1e-9
+            if "between" in c:
+                low, high = c["between"]
+                return low < math.degrees(cmath.phase(w)) % 360 < high
+            if "quadrant" in c:
+                sx, sy = {1: (1, 1), 2: (-1, 1), 3: (-1, -1), 4: (1, -1)}[c["quadrant"]]
+                return w.real * sx > 1e-9 and w.imag * sy > 1e-9
+            return True
+
+        return holds
+    return None
+
+
+def assert_complex(c):
+    """جواب عدد مركب (أو نقطة أو صورة قطبية أو حلول أو مجهولان) من المعطيات بطريق غير طريق المولّد."""
+    holds = complex_holds(c)
+    if holds is not None:
+        assert holds(c["value"]), c["value"]
+        for wrong in c["wrongs"]:
+            assert not holds(wrong), wrong
+        return
+    expected = complex_expected(c)
+    accept, apart = vector_tolerances(c)
+
+    def gap(value):
+        got = complex_answer(value, c)
+        return max(abs(got.real - expected.real), abs(got.imag - expected.imag))
+
+    assert gap(c["value"]) <= accept, (c["value"], expected)
+    for wrong in c["wrongs"]:
+        assert gap(wrong) >= apart, wrong
+    if c.get("principal"):  # السعة في الدورة الأولى كما يشترط السؤال
+        turn = 360 if c["unit"] == "deg" else 2 * math.pi
+        assert 0 <= fv(c["value"][1]) < turn, c["value"]
+
+
+def assert_complex_scalar(c):
+    """جواب عددي: مقياس أو مسافة بـ abs على حساب Python المركّب، أو جزء مجهول يحقق مقياسًا أو مسافة وشرط إشارته."""
+    op = c["op"]
+    if op in ("modulus_unknown", "distance_unknown"):
+
+        def holds(value):
+            k = fv(value)
+            if op == "modulus_unknown":
+                known = fv(c["known"])
+                number = complex(k, known) if c["unknown"] == "real" else complex(known, k)
+                return abs(abs(number) - c["modulus"]) < 1e-9 and k * c["sign"] > 0
+            other = cnum(c["z2"])
+            return (
+                abs(abs(complex(fv(c["real"]), k) - other) - c["distance"]) < 1e-9
+                and (k - other.imag) * c["sign"] > 0
+            )
+
+        assert holds(c["value"]), c["value"]
+        for wrong in c["wrongs"]:
+            assert not holds(wrong), wrong
+        return
+    if op == "modulus":
+        got = abs(given_number(c, "z"))
+    elif op == "product_modulus":
+        got = abs(given_number(c, "z1") * given_number(c, "z2"))
+    elif op == "distance":
+        got = abs(given_number(c, "z1") - given_number(c, "z2"))
+    else:
+        raise AssertionError(op)
+    assert_vector_value(got, c)
+
+
 def samples(low, high, count=801):
     low, high = float(low), float(high)
     return [low + (high - low) * i / (count - 1) for i in range(count)]
@@ -2154,6 +2297,8 @@ CHECKS = {
     "implicit_ode": assert_implicit_ode,
     "vector": assert_vector,
     "vector_scalar": assert_vector_scalar,
+    "complex": assert_complex,
+    "complex_scalar": assert_complex_scalar,
 }
 
 
@@ -2573,13 +2718,14 @@ def test_every_tested_lesson_has_a_generator():
     assert available_lessons() == set(tested.split())
 
 
-def test_grade12_second_semester_has_generators_for_units_four_to_six():
-    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات)؛ دروس الوحدات بعدها تُضاف هنا
-    مع صيغها."""
+def test_grade12_second_semester_has_generators_for_units_four_to_seven():
+    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات) ثم 7 (الأعداد المركبة)؛ دروس
+    الوحدات بعدها تُضاف هنا مع صيغها."""
     unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
-    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six
+    unit_seven = {"7.1", "7.2", "7.3", "7.4"}
+    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven
 
 
 @pytest.mark.parametrize("course", [DEFAULT_COURSE, GRADE12_S2_SLUG])

@@ -30,11 +30,12 @@ def lesson_examples() -> list[tuple[str, int]]:
 EXAMPLES = lesson_examples()
 
 
-def test_units_four_to_six_examples_are_all_covered():
+def test_units_four_to_seven_examples_are_all_covered():
     covered = {lesson for lesson, _ in EXAMPLES}
     assert {"4.1", "4.2", "4.3", "4.4", "4.5", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6"} <= covered
     assert {"6.1", "6.2", "6.3", "6.4"} <= covered
-    assert ("5.1", 6) in EXAMPLES and ("6.1", 6) in EXAMPLES
+    assert {"7.1", "7.2", "7.3", "7.4"} <= covered
+    assert ("5.1", 6) in EXAMPLES and ("6.1", 6) in EXAMPLES and ("7.1", 6) in EXAMPLES
     assert ("6.3", 5) not in EXAMPLES  # مثال إثرائي في الخطة الفصلية
 
 
