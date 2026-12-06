@@ -666,3 +666,536 @@ def table_unknown_at_least(rng: random.Random) -> Problem:
         "R",
         check("discrete", {"kind": "table", "values": values, "probs": linear}, ["ge", c], value, pairs),
     )
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# الدرس 8.2: القيمة المتوقعة والتباين
+
+HUNDREDTH = "مقرّبًا لأقرب جزء من مئة"
+
+
+def num(value: Any) -> str:
+    """عدد (توقع أو تباين) عشريًا إن انتهى بأربع منازل على الأكثر، وإلا كسرًا."""
+    return prob(value)
+
+
+def moments(values: list[int], probs: list[F]) -> tuple[F, F, F]:
+    """(التوقع، توقع المربع، التباين) بجدول الانحرافات كما يُحسب في الدرس."""
+    mean = sum((x * p for x, p in zip(values, probs, strict=True)), F(0))
+    square = sum((x * x * p for x, p in zip(values, probs, strict=True)), F(0))
+    variance = sum(((x - mean) ** 2 * p for x, p in zip(values, probs, strict=True)), F(0))
+    return mean, square, variance
+
+
+def terms(values: list[int], probs: list[str]) -> str:
+    """$0(0.1)+1(0.3)+...$: حواصل ضرب القيم في احتمالاتها."""
+    return "+".join(
+        f"{x}\\left({p}\\right)" if x < 0 else f"{x}({p})" for x, p in zip(values, probs, strict=True)
+    )
+
+
+def payoff_values(rng: random.Random) -> list[int]:
+    """قيم X: أربعة أعداد متتالية، أو مكاسب لعبة من قائمة مألوفة."""
+    if rng.random() < 0.5:
+        start = rng.randint(0, 2)
+        return list(range(start, start + 4))
+    return sorted(rng.sample([0, 1, 2, 3, 5, 10, 15, 20], 4))
+
+
+@unit8("8.2", example=1)
+def expected_value_table(rng: random.Random) -> Problem:
+    """القيمة المتوقعة من جدول التوزيع: مجموع حواصل ضرب القيم في احتمالاتها، وهي متوسط النواتج عند تكرار التجربة."""
+
+    def build() -> tuple | None:
+        values = payoff_values(rng)
+        probs = tenths_split(rng, 4)
+        mean, square, _ = moments(values, probs)
+        pool = (
+            ("concept", F(sum(values), 4)),
+            ("partial", sum((x * p for x, p in zip(values[:3], probs[:3], strict=True)), F(0))),
+            ("square", square),
+            ("partial", sum((x * p for x, p in zip(values[1:], probs[1:], strict=True)), F(0))),
+        )
+        pairs = choose_wrongs(mean, pool)
+        if pairs is None:
+            return None
+        made = pick(mean, pairs, lambda v: mathed(num(v)))
+        return (values, probs, mean, pairs, made) if made else None
+
+    values, probs, mean, pairs, made = retry(build)
+    shown = [dec(p) for p in probs]
+    steps = (
+        f"$E(X)={terms(values, shown)}={num(mean)}$",
+        f"أي إن متوسط قيم $X$ نحو ${num(mean)}$ عند تكرار التجربة مرات كثيرة",
+    )
+    return make(
+        "8.2",
+        f"التوزيع الاحتمالي للمتغير $X$: ${table_text(values, shown)}$. أوجد القيمة المتوقعة $E(X)$.",
+        made,
+        steps,
+        "K",
+        check("discrete", {"kind": "table", "values": values, "probs": probs}, ["E"], mean, pairs),
+    )
+
+
+def bag(rng: random.Random) -> tuple[int, int, int, str]:
+    """(عدد الكرات، الحمراء، غيرها، لون غيرها)."""
+    total = rng.randint(5, 10)
+    red = rng.randint(2, total - 2)
+    return total, red, total - red, rng.choice(COLORS)
+
+
+def without_replacement(total: int, red: int, other: int) -> tuple[F, F, F]:
+    pairs = total * (total - 1)
+    return F(other * (other - 1), pairs), F(2 * red * other, pairs), F(red * (red - 1), pairs)
+
+
+def without_steps(total: int, red: int, other: int, dist: tuple[F, F, F]) -> tuple[str, str]:
+    n1 = total - 1
+    return (
+        f"الأولى حمراء باحتمال $\\frac{{{red}}}{{{total}}}$، وبعدها تتغير الكرات فالمقام ${n1}$ لأن السحب دون إرجاع",
+        f"$P(X=0)=\\frac{{{other}}}{{{total}}}\\cdot\\frac{{{other - 1}}}{{{n1}}}={frac(dist[0])}$، "
+        f"$P(X=1)=2\\cdot\\frac{{{red}}}{{{total}}}\\cdot\\frac{{{other}}}{{{n1}}}={frac(dist[1])}$، "
+        f"$P(X=2)=\\frac{{{red}}}{{{total}}}\\cdot\\frac{{{red - 1}}}{{{n1}}}={frac(dist[2])}$",
+    )
+
+
+def draws_space(red: int, other: int) -> dict[str, Any]:
+    return {
+        "kind": "draws",
+        "items": balls(red, other),
+        "draws": 2,
+        "replace": False,
+        "statistic": ["count", "r"],
+    }
+
+
+@unit8("8.2", example=2)
+def draws_without_replacement_distribution(rng: random.Random) -> Problem:
+    """سحبتان دون إرجاع: احتمال الثانية يتغير بعد الأولى، ومجموع احتمالات التوزيع 1."""
+
+    def build() -> tuple | None:
+        total, red, other, color = bag(rng)
+        dist = without_replacement(total, red, other)
+        size = total * total
+        pool = (
+            ("formula", (F(other * other, size), F(2 * red * other, size), F(red * red, size))),
+            ("swap", dist[::-1]),
+            ("partial", (dist[0], dist[1] / 2, dist[2])),
+            ("concept", (F(1, 3), F(1, 3), F(1, 3))),
+        )
+        pairs = choose_wrongs(dist, pool)
+        if pairs is None:
+            return None
+        made = pick(dist, pairs, lambda v: mathed(listing([(x, frac(p)) for x, p in enumerate(v)])))
+        return (total, red, other, color, dist, pairs, made) if made else None
+
+    total, red, other, color, dist, pairs, made = retry(build)
+    steps = (*without_steps(total, red, other, dist), "مجموع الاحتمالات $1$")
+    return make(
+        "8.2",
+        f"كيس فيه {total} كرات: {red} حمراء و{other} {color}، سُحبت منه كرتان دون إرجاع. "
+        "أوجد التوزيع الاحتمالي لـ $X$ عدد الحمراء.",
+        made,
+        steps,
+        "A",
+        check("discrete", draws_space(red, other), ["dist", [0, 1, 2]], dist, pairs),
+    )
+
+
+@unit8("8.2", example=2)
+def draws_without_replacement_expectation(rng: random.Random) -> Problem:
+    """التوقع من توزيع سحبتين دون إرجاع: مجموع حواصل ضرب القيم في احتمالاتها."""
+
+    def build() -> tuple | None:
+        total, red, other, color = bag(rng)
+        dist = without_replacement(total, red, other)
+        mean = dist[1] + 2 * dist[2]
+        pool = (
+            ("partial", F(red, total)),
+            ("formula", F(2 * red, total - 1)),
+            ("concept", F(1)),
+            ("swap", F(2 * other, total)),
+        )
+        pairs = choose_wrongs(mean, pool)
+        if pairs is None:
+            return None
+        made = pick(mean, pairs, lambda v: mathed(frac(v)))
+        return (total, red, other, color, dist, mean, pairs, made) if made else None
+
+    total, red, other, color, dist, mean, pairs, made = retry(build)
+    steps = (
+        *without_steps(total, red, other, dist),
+        f"$E(X)=0\\cdot{frac(dist[0])}+1\\cdot{frac(dist[1])}+2\\cdot{frac(dist[2])}={frac(mean)}$",
+    )
+    return make(
+        "8.2",
+        f"كيس فيه {total} كرات: {red} حمراء و{other} {color}، سُحبت منه كرتان دون إرجاع، و$X$ عدد الحمراء. "
+        "أوجد $E(X)$.",
+        made,
+        steps,
+        "A",
+        check("discrete", draws_space(red, other), ["E"], mean, pairs),
+    )
+
+
+@unit8("8.2", example=2)
+def draws_net_gain(rng: random.Random) -> Problem:
+    """توقع الربح الصافي في لعبة سحب دون إرجاع: توقع المكسب ناقص كلفة اللعب، وإشارته تفسّر عدالة اللعبة."""
+
+    def build() -> tuple | None:
+        total, red, other, color = bag(rng)
+        prize, cost = rng.randint(3, 10), rng.randint(3, 10)
+        dist = without_replacement(total, red, other)
+        mean = prize * (dist[1] + 2 * dist[2]) - cost
+        if mean == 0:
+            return None
+        pool = (
+            ("partial", mean + cost),
+            ("sign", -mean),
+            ("formula", prize * F(red, total) - cost),
+            ("concept", F(prize - cost)),
+        )
+        pairs = choose_wrongs(mean, pool)
+        if pairs is None:
+            return None
+        made = pick(mean, pairs, lambda v: mathed(num(v)))
+        return (total, red, other, color, prize, cost, dist, mean, pairs, made) if made else None
+
+    total, red, other, color, prize, cost, dist, mean, pairs, made = retry(build)
+    gain = mean + cost
+    verdict = "موجب: يربح اللاعب في المتوسط" if mean > 0 else "سالب: يخسر اللاعب في المتوسط"
+    steps = (
+        *without_steps(total, red, other, dist),
+        f"الربح الصافي ${prize}X-{cost}$، و$E(X)={frac(dist[1] + 2 * dist[2])}$",
+        f"$E({prize}X-{cost})={prize}\\cdot{frac(dist[1] + 2 * dist[2])}-{cost}={num(gain)}-{cost}={num(mean)}$، {verdict}",
+    )
+    return make(
+        "8.2",
+        f"يدفع لاعب {cost} ريالات ليسحب كرتين دون إرجاع من كيس فيه {red} حمراء و{other} {color}، "
+        f"ويأخذ {prize} ريالات عن كل حمراء. ما توقع ربحه الصافي؟",
+        made,
+        steps,
+        "R",
+        check("discrete", draws_space(red, other), ["lin_E", prize, -cost], mean, pairs),
+    )
+
+
+def spread_table(rng: random.Random) -> tuple[list[int], list[F]]:
+    """جدول لحساب التباين: أربع قيم متتالية واحتمالات بمنزلة عشرية واحدة."""
+    start = rng.randint(0, 3)
+    return list(range(start, start + 4)), tenths_split(rng, 4)
+
+
+def deviation_steps(values: list[int], probs: list[F], mean: F, variance: F) -> tuple[str, str]:
+    shown = [dec(p) for p in probs]
+    parts = "+".join(f"({x}-{num(mean)})^{{2}}({p})" for x, p in zip(values, shown, strict=True))
+    return (f"$\\mu=E(X)={terms(values, shown)}={num(mean)}$", f"$\\sigma^{{2}}={parts}={num(variance)}$")
+
+
+@unit8("8.2", example=3)
+def variance_from_table(rng: random.Random) -> Problem:
+    """التباين: مجموع مربعات الانحرافات عن التوقع مضروبة في الاحتمالات."""
+
+    def build() -> tuple | None:
+        values, probs = spread_table(rng)
+        mean, square, variance = moments(values, probs)
+        pool = (
+            ("partial", square),
+            ("square", square - mean),
+            ("concept", sum(((x - mean) ** 2 for x in values), F(0)) / 4),
+            ("formula", square - mean * mean / 2),
+        )
+        pairs = choose_wrongs(variance, pool)
+        if pairs is None:
+            return None
+        made = pick(variance, pairs, lambda v: mathed(num(v)))
+        return (values, probs, mean, variance, pairs, made) if made else None
+
+    values, probs, mean, variance, pairs, made = retry(build)
+    return make(
+        "8.2",
+        f"التوزيع الاحتمالي للمتغير $X$: ${table_text(values, [dec(p) for p in probs])}$. أوجد التباين $\\sigma^{{2}}$.",
+        made,
+        deviation_steps(values, probs, mean, variance),
+        "A",
+        check("discrete", {"kind": "table", "values": values, "probs": probs}, ["Var"], variance, pairs),
+    )
+
+
+@unit8("8.2", example=3)
+def standard_deviation_table(rng: random.Random) -> Problem:
+    """الانحراف المعياري: الجذر التربيعي للتباين، مقرَّبًا."""
+
+    def build() -> tuple | None:
+        values, probs = spread_table(rng)
+        mean, square, variance = moments(values, probs)
+
+        def root(v: F) -> F:
+            return half_up(F(math.sqrt(v)), 2)
+
+        sigma = root(variance)
+        pool = (
+            ("square", half_up(variance, 2)),
+            ("partial", root(square)),
+            ("concept", root(sum(((x - mean) ** 2 for x in values), F(0)) / 4)),
+            ("formula", root(square - mean) if square >= mean else F(-1)),
+        )
+        pairs = choose_wrongs(sigma, pool, apart=0.02, valid=lambda v: v >= 0)
+        if pairs is None:
+            return None
+        made = pick(sigma, pairs, lambda v: mathed(dec(v)), apart=0.02)
+        return (values, probs, mean, variance, sigma, pairs, made) if made else None
+
+    values, probs, mean, variance, sigma, pairs, made = retry(build)
+    steps = (
+        *deviation_steps(values, probs, mean, variance),
+        f"$\\sigma=\\sqrt{{{num(variance)}}}\\approx {dec(sigma)}$",
+    )
+    return make(
+        "8.2",
+        f"توزيع $X$: ${table_text(values, [dec(p) for p in probs])}$. أوجد الانحراف المعياري $\\sigma$ {HUNDREDTH}.",
+        made,
+        steps,
+        "R",
+        check(
+            "discrete", {"kind": "table", "values": values, "probs": probs}, ["SD"], sigma, pairs, digits=2
+        ),
+    )
+
+
+def eighths_table(rng: random.Random) -> tuple[list[int], list[F]]:
+    """جدول باحتمالات كسرية: ثلاث قيم أو أربع واحتمالات بأثمان (مختزلة)."""
+    size = rng.choice([3, 4])
+    start = rng.randint(0, 2)
+    return list(range(start, start + size)), [p * 10 / 8 for p in tenths_split(rng, size, total=8)]
+
+
+def linear_text(a: int, b: int) -> str:
+    return f"{a}X{b:+d}"
+
+
+@unit8("8.2", example=4)
+def linear_expectation(rng: random.Random) -> Problem:
+    """توقع تحويل خطي: $E(aX+b)=aE(X)+b$."""
+
+    def build() -> tuple | None:
+        values, probs = eighths_table(rng)
+        a, b = rng.choice([2, 3, 4, 5, -2, -3]), rng.choice([v for v in range(-6, 7) if v])
+        mean = moments(values, probs)[0]
+        value = a * mean + b
+        pool = (
+            ("partial", a * mean),
+            ("formula", mean + b),
+            ("sign", a * mean - b),
+            ("concept", a * mean + a * b),
+        )
+        pairs = choose_wrongs(value, pool)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(frac(v)))
+        return (values, probs, a, b, mean, value, pairs, made) if made else None
+
+    values, probs, a, b, mean, value, pairs, made = retry(build)
+    shown = [frac(p) for p in probs]
+    factor = frac(mean) if mean >= 0 else f"\\left({frac(mean)}\\right)"
+    steps = (
+        f"$E(X)={terms(values, shown)}={frac(mean)}$",
+        f"$E({linear_text(a, b)})={a}E(X){b:+d}={a}\\cdot{factor}{b:+d}={frac(value)}$",
+    )
+    return make(
+        "8.2",
+        f"التوزيع الاحتمالي للمتغير $X$: ${table_text(values, shown)}$. أوجد $E({linear_text(a, b)})$.",
+        made,
+        steps,
+        "A",
+        check("discrete", {"kind": "table", "values": values, "probs": probs}, ["lin_E", a, b], value, pairs),
+    )
+
+
+@unit8("8.2", example=4)
+def linear_variance(rng: random.Random) -> Problem:
+    """تباين تحويل خطي: $\\operatorname{Var}(aX+b)=a^2\\operatorname{Var}(X)$، والثابت لا يغيّر التباين."""
+
+    def build() -> tuple | None:
+        values, probs = eighths_table(rng)
+        a, b = rng.choice([2, 3, 4, -2, -3]), rng.choice([v for v in range(-6, 7) if v])
+        mean, square, variance = moments(values, probs)
+        value = a * a * variance
+        pool = (
+            ("square", a * variance),
+            ("concept", a * a * variance + b),
+            ("partial", variance),
+            ("formula", a * a * square),
+        )
+        pairs = choose_wrongs(value, pool, valid=lambda v: v > 0)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(frac(v)))
+        return (values, probs, a, b, mean, square, variance, value, pairs, made) if made else None
+
+    values, probs, a, b, mean, square, variance, value, pairs, made = retry(build)
+    shown = [frac(p) for p in probs]
+    steps = (
+        f"$E(X)={frac(mean)}$، و$E(X^{{2}})={frac(square)}$",
+        f"$\\operatorname{{Var}}(X)={frac(square)}-\\left({frac(mean)}\\right)^{{2}}={frac(variance)}$",
+        f"$\\operatorname{{Var}}({linear_text(a, b)})=({a})^{{2}}\\cdot{frac(variance)}={frac(value)}$، "
+        "والثابت لا يغيّر التباين",
+    )
+    return make(
+        "8.2",
+        f"التوزيع الاحتمالي للمتغير $X$: ${table_text(values, shown)}$. أوجد $\\operatorname{{Var}}({linear_text(a, b)})$.",
+        made,
+        steps,
+        "R",
+        check(
+            "discrete", {"kind": "table", "values": values, "probs": probs}, ["lin_Var", a, b], value, pairs
+        ),
+    )
+
+
+# دوال احتمال بصيغة: (الصيغة كما تُكتب بعد k، ونصها للفحص، وقيمتها، والقيم التي تصلح لها)
+WEIGHTS: tuple[tuple[str, str, Callable[[int], int], tuple[int, ...]], ...] = (
+    ("x", "x", lambda x: x, (1, 2, 3, 4, 5)),
+    ("(x+1)", "x+1", lambda x: x + 1, (0, 1, 2, 3, 4)),
+    ("(x+2)", "x+2", lambda x: x + 2, (0, 1, 2, 3, 4)),
+    ("x^{2}", "x**2", lambda x: x * x, (1, 2, 3, 4)),
+    ("(2x+1)", "2*x+1", lambda x: 2 * x + 1, (0, 1, 2, 3, 4)),
+    ("(2x-1)", "2*x-1", lambda x: 2 * x - 1, (1, 2, 3, 4)),
+    ("(x^{2}+1)", "x**2+1", lambda x: x * x + 1, (0, 1, 2, 3)),
+    ("(6-x)", "6-x", lambda x: 6 - x, (1, 2, 3, 4, 5)),
+)
+# كل حالة (الصيغة وقيم متتالية منها، ثلاث أو أربع) نص مختلف، يُختار منها بالتساوي
+FUNCTION_CASES = tuple(
+    (shown, formula, rule, domain[start : start + size])
+    for shown, formula, rule, domain in WEIGHTS
+    for size in (3, 4)
+    for start in range(len(domain) - size + 1)
+)
+
+
+def function_case(rng: random.Random) -> tuple[str, str, tuple[int, ...], list[int], F]:
+    shown, formula, rule, values = rng.choice(FUNCTION_CASES)
+    weights = [rule(x) for x in values]
+    return shown, formula, values, weights, F(1, sum(weights))
+
+
+def function_stem(shown: str, values: tuple[int, ...], ask: str) -> str:
+    return (
+        f"إذا كانت $P(X=x)=k{shown}$ للقيم $x={', '.join(str(v) for v in values)}$ دالة احتمال للمتغير $X$، "
+        f"فأوجد {ask}."
+    )
+
+
+def function_space(formula: str, values: tuple[int, ...]) -> dict[str, Any]:
+    return {"kind": "formula", "values": list(values), "weight": formula}
+
+
+def k_step(weights: list[int], k: F) -> str:
+    return f"مجموع الاحتمالات $1$: $k({'+'.join(str(w) for w in weights)})=1$، فـ $k={frac(k)}$"
+
+
+@unit8("8.2", example=5)
+def probability_function_k(rng: random.Random) -> Problem:
+    """الثابت في دالة احتمال بصيغة: مجموع احتمالاتها كلها 1."""
+
+    def build() -> tuple | None:
+        shown, formula, values, weights, k = function_case(rng)
+        pool = (
+            ("concept", F(1, len(values))),
+            ("partial", F(1, sum(weights) - weights[-1])),
+            ("formula", F(1, sum(values)) if sum(values) else F(2)),
+            ("nearby", F(1, sum(weights) + 1)),
+        )
+        pairs = choose_wrongs(k, pool, valid=lambda v: 0 < v <= 1)
+        if pairs is None:
+            return None
+        made = pick(k, pairs, lambda v: mathed(frac(v)))
+        return (shown, formula, values, weights, k, pairs, made) if made else None
+
+    shown, formula, values, weights, k, pairs, made = retry(build)
+    entries = "، ".join(f"$P(X={x})={'' if w == 1 else w}k$" for x, w in zip(values, weights, strict=True))
+    return make(
+        "8.2",
+        function_stem(shown, values, "$k$"),
+        made,
+        (f"بالتعويض: {entries}", k_step(weights, k)),
+        "A",
+        check("discrete", function_space(formula, values), ["k"], k, pairs),
+    )
+
+
+@unit8("8.2", example=5)
+def probability_function_interval(rng: random.Random) -> Problem:
+    """احتمال فترة من دالة احتمال بصيغة: k من مجموع الاحتمالات ثم جمع احتمالات قيم الفترة."""
+
+    def build() -> tuple | None:
+        shown, formula, values, weights, k = function_case(rng)
+        low = rng.choice(values[:-1])
+        high = rng.choice([v for v in values if v > low])
+        if (low, high) == (values[0], values[-1]):
+            return None
+        inside = sum(w for x, w in zip(values, weights, strict=True) if low <= x <= high)
+        value = k * inside
+        strict = sum(w for x, w in zip(values, weights, strict=True) if low < x < high)
+        pool = (
+            ("direction", k * strict),
+            ("swap", 1 - value),
+            ("concept", F(sum(1 for x in values if low <= x <= high), len(values))),
+            ("partial", k * (inside - weights[values.index(high)])),
+        )
+        pairs = choose_wrongs(value, pool, valid=is_probability)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(frac(v)))
+        return (shown, formula, values, weights, k, low, high, inside, value, pairs, made) if made else None
+
+    shown, formula, values, weights, k, low, high, inside, value, pairs, made = retry(build)
+    kept = [w for x, w in zip(values, weights, strict=True) if low <= x <= high]
+    steps = (
+        k_step(weights, k),
+        f"$P({low}\\le X\\le {high})=k({'+'.join(str(w) for w in kept)})={frac(k)}\\cdot{inside}={frac(value)}$",
+    )
+    return make(
+        "8.2",
+        function_stem(shown, values, f"$P({low}\\le X\\le {high})$"),
+        made,
+        steps,
+        "R",
+        check("discrete", function_space(formula, values), ["between", low, high], value, pairs),
+    )
+
+
+@unit8("8.2", example=5)
+def probability_function_expectation(rng: random.Random) -> Problem:
+    """التوقع من دالة احتمال بصيغة: k أولًا ثم مجموع حواصل ضرب القيم في احتمالاتها."""
+
+    def build() -> tuple | None:
+        shown, formula, values, weights, k = function_case(rng)
+        probs = [k * w for w in weights]
+        mean, square, _ = moments(list(values), probs)
+        pool = (
+            ("concept", F(sum(values), len(values))),
+            ("partial", F(sum(x * w for x, w in zip(values, weights, strict=True)))),
+            ("square", square),
+            ("nearby", mean - k * weights[-1] * values[-1]),
+        )
+        pairs = choose_wrongs(mean, pool)
+        if pairs is None:
+            return None
+        made = pick(mean, pairs, lambda v: mathed(frac(v)))
+        return (shown, formula, values, weights, k, probs, mean, pairs, made) if made else None
+
+    shown, formula, values, weights, k, probs, mean, pairs, made = retry(build)
+    steps = (
+        k_step(weights, k),
+        f"$E(X)={terms(list(values), [frac(p) for p in probs])}={frac(mean)}$",
+    )
+    return make(
+        "8.2",
+        function_stem(shown, values, "$E(X)$"),
+        made,
+        steps,
+        "R",
+        check("discrete", function_space(formula, values), ["E"], mean, pairs),
+    )

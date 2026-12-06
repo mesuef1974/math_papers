@@ -36,6 +36,8 @@ SYMBOLS = {
     "infty": "∞",
     "pi": "π",
     "theta": "θ",
+    "mu": "μ",
+    "sigma": "σ",
     "alpha": "α",
     "beta": "β",
     "Delta": "Δ",

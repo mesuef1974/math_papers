@@ -754,8 +754,22 @@ def discrete_outcomes(space):
         k = table_k(space)
         for value, p in zip(space["values"], space["probs"], strict=True):
             yield value, (k * p[1] + p[2] if isinstance(p, list) else Fraction(p))
+    elif kind == "formula":  # P(X=x)=k·w(x): الصيغة من نص السؤال، وk من مجموع الاحتمالات
+        weights = [
+            Fraction(int(sp.sympify(space["weight"]).subs(sp.Symbol("x"), v))) for v in space["values"]
+        ]
+        for value, w in zip(space["values"], weights, strict=True):
+            yield value, w / sum(weights)
     else:
         raise AssertionError(kind)
+
+
+def space_k(space):
+    if space["kind"] == "formula":
+        return 1 / sum(
+            Fraction(int(sp.sympify(space["weight"]).subs(sp.Symbol("x"), v))) for v in space["values"]
+        )
+    return table_k(space)
 
 
 EVENTS = {"eq": operator.eq, "ge": operator.ge, "le": operator.le, "gt": operator.gt, "lt": operator.lt}
@@ -771,10 +785,12 @@ def discrete_expected(c):
     op, *args = c["ask"]
     if op in EVENTS:
         return sum((p for value, p in dist.items() if EVENTS[op](value, args[0])), Fraction(0))
+    if op == "between":
+        return sum((p for value, p in dist.items() if args[0] <= value <= args[1]), Fraction(0))
     if op == "dist":
         return tuple(dist.get(value, Fraction(0)) for value in args[0])
     if op == "k":
-        return table_k(c["space"])
+        return space_k(c["space"])
     a, b = (args[0], args[1]) if op.startswith("lin_") else (1, 0)
     moved = {}
     for value, p in dist.items():
@@ -2818,7 +2834,7 @@ def test_grade12_second_semester_has_generators_for_units_four_to_eight():
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
     unit_seven = {"7.1", "7.2", "7.3", "7.4"}
-    unit_eight = {"8.1"}
+    unit_eight = {"8.1", "8.2"}
     assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven | unit_eight
 
 
