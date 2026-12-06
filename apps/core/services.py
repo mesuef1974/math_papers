@@ -139,3 +139,29 @@ def assign_school(user: AbstractBaseUser, school: School, actor: AbstractBaseUse
     SchoolMembership.objects.create(user=user, school=school)
     record_audit(action="school.assign", actor=actor, target=school.slug, payload={"user": user.pk})
     return True
+
+
+class NotSchoolMemberError(ValueError):
+    """الحساب بلا عضوية مدرسة: المنسّق عضو في مدرسته أولًا (assign_school)."""
+
+
+@transaction.atomic
+def set_coordinator(user: AbstractBaseUser, value: bool, actor: AbstractBaseUser | None = None) -> bool:
+    """idempotent: يمنح عضو المدرسة صلاحية منسّق المادة أو يسحبها (coordinator.grant أو coordinator.revoke) ويعيد True
+    إن غيّر شيئًا؛ الحساب بلا عضوية NotSchoolMemberError صريح."""
+    membership = SchoolMembership.objects.select_for_update().filter(user_id=user.pk).first()
+    if membership is None:
+        raise NotSchoolMemberError(
+            f"الحساب {user.get_username()} بلا مدرسة: أسنده إليها بـ assign_school أولًا"
+        )
+    if membership.is_coordinator == value:
+        return False
+    membership.is_coordinator = value
+    membership.save(update_fields=["is_coordinator", "updated_at"])
+    record_audit(
+        action="coordinator.grant" if value else "coordinator.revoke",
+        actor=actor,
+        target=membership.school.slug,
+        payload={"user": user.pk},
+    )
+    return True

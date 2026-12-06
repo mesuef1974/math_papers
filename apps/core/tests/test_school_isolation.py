@@ -9,6 +9,9 @@
 الثانية بمعرّفات بيانات الأول. الرد 403 أو 404 أو 2xx خالٍ من بياناته: لا علامة نصية (اسم طالب ولا رقم قيد ولا عنوان
 ورقة ولا اسم مدرسته)، ولا ملف من ملفاته بتجزئته، ولا عدد نتائج: رد القراءة نفسه قبل حذف بيانات الأول وبعده (داخل
 savepoint يُرجَع). والكتابة على معرّفاته لا تغيّر صفوفه ولا ملفاته. المستثنى `EXEMPT` بسببه.
+
+والمعلمان منسّقا مادة في مدرستيهما (M10.2): لوحة المقارنة الوحيدة التي تقرأ صفوف حسابات أخرى، فلوحة الثاني لا تحمل اسم
+الأول المعروض ولا شيئًا من شعبه، ولوحة الأول تحمله (ضابط).
 """
 
 from __future__ import annotations
@@ -38,7 +41,7 @@ from apps.assets.models import Asset
 from apps.assets.services import link_token
 from apps.assets.storage import get_storage
 from apps.assets.tests.conftest import make_png
-from apps.core.services import assign_school, ensure_school
+from apps.core.services import assign_school, ensure_school, set_coordinator
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
 from apps.papers import pdf
@@ -120,6 +123,7 @@ class World:
     students: dict[str, tuple[str, str]]
     title: str
     teacher_name: str
+    display: str  # اسم الحساب الأول والأخير كما تعرضه لوحة المنسّق
     job_id: str = ""
     saved_pk: int = 0
     example: int = 0
@@ -134,7 +138,7 @@ class World:
     @property
     def markers(self) -> set[str]:
         names = {part for pair in self.students.values() for part in pair}
-        return {*self.students, *names, self.title, self.teacher_name, self.school}
+        return {*self.students, *names, self.title, self.teacher_name, self.display, self.school}
 
 
 A_STUDENTS = {
@@ -322,13 +326,16 @@ def worlds(local_store) -> tuple[World, World]:
     publish_clips()
 
     teachers = []
-    for tag, slug, school, students, name in (
-        ("A", "alif", "مدرسة ألف الثانوية", A_STUDENTS, "أ. منيرة الألفية"),
-        ("B", "baa", "مدرسة باء الثانوية", B_STUDENTS, "أ. سعاد البائية"),
+    for tag, slug, school, students, name, (first, last) in (
+        ("A", "alif", "مدرسة ألف الثانوية", A_STUDENTS, "أ. منيرة الألفية", ("هيا", "الكواري")),
+        ("B", "baa", "مدرسة باء الثانوية", B_STUDENTS, "أ. سعاد البائية", ("لولوة", "النعيمي")),
     ):
         user = ensure_teacher(f"teacher-{tag.lower()}", PASSWORD)[0]
+        user.first_name, user.last_name = first, last
+        user.save(update_fields=["first_name", "last_name"])
         assign_school(user, ensure_school(slug, school)[0])
-        teachers.append(World(tag, user, school, students, f"ورقة-{tag}-سرية", name))
+        set_coordinator(user, True)
+        teachers.append(World(tag, user, school, students, f"ورقة-{tag}-سرية", name, f"{first} {last}"))
     a, b = teachers
     populate(b)
     before = stored_files(local_store)
@@ -489,6 +496,7 @@ MARKED = {
     "GET /pdf/{job_id}",
     "GET /results/{course}/{lesson}",
     "GET /consents/{course}",
+    "GET /coordinator/readiness/{blueprint}",
 }
 
 # تنزيلات الملفات المخزّنة وملف المهمة: ضابط أن رد الأول ملف من ملفاته بتجزئته، فلا يمرّ فحص الملفات في رد الثاني
