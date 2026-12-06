@@ -432,7 +432,7 @@ def cover_page(doc, header: dict, paper: dict) -> None:
         )
         x.add_text(x.new_paragraph(cell, align="center", after=4), value, size=13, bold=True)
     x.spacer(doc, 26)
-    x.add_text(x.new_paragraph(doc, after=14), f"اسم الطالب: {'.' * 40}", size=13)
+    x.add_text(x.new_paragraph(doc, after=14), f"اسم الطالب: {header.get('student') or '.' * 40}", size=13)
     labelled(x.new_paragraph(doc, after=14), f"الشعبة: {header['section'] or '.' * 16}", size=13)
     x.spacer(doc, 16)
     notes = x.make_table(doc, 1, [CONTENT_CM], borders=x.box(8, x.LINE))
@@ -904,7 +904,10 @@ def score_page(doc, paper: dict) -> None:
 # ---------- ورقة التظليل والمفتاح ----------
 
 
-def answer_sheet(doc, paper: dict, header: dict, *, answers: bool) -> None:
+def answer_sheet(doc, paper: dict, header: dict, *, answers: bool, code: str = "") -> None:
+    """ورقة تظليل أسئلة الاختيار من متعدد. نسخة الطالب المسمّاة (M7.1 ب3) اسمه وشعبته في ترويستها المختصرة
+    (`paper_header`) بلا خانات فارغة ولا رقم قيد، ورمز ورقته `code` بعد الشبكة كما في `AnswerSheet.vue`؛ وبلا اسم
+    تبقى خانات الاسم والشعبة والرقم فارغة كما كانت."""
     rows = [
         (q["number"], q["parts"][0].get("answer_index", -1)) for q in paper["questions"] if q["kind"] == "mcq"
     ]
@@ -912,7 +915,7 @@ def answer_sheet(doc, paper: dict, header: dict, *, answers: bool) -> None:
         return
     title = f"{'مفتاح ورقة الإجابة' if answers else 'ورقة الإجابة'}: {header['title']}"
     paper_header(doc, {**header, "title": title, "instructions": ""}, compact=True, page_break=True)
-    if not answers:
+    if not answers and not header.get("student"):
         student = x.make_table(doc, 1, [9.0, 4.4, 4.4], borders=None)
         for cell, text, w in zip(
             student.rows[0].cells,
@@ -968,6 +971,8 @@ def answer_sheet(doc, paper: dict, header: dict, *, answers: bool) -> None:
         size=9,
         color=x.SOFT,
     )
+    if code:
+        sheet_code_figure(doc, code, align="left")
 
 
 # أعمدة مصدر الجزء في كتاب الطالب: المفتاح وعنوانه وعرضه بالسنتيمتر؛ العناوين نفسها في AnswerKey.vue
@@ -1380,11 +1385,12 @@ def build_docx(payload: dict[str, Any]) -> bytes:
             )
             _configure_section(section, footer)
             sheet(doc, paper, header)
-            if codes:
+            code = codes[index]["code"] if codes else ""
+            if code:
                 # رمز ورقة الطالب (M7.1 ب) بعد ختامها عند طرف السطر كما في صفحة الطباعة
-                sheet_code_figure(doc, codes[index]["code"], align="left")
+                sheet_code_figure(doc, code, align="left")
             if payload.get("bubble") and any(q["kind"] == "mcq" for q in paper["questions"]):
-                answer_sheet(doc, paper, header, answers=False)
+                answer_sheet(doc, paper, header, answers=False, code=code)  # ورقة تظليل النسخة برمزها (ب3)
     # ملف الأسئلة بقالب المدرسة بلا مفتاح: المفتاح ملفه المستقل (key_only). ونسخ الطلاب مفتاح كل نموذج مرة بلا اسم
     keyed = []
     if keys:

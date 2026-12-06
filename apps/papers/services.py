@@ -823,10 +823,10 @@ def delete_saved_paper(user: AbstractBaseUser, pk: int) -> bool:
     return True
 
 
-# نسخ الطلاب من ورقة محفوظة (M7.1 ب2): النسخة المطبوعة وبصمتها من مصدر واحد، يطبعها ملف النسخ ويقرأ به الرمز
-COPY_KINDS = frozenset({SavedPaper.Kind.QUIZ})  # والاختبار التجريبي بطاقته التالية
+# نسخ الطلاب من ورقة محفوظة (M7.1 ب2 وب3): النسخة المطبوعة وبصمتها من مصدر واحد، يطبعها ملف النسخ ويقرأ به الرمز
+COPY_KINDS = frozenset({SavedPaper.Kind.QUIZ, SavedPaper.Kind.EXAM})
 COPY_FORMS = ("A", "B")
-COPY_KIND_ONLY = "نسخ الطلاب للاختبار القصير المحفوظ وحده"
+COPY_KIND_ONLY = "نسخ الطلاب للاختبار القصير والتجريبي المحفوظين وحدهما"
 COPY_FORM_B_FAILED = "تعذّر بناء النموذج ب من هذه الورقة المحفوظة بالمولّدات الحالية: اختر النموذج أ"
 
 
@@ -836,8 +836,9 @@ class CopyError(ValueError):
 
 def copy_paper(row: SavedPaper, form: str) -> dict:
     """نسخة الورقة المحفوظة بنموذجها: أ لقطتها كما حُفظت، وب مبني من لقطتها نفسها (`build_form_b`) فيتبع استبدالاتها
-    ولا يُعاد من البذرة. حتمي من اللقطة والمولّدات. `CopyError` لنوع بلا نسخ، أو لقطة ليست نموذجًا أ، أو نموذج ب لا
-    تبنيه المولّدات الحالية (لقطة قديمة أو صيغة أُزيلت)."""
+    ولا يُعاد من البذرة. والتجريبي (M7.1 ب3) يبدّل دروس فروعه في ب داخل مجموعات جدوله كما يفعل `build_exam`
+    (`rotated_lessons` من جدول اللقطة وبذرتها). حتمي من اللقطة والجدول والمولّدات. `CopyError` لنوع بلا نسخ، أو لقطة
+    ليست نموذجًا أ، أو نموذج ب لا يُبنى (لقطة قديمة، أو صيغة أُزيلت، أو جدول حُذف أو تغيّرت خاناته)."""
     if row.kind not in COPY_KINDS:
         raise CopyError(COPY_KIND_ONLY)
     if form not in COPY_FORMS:
@@ -848,8 +849,15 @@ def copy_paper(row: SavedPaper, form: str) -> dict:
     if snapshot.get("form", "A") != "A":
         raise CopyError(COPY_FORM_B_FAILED)
     try:
-        return build_form_b(snapshot, row.course.slug)
-    except (LookupError, TypeError, ValueError) as error:  # ومنها نفاد المحاولات (`ExhaustedError`)
+        if row.kind != SavedPaper.Kind.EXAM:
+            return build_form_b(snapshot, row.course.slug)
+        blueprint = selectors.blueprint_with_items(snapshot.get("blueprint") or "")
+        if blueprint is None:
+            raise UnknownBlueprintError(snapshot.get("blueprint"))
+        course = _course_slug(blueprint.course)
+        return build_form_b(snapshot, course, rotated_lessons(blueprint, snapshot["seed"], course, snapshot))
+    # ومنها نفاد المحاولات (`ExhaustedError`)، والجدول المحذوف، وخانة جدول بلا فرع في اللقطة (`KeyError`)
+    except (LookupError, TypeError, ValueError) as error:
         raise CopyError(COPY_FORM_B_FAILED) from error
 
 

@@ -19,7 +19,7 @@ const props = withDefaults(
     replacing?: string;
     modified?: boolean;
     students?: string[]; // حزمة الشعبة: صاحب كل ورقة بترتيبها، فلا تُعدّ الأوراق نماذج
-    codes?: SheetCodeData[]; // رمز ورقة كل طالب بترتيبها (M7.1 ب)، على ورقته لا مفتاحها
+    codes?: SheetCodeData[]; // رمز ورقة كل طالب بترتيبها (M7.1 ب)، على ورقته وورقة تظليله لا مفتاحها
     keys?: Paper[]; // نسخ الطلاب من ورقة محفوظة (M7.1 ب2): مفتاح كل نموذج مرة بدل مفتاح كل نسخة
   }>(),
   {
@@ -61,12 +61,18 @@ const hasMcq = (paper: Paper) => paper.questions.some((q) => q.kind === "mcq");
             :code="codes[index]"
             @replace="(q, l) => emit('replace', q, l)"
           />
-          <AnswerSheet v-if="bubble && hasMcq(paper)" :paper="paper" :header="headerOf(paper, index)" />
+          <AnswerSheet
+            v-if="bubble && hasMcq(paper)"
+            :paper="paper"
+            :header="headerOf(paper, index)"
+            :code="codes[index]"
+          />
         </div>
       </template>
       <template v-if="keys.length">
         <div v-for="(paper, index) in keys" :key="`form-key-${index}`" class="form-block">
           <PaperSheet :paper="paper" :header="keyHeader(paper)" show-key hide-sheet />
+          <AnswerSheet v-if="bubble && hasMcq(paper)" :paper="paper" :header="keyHeader(paper)" answers />
         </div>
       </template>
       <template v-else-if="showKey">

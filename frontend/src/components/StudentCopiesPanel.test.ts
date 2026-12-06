@@ -41,4 +41,13 @@ describe("StudentCopiesPanel: نسخ الطلاب في «أوراقي» (M7.1 ب
     expect(wrapper.text()).toContain("لا شعب لك بعد");
     expect(wrapper.find("[data-test='copies-pdf']").exists()).toBe(false);
   });
+
+  it("التجريبي: سطر يذكر ورقة التظليل باسم الطالب ورمزه، والقصير بلا هذا السطر (M7.1 ب3)", async () => {
+    get.mockResolvedValue(["12/2"]);
+    const exam = mount(StudentCopiesPanel, { props: { pk: 21, exam: true } });
+    const quiz = mount(StudentCopiesPanel, { props: { pk: 17 } });
+    await flushPromises();
+    expect(exam.get("[data-test='copies-bubble']").text()).toContain("ورقة تظليل");
+    expect(quiz.find("[data-test='copies-bubble']").exists()).toBe(false);
+  });
 });

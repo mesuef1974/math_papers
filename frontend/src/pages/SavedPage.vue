@@ -17,7 +17,8 @@ const renaming = ref<number | null>(null);
 const newTitle = ref("");
 const confirming = ref<number | null>(null);
 const busy = ref<number | null>(null);
-// نسخ الطلاب بأسمائهم ورموزهم (M7.1 ب2): للاختبار القصير وحده، لوحة تحت صف الورقة
+// نسخ الطلاب بأسمائهم ورموزهم (M7.1 ب2 وب3): للاختبار القصير والتجريبي، لوحة تحت صف الورقة
+const COPYABLE: ReadonlySet<SavedSummary["kind"]> = new Set(["quiz", "exam"]);
 const copying = ref<number | null>(null);
 
 onMounted(() => {
@@ -122,7 +123,7 @@ async function remove(item: SavedSummary) {
               فتح
             </button>
             <button
-              v-if="item.kind === 'quiz'"
+              v-if="COPYABLE.has(item.kind)"
               type="button"
               class="btn btn-secondary btn-small"
               :aria-expanded="copying === item.id"
@@ -144,7 +145,7 @@ async function remove(item: SavedSummary) {
           </td>
         </tr>
         <tr v-if="copying === item.id" class="copies-row">
-          <td colspan="5"><StudentCopiesPanel :pk="item.id" /></td>
+          <td colspan="5"><StudentCopiesPanel :pk="item.id" :exam="item.kind === 'exam'" /></td>
         </tr>
         </template>
       </tbody>

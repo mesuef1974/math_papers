@@ -30,8 +30,9 @@ SIGNATURE_CHARS = 22
 FIELD_SEP = "/"
 EXIT = "exit"
 REMEDIAL = "remedial"
-QUIZ = "quiz"  # نوع `SavedPaper` نفسه؛ والاختبار التجريبي (`exam`) يُضاف إلى تخطيط النسخ نفسه
-KIND_CODES = {EXIT: "X", REMEDIAL: "R", QUIZ: "Q"}
+QUIZ = "quiz"  # نوع `SavedPaper` نفسه
+EXAM = "exam"  # الاختبار التجريبي المحفوظ (M7.1 ب3) على تخطيط النسخ نفسه برمز نوعه
+KIND_CODES = {EXIT: "X", REMEDIAL: "R", QUIZ: "Q", EXAM: "E"}
 KINDS = {code: kind for kind, code in KIND_CODES.items()}
 QR_ERROR = "m"  # تصحيح 15%: ثنية الورقة أو بقعة حبر لا تُفسد القراءة، والرمز يبقى صغيرًا
 QR_QUIET = 4  # المنطقة الهادئة حول الرمز بالوحدات (معيار QR)
@@ -88,7 +89,7 @@ class StudentSheet:
 
 @dataclass(frozen=True)
 class SavedCopy:
-    """نسخة طالب من ورقة محفوظة (الاختبار القصير): الورقة ونموذجها وصاحبها، وبصمتان تربطان الرمز بما طُبع فعلًا."""
+    """نسخة طالب من ورقة محفوظة (الاختبار القصير والتجريبي): الورقة ونموذجها وصاحبها، وبصمتان تربطان الرمز بما طُبع فعلًا."""
 
     kind: str  # نوع `SavedPaper` نفسه
     paper: int  # رقم `SavedPaper` الداخلي: حذفها يُبطل الرمز
@@ -103,7 +104,7 @@ Recipe = SheetRecipe | StudentSheet | SavedCopy
 LAYOUTS: dict[str, tuple[type[Recipe], frozenset[str]]] = {
     "1": (SheetRecipe, frozenset({EXIT})),
     "2": (StudentSheet, frozenset({REMEDIAL})),
-    "3": (SavedCopy, frozenset({QUIZ})),
+    "3": (SavedCopy, frozenset({QUIZ, EXAM})),
 }
 _VERSION_OF = {layout: version for version, (layout, _) in LAYOUTS.items()}
 
