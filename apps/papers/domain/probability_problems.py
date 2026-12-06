@@ -1199,3 +1199,436 @@ def probability_function_expectation(rng: random.Random) -> Problem:
         "R",
         check("discrete", function_space(formula, values), ["E"], mean, pairs),
     )
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# الدرس 8.3: التوزيع ذو الحدين
+
+# أوصاف التجربة: (السبب، السياق) بمحاولات وكرات؛ السبب «binomial» أو الشرط الوحيد الذي يخلّ به السياق
+SETUP_TEXT = {
+    "binomial": "ذات حدين",
+    "changing_p": "ليست ذات حدين: احتمال النجاح يتغير من محاولة لأخرى",
+    "not_fixed": "ليست ذات حدين: عدد المحاولات غير ثابت",
+    "many_outcomes": "ليست ذات حدين: نواتج المحاولة أكثر من نجاح وإخفاق",
+}
+
+
+def setup_cases() -> dict[str, tuple[tuple[str, dict[str, Any]], ...]]:
+    """كل حالة (نص التجربة، معطياتها للفحص) لكل سبب؛ يُختار السبب بالتساوي ثم حالته."""
+    coin = [
+        (f"تُرمى قطعة نقود {n} مرات، و$X$ عدد مرات ظهور الصورة.", {"trials": n, "outcomes": 2, "draw": None})
+        for n in range(3, 11)
+    ]
+    die = [
+        (f"يُرمى حجر نرد {n} مرات، و$X$ عدد مرات ظهور العدد {d}.", {"trials": n, "outcomes": 2, "draw": None})
+        for n in range(3, 9)
+        for d in range(1, 7)
+    ]
+    bags = [(r, b) for r in range(3, 8) for b in range(3, 8) if r != b]
+
+    def drawn(n: int, r: int, b: int, replace: bool) -> tuple[str, dict[str, Any]]:
+        how = "مع الإرجاع" if replace else "دون إرجاع"
+        return (
+            f"تُسحب {n} كرات {how} من كيس فيه {r} حمراء و{b} زرقاء، و$X$ عدد الحمراء.",
+            {"trials": n, "outcomes": 2, "draw": {"success": r, "total": r + b, "replace": replace}},
+        )
+
+    until = [
+        (f"يُرمى حجر نرد حتى يظهر العدد {d}، و$X$ عدد الرميات.", {"trials": None, "outcomes": 2, "draw": None})
+        for d in range(1, 7)
+    ] + [
+        (
+            f"تُسحب كرة مع الإرجاع من كيس فيه {r} حمراء و{b} زرقاء حتى تظهر الحمراء، و$X$ عدد السحبات.",
+            {"trials": None, "outcomes": 2, "draw": {"success": r, "total": r + b, "replace": True}},
+        )
+        for r, b in bags[:12]
+    ]
+    many = [
+        (f"يُرمى حجر نرد {n} مرات، و$X$ مجموع الأعداد الظاهرة.", {"trials": n, "outcomes": 6, "draw": None})
+        for n in range(2, 9)
+    ] + [
+        (f"يُرمى حجر نرد {n} مرات، و$X$ أكبر عدد ظاهر.", {"trials": n, "outcomes": 6, "draw": None})
+        for n in range(2, 9)
+    ]
+    return {
+        "binomial": (*coin, *die, *(drawn(n, r, b, True) for n in (2, 3, 4) for r, b in bags)),
+        "changing_p": tuple(drawn(n, r, b, False) for n in (2, 3, 4) for r, b in bags),
+        "not_fixed": tuple(until),
+        "many_outcomes": tuple(many),
+    }
+
+
+SETUP_CASES = setup_cases()
+
+
+@unit8("8.3", example=1)
+def binomial_or_not(rng: random.Random) -> Problem:
+    """التجربة ذات الحدين: عدد ثابت من المحاولات المستقلة، لكل منها ناتجان (نجاح وإخفاق) باحتمال نجاح ثابت؛ والسحب
+    دون إرجاع يغيّر الاحتمال بعد كل سحبة."""
+    reason = rng.choice(list(SETUP_CASES))
+    context, facts = rng.choice(SETUP_CASES[reason])
+    pool = tuple(("concept", other) for other in SETUP_TEXT if other != reason)
+    made = pick(reason, pool, SETUP_TEXT.__getitem__)
+    if made is None:  # نصوص الأسباب الأربعة مختلفة دائمًا
+        raise RuntimeError(reason)
+    explain = {
+        "binomial": "عدد المحاولات ثابت، ولكل محاولة ناتجان، والمحاولات مستقلة باحتمال نجاح ثابت",
+        "changing_p": "السحب دون إرجاع يغيّر عدد الكرات بعد كل سحبة، فلا يثبت احتمال الحمراء ولا تستقل المحاولات",
+        "not_fixed": "التجربة تستمر حتى أول نجاح، فعدد المحاولات غير معلوم مسبقًا",
+        "many_outcomes": "$X$ يسجّل العدد الظاهر نفسه لا عدد مرات نجاح، فلكل رمية ستة نواتج",
+    }[reason]
+    return make(
+        "8.3",
+        f"{context} حدد هل التجربة ذات حدين، وبرّر إجابتك.",
+        made,
+        (explain, f"فالتجربة {SETUP_TEXT[reason]}"),
+        "K",
+        check("binomial_setup", facts, ["kind"], reason, pool),
+        mcq_stem=f"{context} أي مما يأتي يصف التجربة؟",
+    )
+
+
+# تجارب ذات حدين: السياق بعدد المحاولات n والاحتمال p، ويعرّف X فيه
+BINOMIAL_CONTEXTS = (
+    "رمى لاعب {n} رميات حرة مستقلة يسجّل في كل منها باحتمال ${p}$، و$X$ عدد الناجحة منها.",
+    "زُرعت {n} بذور تنبت كل منها باحتمال ${p}$، و$X$ عدد النابتة منها.",
+    "اختيرت {n} قطع منتَجة، كل منها معيبة باحتمال ${p}$، و$X$ عدد المعيبة منها.",
+    "رمى رامٍ {n} رميات مستقلة يصيب الهدف في كل منها باحتمال ${p}$، و$X$ عدد الإصابات.",
+)
+BINOMIAL_P = (*(F(v, 10) for v in range(1, 10)), F(1, 4))
+
+
+def binomial_pmf(n: int, p: F, k: int) -> F:
+    return math.comb(n, k) * p**k * (1 - p) ** (n - k)
+
+
+def binomial_context(rng: random.Random, low: int, high: int) -> tuple[str, int, F]:
+    text = rng.choice(BINOMIAL_CONTEXTS)
+    n, p = rng.randint(low, high), rng.choice(BINOMIAL_P)
+    return text.replace("{p}", dec(p)).replace("{n}", str(n)), n, p
+
+
+def pmf_text(n: int, p: F, k: int) -> str:
+    """${}_{n}C_{k}(p)^{k}(q)^{n-k}$."""
+    q = 1 - p
+    return f"{{}}_{{{n}}}C_{{{k}}}({dec(p)})^{{{k}}}({dec(q)})^{{{n - k}}}"
+
+
+def rounded_pick(value: F, pool: Pairs, digits: int = 4) -> tuple[F, Pairs, Made] | None:
+    """الجواب والمشتتات مقرّبة لـ digits منزلة، والمشتتات تبعد عن الجواب وعن بعضها أربع وحدات من منزلته على الأقل."""
+    shown = half_up(value, digits)
+    if not F(1, 1000) <= shown <= F(999, 1000):  # احتمال يقرب من 0 أو 1 يُكتب أصفارًا أو 1 بعد التقريب
+        return None
+    unit = 10.0**-digits
+    pool = tuple((kind, half_up(v, digits)) for kind, v in pool)
+    pairs = choose_wrongs(shown, pool, apart=4 * unit, valid=lambda v: F(1, 1000) <= v <= F(999, 1000))
+    if pairs is None:
+        return None
+    made = pick(shown, pairs, lambda v: mathed(dec(v)), apart=4 * unit)
+    return (shown, pairs, made) if made else None
+
+
+def binomial_space(n: int, p: F) -> dict[str, Any]:
+    return {"n": n, "p": p}
+
+
+@unit8("8.3", example=2)
+def binomial_exactly(rng: random.Random) -> Problem:
+    """احتمال k نجاحًا بالضبط: ${}_{n}C_{k}\\,p^{k}q^{n-k}$."""
+
+    def build() -> tuple | None:
+        context, n, p = binomial_context(rng, 4, 8)
+        k = rng.randint(1, n - 1)
+        q = 1 - p
+        value = binomial_pmf(n, p, k)
+        pool = (
+            ("partial", p**k * q ** (n - k)),
+            ("swap", binomial_pmf(n, q, k)),
+            ("formula", math.comb(n, k) * p**k),
+            ("nearby", binomial_pmf(n, p, k + 1)),
+            ("nearby", binomial_pmf(n, p, k - 1)),
+        )
+        found = rounded_pick(value, pool)
+        return (context, n, p, k, value, *found) if found else None
+
+    context, n, p, k, value, shown, pairs, made = retry(build)
+    steps = (
+        f"$n={n}$، واحتمال النجاح $p={dec(p)}$، والإخفاق $q=1-p={dec(1 - p)}$",
+        f"$P(X={k})={pmf_text(n, p, k)}\\approx {dec(shown)}$",
+    )
+    return make(
+        "8.3",
+        f"{context} أوجد $P(X={k})$ {FOUR}.",
+        made,
+        steps,
+        "A",
+        check("binomial", binomial_space(n, p), ["eq", k], shown, pairs, digits=4),
+    )
+
+
+@unit8("8.3", example=2)
+def binomial_all_or_none(rng: random.Random) -> Problem:
+    """النجاح في كل المحاولات $p^{n}$، وفي لا شيء منها $q^{n}$."""
+
+    def build() -> tuple | None:
+        context, n, p = binomial_context(rng, 3, 8)
+        q, k = 1 - p, rng.choice([0, n])
+        value = p**n if k == n else q**n
+        pool = (
+            ("swap", q**n if k == n else p**n),
+            ("direction", 1 - value),
+            ("partial", p if k == n else q),
+            ("formula", n * (p if k == n else q) ** (n - 1)),
+        )
+        found = rounded_pick(value, pool)
+        return (context, n, p, k, value, *found) if found else None
+
+    context, n, p, k, value, shown, pairs, made = retry(build)
+    q = 1 - p
+    last = (
+        f"نجاح في المحاولات كلها: $P(X={n})=({dec(p)})^{{{n}}}\\approx {dec(shown)}$"
+        if k == n
+        else f"إخفاق في المحاولات كلها: $P(X=0)=({dec(q)})^{{{n}}}\\approx {dec(shown)}$"
+    )
+    return make(
+        "8.3",
+        f"{context} أوجد $P(X={k})$ {FOUR}.",
+        made,
+        (f"$n={n}$، و$p={dec(p)}$، و$q={dec(q)}$", last),
+        "K",
+        check("binomial", binomial_space(n, p), ["eq", k], shown, pairs, digits=4),
+    )
+
+
+def tail(n: int, p: F, test: Callable[[int], bool]) -> F:
+    return sum((binomial_pmf(n, p, k) for k in range(n + 1) if test(k)), F(0))
+
+
+def sum_text(ks: list[int]) -> str:
+    return "+".join(f"P(X={k})" for k in ks)
+
+
+@unit8("8.3", example=3)
+def binomial_at_least(rng: random.Random) -> Problem:
+    """احتمال حد أدنى من النجاحات: جمع احتمالات الحالات المتنافية التي يشملها."""
+
+    def build() -> tuple | None:
+        context, n, p = binomial_context(rng, 4, 8)
+        k = n - rng.randint(1, 2)
+        if any(half_up(binomial_pmf(n, p, j), 4) == 0 for j in range(k, n + 1)):  # حد يُكتب صفرًا بعد التقريب
+            return None
+        value = tail(n, p, lambda j: j >= k)
+        pool = (
+            ("partial", binomial_pmf(n, p, k)),
+            ("direction", tail(n, p, lambda j: j > k)),
+            ("swap", tail(n, p, lambda j: j <= k)),
+            ("formula", 1 - binomial_pmf(n, p, k)),
+        )
+        found = rounded_pick(value, pool)
+        return (context, n, p, k, value, *found) if found else None
+
+    context, n, p, k, value, shown, pairs, made = retry(build)
+    ks = list(range(k, n + 1))
+    parts = "+".join(f"{dec(half_up(binomial_pmf(n, p, j), 4))}" for j in ks)
+    steps = (
+        f"$X\\ge {k}$ يعني ${'$ أو $'.join(f'X={j}' for j in ks)}$، وهي حالات متنافية",
+        f"$P(X\\ge {k})={sum_text(ks)}$، وكل حد ${{}}_{{{n}}}C_{{j}}({dec(p)})^{{j}}({dec(1 - p)})^{{{n}-j}}$",
+        f"$P(X\\ge {k})\\approx {parts}\\approx {dec(shown)}$",
+    )
+    return make(
+        "8.3",
+        f"{context} أوجد $P(X\\ge {k})$ {FOUR}.",
+        made,
+        steps,
+        "A",
+        check("binomial", binomial_space(n, p), ["ge", k], shown, pairs, digits=4),
+    )
+
+
+# اختيار عشوائي من مجتمع كبير: السياق بالعدد n والنسبة المئوية، ويعرّف X فيه
+SAMPLE_CONTEXTS = (
+    "اختير {n} طالبًا عشوائيًا من مدرسة {pct}% من طلابها رياضيون، و$X$ عدد الرياضيين منهم.",
+    "اختير {n} مصباحًا عشوائيًا من إنتاج مصنع {pct}% منه معيب، و$X$ عدد المعيبة منها.",
+    "اختير {n} شخصًا عشوائيًا من مدينة يستعمل {pct}% من سكانها الحافلة، و$X$ عدد مستعمليها منهم.",
+)
+SAMPLE_SIZES = (12, 15, 20, 25, 30, 40, 50, 60, 80)
+SAMPLE_PERCENTS = (10, 15, 20, 25, 30, 35, 40, 45, 60, 65, 70, 75, 80, 85, 90)
+
+
+def sample_context(rng: random.Random) -> tuple[str, int, F]:
+    text = rng.choice(SAMPLE_CONTEXTS)
+    n, pct = rng.choice(SAMPLE_SIZES), rng.choice(SAMPLE_PERCENTS)
+    return text.replace("{pct}", str(pct)).replace("{n}", str(n)), n, F(pct, 100)
+
+
+@unit8("8.3", example=4)
+def binomial_mean(rng: random.Random) -> Problem:
+    """القيمة المتوقعة لتوزيع ذي حدين: $\\mu=np$."""
+
+    def build() -> tuple | None:
+        context, n, p = sample_context(rng)
+        value = n * p
+        pool = (
+            ("swap", n * (1 - p)),
+            ("formula", n * p * (1 - p)),
+            ("partial", p),
+            ("concept", F(n, 2)),
+        )
+        pairs = choose_wrongs(value, pool)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(dec(v)))
+        return (context, n, p, value, pairs, made) if made else None
+
+    context, n, p, value, pairs, made = retry(build)
+    steps = (
+        f"اختيار عشوائي مستقل من مجتمع كبير: تجربة ذات حدين بـ $n={n}$ و$p={dec(p)}$",
+        f"$\\mu=np={n}\\times{dec(p)}={dec(value)}$",
+    )
+    return make(
+        "8.3",
+        f"{context} أوجد القيمة المتوقعة $E(X)$.",
+        made,
+        steps,
+        "K",
+        check("binomial", binomial_space(n, p), ["E"], value, pairs),
+    )
+
+
+@unit8("8.3", example=4)
+def binomial_variance(rng: random.Random) -> Problem:
+    """تباين توزيع ذي حدين: $\\sigma^{2}=npq$."""
+
+    def build() -> tuple | None:
+        context, n, p = sample_context(rng)
+        q = 1 - p
+        value = n * p * q
+        pool = (("partial", n * p), ("swap", n * q), ("coefficient", p * q), ("square", n * p * p))
+        pairs = choose_wrongs(value, pool)
+        if pairs is None:
+            return None
+        made = pick(value, pairs, lambda v: mathed(dec(v)))
+        return (context, n, p, value, pairs, made) if made else None
+
+    context, n, p, value, pairs, made = retry(build)
+    steps = (
+        f"$n={n}$، و$p={dec(p)}$، و$q=1-p={dec(1 - p)}$",
+        f"$\\sigma^{{2}}=npq={n}\\times{dec(p)}\\times{dec(1 - p)}={dec(value)}$",
+    )
+    return make(
+        "8.3",
+        f"{context} أوجد تباين $X$.",
+        made,
+        steps,
+        "A",
+        check("binomial", binomial_space(n, p), ["Var"], value, pairs),
+    )
+
+
+@unit8("8.3", example=4)
+def binomial_standard_deviation(rng: random.Random) -> Problem:
+    """الانحراف المعياري لتوزيع ذي حدين: $\\sigma=\\sqrt{npq}$ مقرَّبًا."""
+
+    def build() -> tuple | None:
+        context, n, p = sample_context(rng)
+        q = 1 - p
+        sigma = half_up(F(math.sqrt(n * p * q)), 2)
+        pool = (
+            ("square", half_up(n * p * q, 2)),
+            ("partial", half_up(F(math.sqrt(n * p)), 2)),
+            ("swap", half_up(F(math.sqrt(n * q)), 2)),
+            ("formula", half_up(F(math.sqrt(p * q)), 2)),
+        )
+        pairs = choose_wrongs(sigma, pool, apart=0.02)
+        if pairs is None:
+            return None
+        made = pick(sigma, pairs, lambda v: mathed(dec(v)), apart=0.02)
+        return (context, n, p, sigma, pairs, made) if made else None
+
+    context, n, p, sigma, pairs, made = retry(build)
+    q = 1 - p
+    steps = (
+        f"$\\sigma^{{2}}=npq={n}\\times{dec(p)}\\times{dec(q)}={dec(n * p * q)}$",
+        f"$\\sigma=\\sqrt{{{dec(n * p * q)}}}\\approx {dec(sigma)}$",
+    )
+    return make(
+        "8.3",
+        f"{context} أوجد $\\sigma$ {HUNDREDTH}.",
+        made,
+        steps,
+        "R",
+        check("binomial", binomial_space(n, p), ["SD"], sigma, pairs, digits=2),
+    )
+
+
+@unit8("8.3", example=5)
+def binomial_at_most(rng: random.Random) -> Problem:
+    """احتمال حد أقصى من النجاحات: جمع احتمالات القيم من 0 إلى الحد."""
+
+    def build() -> tuple | None:
+        context, n, p = binomial_context(rng, 6, 10)
+        k = rng.randint(1, 2)
+        if any(half_up(binomial_pmf(n, p, j), 4) == 0 for j in range(k + 1)):  # حد يُكتب صفرًا بعد التقريب
+            return None
+        value = tail(n, p, lambda j: j <= k)
+        pool = (
+            ("direction", tail(n, p, lambda j: j < k)),
+            ("partial", binomial_pmf(n, p, k)),
+            ("swap", tail(n, p, lambda j: j >= k)),
+            ("formula", 1 - tail(n, p, lambda j: j <= k)),
+        )
+        found = rounded_pick(value, pool)
+        return (context, n, p, k, value, *found) if found else None
+
+    context, n, p, k, value, shown, pairs, made = retry(build)
+    ks = list(range(k + 1))
+    parts = "+".join(dec(half_up(binomial_pmf(n, p, j), 4)) for j in ks)
+    steps = (
+        f"$X\\le {k}$ يعني ${'$ أو $'.join(f'X={j}' for j in ks)}$",
+        f"$P(X\\le {k})={sum_text(ks)}\\approx {parts}\\approx {dec(shown)}$",
+    )
+    return make(
+        "8.3",
+        f"{context} أوجد $P(X\\le {k})$ {FOUR}.",
+        made,
+        steps,
+        "R",
+        check("binomial", binomial_space(n, p), ["le", k], shown, pairs, digits=4),
+    )
+
+
+@unit8("8.3", example=5)
+def binomial_at_least_complement(rng: random.Random) -> Problem:
+    """احتمال حد أدنى صغير بالمتممة: $P(X\\ge k)=1-P(X<k)$."""
+
+    def build() -> tuple | None:
+        context, n, p = binomial_context(rng, 6, 10)
+        k = rng.randint(1, 2)
+        if any(half_up(binomial_pmf(n, p, j), 4) == 0 for j in range(k)):  # حد يُكتب صفرًا بعد التقريب
+            return None
+        value = tail(n, p, lambda j: j >= k)
+        pool = (
+            ("swap", tail(n, p, lambda j: j < k)),
+            ("direction", tail(n, p, lambda j: j > k)),
+            ("partial", 1 - binomial_pmf(n, p, 0)) if k == 2 else ("partial", binomial_pmf(n, p, 1)),
+            ("formula", binomial_pmf(n, p, k)),
+            ("concept", 1 - binomial_pmf(n, p, k)),
+        )
+        found = rounded_pick(value, pool)
+        return (context, n, p, k, value, *found) if found else None
+
+    context, n, p, k, value, shown, pairs, made = retry(build)
+    below = list(range(k))
+    parts = "+".join(dec(half_up(binomial_pmf(n, p, j), 4)) for j in below)
+    steps = (
+        f"المتممة أقصر: $P(X\\ge {k})=1-P(X<{k})=1-({sum_text(below)})$",
+        f"$P(X\\ge {k})\\approx 1-({parts})\\approx {dec(shown)}$",
+    )
+    return make(
+        "8.3",
+        f"{context} أوجد $P(X\\ge {k})$ {FOUR}.",
+        made,
+        steps,
+        "R",
+        check("binomial", binomial_space(n, p), ["ge", k], shown, pairs, digits=4),
+    )

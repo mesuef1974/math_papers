@@ -781,6 +781,11 @@ def discrete_expected(c):
     dist = {}
     for value, p in discrete_outcomes(c["space"]):
         dist[value] = dist.get(value, Fraction(0)) + p
+    return distribution_answer(dist, c)
+
+
+def distribution_answer(dist, c):
+    """المطلوب في c["ask"] من توزيع {قيمة: احتمال} مجموعه 1."""
     assert sum(dist.values()) == 1 and all(0 <= p <= 1 for p in dist.values()), dist
     op, *args = c["ask"]
     if op in EVENTS:
@@ -810,12 +815,54 @@ def discrete_agrees(expected, got, digits):
     return abs(float(got) - float(expected)) <= 0.5 * 10**-digits + 1e-12
 
 
-def assert_discrete(c):
-    """الجواب من فضاء التجربة المعدود يطابق القيمة المضبوطة (أو المقرَّبة بنصف وحدة من منزلتها)، ولا يطابقها مشتتّ."""
-    expected = discrete_expected(c)
+def assert_expected(expected, c):
     assert discrete_agrees(expected, c["value"], c["digits"]), (expected, c["value"])
     for wrong in c["wrongs"]:
         assert not discrete_agrees(expected, wrong, c["digits"]), (expected, wrong)
+
+
+def assert_discrete(c):
+    """الجواب من فضاء التجربة المعدود يطابق القيمة المضبوطة (أو المقرَّبة بنصف وحدة من منزلتها)، ولا يطابقها مشتتّ."""
+    assert_expected(discrete_expected(c), c)
+
+
+def binomial_distribution(n, p):
+    """توزيع عدد النجاحات: لعدد محاولات صغير بعدّ كل تسلسلات النجاح والإخفاق ($2^n$) وضرب احتمالاتها، لا بالتوافيق؛
+    ولعدد كبير بالتوافيق (مسار غير $np$ و$npq$ في التوقع والتباين)."""
+    p = Fraction(p)
+    if n > 12:
+        return {k: math.comb(n, k) * p**k * (1 - p) ** (n - k) for k in range(n + 1)}
+    dist = {}
+    for hits in itertools.product((1, 0), repeat=n):
+        k = sum(hits)
+        dist[k] = dist.get(k, Fraction(0)) + p**k * (1 - p) ** (n - k)
+    return dist
+
+
+def assert_binomial(c):
+    assert_expected(distribution_answer(binomial_distribution(c["space"]["n"], c["space"]["p"]), c), c)
+
+
+def assert_binomial_setup(c):
+    """سبب الحكم من معطيات التجربة: عدد المحاولات معلوم أم لا، ونواتج المحاولة، وثبات احتمال النجاح بعدّ الكرات بعد
+    سحب حمراء (مع الإرجاع أو دونه)."""
+    space = c["space"]
+    draw = space["draw"]
+    constant = True
+    if draw is not None:
+        red, total = draw["success"], draw["total"]
+        after = (red, total) if draw["replace"] else (red - 1, total - 1)
+        constant = Fraction(*after) == Fraction(red, total)
+    if space["trials"] is None:
+        reason = "not_fixed"
+    elif space["outcomes"] != 2:
+        reason = "many_outcomes"
+    elif not constant:
+        reason = "changing_p"
+    else:
+        reason = "binomial"
+    assert c["value"] == reason, (c["value"], reason)
+    assert reason not in c["wrongs"]
 
 
 def samples(low, high, count=801):
@@ -2408,6 +2455,8 @@ CHECKS = {
     "complex_scalar": assert_complex_scalar,
     "random_variable": assert_random_variable,
     "discrete": assert_discrete,
+    "binomial": assert_binomial,
+    "binomial_setup": assert_binomial_setup,
 }
 
 
@@ -2834,7 +2883,7 @@ def test_grade12_second_semester_has_generators_for_units_four_to_eight():
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
     unit_seven = {"7.1", "7.2", "7.3", "7.4"}
-    unit_eight = {"8.1", "8.2"}
+    unit_eight = {"8.1", "8.2", "8.3"}
     assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven | unit_eight
 
 
