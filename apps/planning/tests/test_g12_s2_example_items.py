@@ -30,10 +30,12 @@ def lesson_examples() -> list[tuple[str, int]]:
 EXAMPLES = lesson_examples()
 
 
-def test_units_four_and_five_examples_are_all_covered():
+def test_units_four_to_six_examples_are_all_covered():
     covered = {lesson for lesson, _ in EXAMPLES}
     assert {"4.1", "4.2", "4.3", "4.4", "4.5", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6"} <= covered
-    assert ("5.1", 6) in EXAMPLES
+    assert {"6.1", "6.2", "6.3", "6.4"} <= covered
+    assert ("5.1", 6) in EXAMPLES and ("6.1", 6) in EXAMPLES
+    assert ("6.3", 5) not in EXAMPLES  # مثال إثرائي في الخطة الفصلية
 
 
 def fits_with_retries(lesson: str, example: int, variant: int, seed: int) -> bool:

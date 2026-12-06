@@ -39,6 +39,8 @@ SYMBOLS = {
     "ne": "≠",
     "neq": "≠",
     "approx": "≈",
+    "langle": "⟨",
+    "rangle": "⟩",
     "in": "∈",
     "ldots": "…",
     "dots": "…",

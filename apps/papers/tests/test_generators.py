@@ -1,5 +1,6 @@
 """كل جواب يُتحقق منه عدديًا بطريقة مستقلة عن طريقة بنائه، عبر بذور كثيرة."""
 
+import cmath
 import dataclasses
 import functools
 import itertools
@@ -422,6 +423,149 @@ def assert_implicit_ode(c):
     assert all(abs(along(px, py)) < 1e-12 and abs(slope(px, py)) > 1e-6 for px, py in grid)
     for wrong in c["wrongs"]:
         assert any(abs(flow(wrong)(px, py)) > 1e-6 for px, py in grid), wrong
+
+
+# الوحدة 6 من الثاني عشر ف2 (المتجهات): المعطيات كما كُتبت في السؤال، والحساب هنا بطريق غير طريق المولّد: الزاوية من
+# atan2 (والمولّد بمعكوس جيب التمام أو الظل وربع المتجه)، والمركبتان من المقدار والزاوية بـ cmath.rect، والضرب القياسي
+# بمتطابقة الاستقطاب، والاتجاه الجغرافي «زاوية من محور نحو آخر» بمتجهي وحدة المحورين (والمولّد بزاوية الاتجاه مع الشرق)،
+# ومتجه الوحدة والمتجه بمقدار معلوم والمتجه العمودي بخواصها لا بقسمة. القيمة المقرَّبة تُقبل بنصف وحدة من منزلتها،
+# وكل مشتتّ يبعد عن القيمة المحسوبة نصف وحدة على الأقل (والمضبوط بـ 1e-6).
+AXIS_UNITS = {"north": (0, 1), "east": (1, 0), "south": (0, -1), "west": (-1, 0)}
+
+
+def fv(value):
+    return float(sp.N(value, 30))
+
+
+def floats(values):
+    return tuple(fv(p) for p in values)
+
+
+def leg_vector(speed, start, toward, angle):
+    """«angle درجة من start نحو toward»: جيب تمام الزاوية على المحور الأول وجيبها على الثاني."""
+    turn = math.radians(angle)
+    return tuple(
+        speed * (math.cos(turn) * p + math.sin(turn) * q)
+        for p, q in zip(AXIS_UNITS[start], AXIS_UNITS[toward], strict=True)
+    )
+
+
+def resolved(c):
+    """المتجه الذي يسأل عنه السؤال: معطى، أو تركيب خطي من معطيات، أو مجموع سرعات باتجاهاتها الجغرافية."""
+    if "terms" in c:
+        size = len(c["terms"][0][1])
+        return tuple(sum(k * fv(u[i]) for k, u in c["terms"]) for i in range(size))
+    if "legs" in c:
+        return tuple(map(sum, zip(*(leg_vector(*leg) for leg in c["legs"]), strict=True)))
+    return floats(c["vector"])
+
+
+def vector_tolerances(c):
+    """(قبول الجواب، أدنى بعد للمشتتّ): مضبوط، أو نصف وحدة من منزلة التقريب."""
+    if c["digits"] is None:
+        return 1e-9, 1e-6
+    half = 0.5 * 10 ** -c["digits"]
+    return half + 1e-9, half - 1e-9
+
+
+def as_floats(value):
+    return floats(value) if isinstance(value, list) else (fv(value),)
+
+
+def assert_vector_value(got, c):
+    """الجواب يطابق المحسوب (عددًا أو مركبات)، وكل مشتتّ يبعد عنه؛ والمشتتّ متجهًا لجواب عددي يخالفه بنوعه."""
+    accept, apart = vector_tolerances(c)
+    got = got if isinstance(got, tuple) else (got,)
+    value = as_floats(c["value"])
+    assert len(value) == len(got), (got, c["value"])
+    assert max(abs(g - v) for g, v in zip(got, value, strict=True)) <= accept, (got, c["value"])
+    for wrong in c["wrongs"]:
+        found = as_floats(wrong)
+        assert len(found) != len(got) or max(abs(g - w) for g, w in zip(got, found, strict=True)) >= apart, (
+            wrong
+        )
+
+
+def cross_size(u, v):
+    if len(u) == 2:
+        return abs(u[0] * v[1] - u[1] * v[0])
+    return math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+
+
+def assert_vector(c):
+    """جواب متجه أو نقطة: المركبات من المعطيات، أو خاصية يحققها الجواب وحده (الوحدة والمقدار المعلوم والتعامد)."""
+    if c["op"] in ("unit", "with_magnitude", "perpendicular"):
+        base = floats(c["vector"])
+        size = c.get("size", 1)
+
+        def holds(w):
+            w = as_floats(w)
+            product = sum(a * b for a, b in zip(w, base, strict=True))
+            if c["op"] == "perpendicular":
+                return abs(product) < 1e-9
+            # المقدار |size| والضرب القياسي size·|base|: موازٍ للأصل باتجاهه (أو بعكسه للسالب)
+            return abs(math.hypot(*w) - abs(size)) < 1e-9 and abs(product - size * math.hypot(*base)) < 1e-9
+
+        assert holds(c["value"]), c["value"]
+        for wrong in c["wrongs"]:
+            assert not holds(wrong), wrong
+        return
+    if c["op"] == "segment":
+        got = tuple(b - a for a, b in zip(floats(c["start"]), floats(c["end"]), strict=True))
+    elif c["op"] == "endpoint":  # القطعة من C إلى الجواب تكافئ القطعة من A إلى B
+        got = tuple(
+            s + (b - a) for a, b, s in zip(floats(c["A"]), floats(c["B"]), floats(c["C"]), strict=True)
+        )
+    elif c["op"] == "parallelogram":  # الانتقال من طرف u المرسوم من P إلى الرأس المقابل هو v
+        tip = tuple(p + a for p, a in zip(floats(c["P"]), floats(c["u"]), strict=True))
+        got = tuple(t + b for t, b in zip(tip, floats(c["v"]), strict=True))
+    elif c["op"] == "polar":
+        point = cmath.rect(c["r"], math.radians(c["angle"]))
+        got = (point.real, point.imag)
+    else:  # combination و heading
+        got = resolved(c)
+    assert_vector_value(got, c)
+
+
+def assert_vector_scalar(c):
+    """جواب عددي: مقدار أو زاوية أو ضرب قياسي أو مسافة، أو قيمة مجهول تجعل المتجهين متعامدين."""
+    op = c["op"]
+    if op == "perpendicular_k":
+        k = sp.Symbol("k")
+
+        def residual(value):
+            return sum(sp.sympify(a).subs(k, value) * b for a, b in zip(c["u"], c["v"], strict=True))
+
+        assert residual(c["value"]) == 0, c["value"]
+        for wrong in c["wrongs"]:
+            assert residual(wrong) != 0, wrong
+        return
+    if op == "distance":
+        got = math.dist(floats(c["start"]), floats(c["end"]))
+    elif op == "magnitude":
+        got = math.hypot(*resolved(c))
+    elif op == "direction":
+        v = resolved(c)
+        got = math.degrees(math.atan2(v[1], v[0])) % 360
+    elif op == "dot":
+        u, v = floats(c["u"]), floats(c["v"])
+        total = math.hypot(*(a + b for a, b in zip(u, v, strict=True)))
+        gap = math.hypot(*(a - b for a, b in zip(u, v, strict=True)))
+        got = (total**2 - gap**2) / 4
+    elif op == "angle":
+        u, v = floats(c["u"]), floats(c["v"])
+        got = math.degrees(math.atan2(cross_size(u, v), sum(a * b for a, b in zip(u, v, strict=True))))
+    elif op == "axis_angle":
+        v, axis = resolved(c), c["axis"]
+        got = math.degrees(math.atan2(math.hypot(*(p for i, p in enumerate(v) if i != axis)), v[axis]))
+    elif op == "heading_component":
+        east, north = resolved(c)
+        got = c["hours"] * {"north": north, "east": east, "west": -east}[c["axis"]]
+    elif op == "third_angle":  # متجه وحدة بجيبي تمام الزاويتين المعطاتين والثالث بإشارته، وزاويته مع محور z
+        ca, cb = math.cos(math.radians(c["alpha"])), math.cos(math.radians(c["beta"]))
+        cz = c["sense"] * math.sqrt(1 - ca**2 - cb**2)
+        got = math.degrees(math.atan2(math.hypot(ca, cb), cz))
+    assert_vector_value(got, c)
 
 
 def samples(low, high, count=801):
@@ -2008,6 +2152,8 @@ CHECKS = {
     "displacement_from_acceleration": assert_displacement_from_acceleration,
     "ode": assert_ode,
     "implicit_ode": assert_implicit_ode,
+    "vector": assert_vector,
+    "vector_scalar": assert_vector_scalar,
 }
 
 
@@ -2427,11 +2573,13 @@ def test_every_tested_lesson_has_a_generator():
     assert available_lessons() == set(tested.split())
 
 
-def test_grade12_second_semester_has_generators_for_units_four_and_five():
-    """الوحدة 4 (التكامل غير المحدود) ثم الوحدة 5 (التكامل المحدد وتطبيقاته)؛ دروس الوحدات بعدها تُضاف هنا مع صيغها."""
+def test_grade12_second_semester_has_generators_for_units_four_to_six():
+    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات)؛ دروس الوحدات بعدها تُضاف هنا
+    مع صيغها."""
     unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
-    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five
+    unit_six = {"6.1", "6.2", "6.3", "6.4"}
+    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six
 
 
 @pytest.mark.parametrize("course", [DEFAULT_COURSE, GRADE12_S2_SLUG])

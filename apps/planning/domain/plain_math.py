@@ -42,6 +42,8 @@ SYMBOLS = {
     "to": "→",
     "rightarrow": "→",
     "approx": "≈",
+    "langle": "⟨",
+    "rangle": "⟩",
     "sim": "~",
     "circ": "°",
     "angle": "∠",
