@@ -155,6 +155,7 @@ export interface Paper {
   is_forecast: boolean;
   level_marks: Partial<Record<Level, number>>;
   level_counts: Partial<Record<Level, number>>;
+  bundle_title?: string; // لأوراق الحزمة: عنوان غلافها وتذييلها من فصل مقرر جدولها، يختمه الخادم
   questions: Question[];
   level: Level | "";
 }

@@ -15,11 +15,12 @@ const props = defineProps<{
   showKey: boolean;
 }>();
 
-const BUNDLE_TITLE = "حزمة أوراق العمل: كل دروس الفصل الأول";
+// عنوان الغلاف والتذييل يختمه الخادم على أوراق الحزمة من فصل مقرر جدولها (services.bundle_title)، لا نص ثابت هنا
+const title = computed(() => props.papers[0]?.bundle_title ?? "");
 const total = computed(() => props.plan.reduce((sum, entry) => sum + entry.count, 0));
 const coverHeader = computed<PaperHeaderData>(() => ({
   ...props.header(props.papers[0]),
-  title: BUNDLE_TITLE,
+  title: title.value,
   minutes: null,
   totalMarks: 0,
   instructions: "",
@@ -29,7 +30,7 @@ const coverHeader = computed<PaperHeaderData>(() => ({
 // تذييل الحزمة الجاري واحد لكل صفحاتها؛ أوراقها لا تضبطه (runningFooter=false).
 watchEffect(() => {
   if (typeof document === "undefined") return;
-  document.documentElement.style.setProperty("--print-footer", JSON.stringify(BUNDLE_TITLE));
+  document.documentElement.style.setProperty("--print-footer", JSON.stringify(title.value));
 });
 
 function levelsLabel(levels: BundleEntry["levels"]): string {

@@ -11,6 +11,14 @@ GRADE12_S2_SLUG = "g12-sci-s2"
 GRADE10_SLUG = "g10-s1"
 
 
+# اسم الفصل الدراسي (Course.semester من 1 إلى 3) كما يُكتب في التقويم وغلاف حزمة أوراق العمل
+TERM_NAMES = {1: "الفصل الأول", 2: "الفصل الثاني", 3: "الفصل الثالث"}
+
+
+def term_label(semester: int) -> str:
+    return TERM_NAMES.get(semester, f"الفصل {semester}")
+
+
 def grade_label(grade: int, track: str = "") -> str:
     """سطر الصف في ترويسة الورقة وغلافها وتذييلها، من مقرر الورقة لا من ملف طباعة المعلم."""
     return f"الصف {grade}: المسار {track}" if track else f"الصف {grade}"

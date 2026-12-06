@@ -15,7 +15,6 @@ from apps.core.models import AuditLog
 from apps.papers.word import ooxml
 from apps.papers.word.builder import (
     BOOK_NOTE,
-    BUNDLE_COVER_TITLE,
     COPYRIGHT_NAME,
     COPYRIGHT_PHONE,
     FORECAST_NOTE,
@@ -344,8 +343,8 @@ def parts_of(data: bytes) -> dict[str, bytes]:
     return {name: archive.read(name) for name in archive.namelist()}
 
 
-def bundle_payload(client, lessons=("1.1", "1.2", "3.1"), **options):
-    slug = client.get("/api/v1/blueprints").json()[0]["slug"]
+def bundle_payload(client, lessons=("1.1", "1.2", "3.1"), slug="", **options):
+    slug = slug or client.get("/api/v1/blueprints").json()[0]["slug"]
     plan = [
         entry
         for entry in client.get("/api/v1/papers/bundle-plan", {"blueprint": slug}).json()
@@ -451,18 +450,50 @@ def test_bundle_docx_has_cover_index_every_sheet_and_keys_last(client):
     assert len(doc.sections) == 1
     cells = [cell.text for table in doc.tables for row in table.rows for cell in row.cells]
     text = "\n".join(p.text for p in doc.paragraphs) + "\n".join(cells)
-    assert BUNDLE_COVER_TITLE in text and "الفهرس" in text and "رقم الحزمة 9" in text
+    title = payload["papers"][0]["bundle_title"]
+    assert title == "حزمة أوراق العمل: كل دروس الفصل الأول"  # جدول الثاني عشر ف1
+    assert title in text and "الفهرس" in text and "رقم الحزمة 9" in text
     for entry, paper in zip(payload["bundle"]["plan"], payload["papers"], strict=True):
         assert entry["title"] in cells and entry["lesson"] in cells
         assert paper["title"] in cells
     assert "النموذج" not in cells  # الحزمة ليست نماذج أ/ب: لا خانة «النموذج» في الترويسات
     assert cells.count("انتهت الأسئلة") == len(payload["papers"])
     footer = parts_of(build_docx(payload))["word/footer1.xml"].decode("utf-8")
-    assert BUNDLE_COVER_TITLE in footer
+    assert title in footer
     keyed = Document(io.BytesIO(build_docx({**payload, "show_key": True})))
     assert len(keyed.sections) == 2
     keys = [c.text for t in keyed.tables for r in t.rows for c in r.cells if c.text.startswith("مفتاح الحل")]
     assert len(keys) == len(payload["papers"])
+
+
+def test_s2_bundle_word_cover_and_footer_follow_its_course_term_stamped_by_the_server(client):
+    """حزمة 12 علمي ف2: «كل دروس الفصل الثاني» في غلاف Word وتذييله الجاري. والعنوان يختمه الخادم من جدول الحزمة،
+    فعنوان «الفصل الأول» يرسله العميل على أوراقها لا يصل إلى الملف."""
+    import time
+
+    from apps.knowledge.services import load_all
+
+    load_all()
+    s2 = "حزمة أوراق العمل: كل دروس الفصل الثاني"
+    payload = bundle_payload(client, ("4.1", "4.2"), slug="g12-sci-s2-2026-27-forecast")
+    assert [p["bundle_title"] for p in payload["papers"]] == [s2, s2]
+    forged = [{**p, "bundle_title": "حزمة أوراق العمل: كل دروس الفصل الأول"} for p in payload["papers"]]
+    res = create(client, {**payload, "papers": forged})
+    assert res.status_code == 202, res.content
+    job = res.json()
+    for _ in range(300):
+        status = client.get(f"/api/v1/pdf/{job['id']}").json()
+        if status["status"] in ("done", "error"):
+            break
+        time.sleep(0.1)
+    assert status["status"] == "done", status
+    data = b"".join(client.get(f"/api/v1/pdf/{job['id']}/file").streaming_content)
+    doc = Document(io.BytesIO(data))
+    cells = [cell.text for table in doc.tables for row in table.rows for cell in row.cells]
+    text = "\n".join(p.text for p in doc.paragraphs) + "\n".join(cells)
+    footer = parts_of(data)["word/footer1.xml"].decode("utf-8")
+    assert s2 in text and s2 in footer
+    assert "الفصل الأول" not in text and "الفصل الأول" not in footer
 
 
 def test_docx_api_accepts_bundle_and_names_the_file(client):
