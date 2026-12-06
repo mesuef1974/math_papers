@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import PaperHeader from "@/components/PaperHeader.vue";
+import SheetCode from "@/components/SheetCode.vue";
 import type { Paper } from "@/stores/papers";
 import type { PaperHeaderData } from "@/stores/print";
+import type { SheetCodeData } from "@/types/lessonPackage";
 
 // ورقة تظليل للأسئلة الموضوعية في صفحة واحدة: صف لكل سؤال ودائرة لكل خيار. answers=true تُظهر مفتاحها مظلَّلًا.
-const props = withDefaults(defineProps<{ paper: Paper; header: PaperHeaderData; answers?: boolean }>(), {
-  answers: false,
-});
+// نسخة الطالب المسمّاة (M7.1 ب3): اسمه في ترويستها المختصرة وشعبته تحتها بلا خانات فارغة ولا رقم قيد، ورمز ورقته
+// `code` بعد الشبكة (ما تقرؤه الكاميرا)؛ و`answer_sheet` في Word بالقاعدة نفسها.
+const props = withDefaults(
+  defineProps<{ paper: Paper; header: PaperHeaderData; answers?: boolean; code?: SheetCodeData }>(),
+  { answers: false, code: undefined },
+);
 const LABELS = ["A", "B", "C", "D"];
 const DOTS = "....................";
 
@@ -22,7 +27,10 @@ const title = computed(() => `${props.answers ? "مفتاح ورقة الإجا�
 <template>
   <article v-if="rows.length" class="sheet answer-sheet" :class="{ key: answers }">
     <PaperHeader :header="{ ...header, title, instructions: '' }" compact />
-    <div v-if="!answers" class="student">
+    <div v-if="!answers && header.student" class="student" data-test="answer-sheet-named">
+      <span>الشعبة: {{ header.section }}</span>
+    </div>
+    <div v-else-if="!answers" class="student">
       <span class="grow">اسم الطالب: {{ DOTS }}{{ DOTS }}</span>
       <span>الشعبة: {{ header.section || DOTS }}</span>
       <span>الرقم: {{ DOTS }}</span>
@@ -52,6 +60,7 @@ const title = computed(() => `${props.answers ? "مفتاح ورقة الإجا�
       <span>{{ rows.length }} سؤالًا موضوعيًا</span>
       <span>رقم النموذج {{ paper.seed }}</span>
     </footer>
+    <SheetCode v-if="code && !answers" class="sheet-code-end" :code="code.code" :qr="code.qr" />
   </article>
 </template>
 
@@ -106,9 +115,18 @@ const title = computed(() => `${props.answers ? "مفتاح ورقة الإجا�
   background: var(--color-ink);
   color: var(--color-on-brand);
 }
+/* رمز ورقة الطالب عند طرف السطر بعد التذييل، كرمز ورقته */
+.sheet-code-end {
+  margin-block-start: var(--space-3);
+  margin-inline-start: auto;
+}
 @media print {
   .sheet {
     break-before: page;
+  }
+  .sheet-code-end {
+    break-before: avoid;
+    break-inside: avoid;
   }
   .filled {
     print-color-adjust: exact;

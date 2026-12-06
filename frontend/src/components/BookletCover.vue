@@ -76,7 +76,7 @@ const rules = computed(() => [
       <div><dt>الدرجة الكلية</dt><dd>{{ header.totalMarks }} درجة</dd></div>
       <div v-if="header.date"><dt>التاريخ</dt><dd><bdi dir="ltr">{{ header.date }}</bdi></dd></div>
     </dl>
-    <p class="student">اسم الطالب: {{ DOTS }}</p>
+    <p class="student">اسم الطالب: {{ header.student || DOTS }}</p>
     <p class="student">الشعبة: {{ header.section || DOTS.slice(0, 16) }}</p>
     <div class="notes">
       <strong>ملاحظات:</strong>

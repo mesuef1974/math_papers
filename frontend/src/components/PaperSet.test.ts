@@ -165,4 +165,38 @@ describe("PaperSet", () => {
     expect(keys.map((k) => NAMES.some((name) => k.text().includes(name)))).toEqual([false, false]);
     expect(wrapper.findAll(".answer-key [data-test='sheet-code']")).toHaveLength(0);
   });
+
+  it("نسخ التجريبي: الاسم على الغلاف وورقة تظليل كل نسخة باسمه ورمزه، ومع مفتاح كل نموذج مفتاح ورقة إجابته (M7.1 ب3)", () => {
+    const NAMES = ["سالم المري", "مريم الكواري"];
+    const codes = ["A", "B"].map((form, i) => ({
+      code: `3/E/21/${form}/${i + 7}/a1b2c3d4e5f6/0f1e2d3c4b5a:${"D".repeat(22)}`,
+      qr: ["101", "010", "101"],
+    }));
+    const wrapper = mount(PaperSet, {
+      props: {
+        papers: [paper("A"), paper("B")],
+        header: (p: Paper) => ({ ...header(p), section: "10/3" }),
+        showKey: false,
+        bubble: true,
+        students: NAMES,
+        codes,
+        keys: [paper("A"), paper("B")],
+      },
+    });
+    const covers = wrapper.findAll(".sheet:not(.answer-key):not(.answer-sheet) p.student");
+    expect(covers.filter((p) => p.text().startsWith("اسم الطالب")).map((p) => p.text())).toEqual(
+      NAMES.map((name) => `اسم الطالب: ${name}`),
+    );
+    const sheets = wrapper.findAll(".answer-sheet:not(.key)");
+    expect(sheets).toHaveLength(2);
+    expect(sheets.map((s) => s.find("[data-test='sheet-code'] figcaption").text())).toEqual(codes.map((c) => c.code));
+    expect(sheets.map((s) => NAMES.findIndex((name) => s.text().includes(name)))).toEqual([0, 1]);
+    // بلا خانات فارغة ولا رقم قيد: الشعبة وحدها تحت الترويسة
+    expect(sheets.map((s) => s.find("[data-test='answer-sheet-named']").text())).toEqual(["الشعبة: 10/3", "الشعبة: 10/3"]);
+    expect(sheets.some((s) => s.text().includes("الرقم:"))).toBe(false);
+    const keySheets = wrapper.findAll(".answer-sheet.key");
+    expect(keySheets).toHaveLength(2);
+    expect(keySheets.some((s) => s.find("[data-test='sheet-code']").exists())).toBe(false);
+    expect(keySheets.map((s) => NAMES.some((name) => s.text().includes(name)))).toEqual([false, false]);
+  });
 });

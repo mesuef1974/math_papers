@@ -66,6 +66,20 @@ def test_saved_copy_code_identifies_paper_form_student_and_print():
             sheet_code.encode(bad)
 
 
+def test_saved_exam_copy_code_shares_the_copy_layout():
+    """نسخة الاختبار التجريبي (M7.1 ب3): تخطيط النسخ نفسه برمز نوعها E، ورموز القصير `3/Q` كما هي."""
+    exam = replace(COPY, kind="exam")
+    code = sheet_code.encode(exam)
+    assert code.rsplit(":", 1)[0] == f"3/E/17/B/987/{GENERATOR}/{DIGEST}"
+    assert sheet_code.decode(code) == exam
+    assert sheet_code.encode(COPY).rsplit(":", 1)[0] == f"3/Q/17/B/987/{GENERATOR}/{DIGEST}"
+    with pytest.raises(InvalidSheetCodeError):
+        sheet_code.decode(code.replace("3/E/", "3/Q/", 1))  # النوع داخل التوقيع
+    for kind in ("worksheet", "remedial"):
+        with pytest.raises(ValueError):
+            sheet_code.encode(replace(COPY, kind=kind))
+
+
 @pytest.mark.parametrize(
     "change",
     [

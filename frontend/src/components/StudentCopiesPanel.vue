@@ -4,10 +4,10 @@ import SectionSelect from "@/components/SectionSelect.vue";
 import { useSectionsStore } from "@/stores/sections";
 import { COPIES_FORMS, type CopiesForm, type CopiesFormat, useStudentCopiesStore } from "@/stores/studentCopies";
 
-// نسخ الطلاب من اختبار قصير محفوظ (M7.1 ب2) في «أوراقي»: نسخة لكل طالب في الشعبة باسمه ورمز ورقته (QR وتحته نصه)
-// بالنموذج المختار، ثم مفتاح كل نموذج مرة. الملف PDF أو Word يبنيه الخادم ويُنزَّل من التطبيق؛ تغيّر الورقة أو الشعبة
-// أو النموذج يمسح الحالة.
-const props = defineProps<{ pk: number }>();
+// نسخ الطلاب من اختبار قصير أو تجريبي محفوظ (M7.1 ب2 وب3) في «أوراقي»: نسخة لكل طالب في الشعبة باسمه ورمز ورقته (QR
+// وتحته نصه) بالنموذج المختار، ومع التجريبي ورقة تظليل باسمه ورمزه، ثم مفتاح كل نموذج مرة. الملف PDF أو Word يبنيه
+// الخادم ويُنزَّل من التطبيق؛ تغيّر الورقة أو الشعبة أو النموذج يمسح الحالة.
+const props = withDefaults(defineProps<{ pk: number; exam?: boolean }>(), { exam: false });
 
 const copies = useStudentCopiesStore();
 const sections = useSectionsStore();
@@ -36,6 +36,10 @@ function download(format: CopiesFormat) {
     <p class="hint">
       نسخة من الاختبار لكل طالب في الشعبة باسمه، وبعد ختامها رمز ورقته: يحمل رقم الورقة ونموذجها ورقمًا داخليًّا للطالب
       بلا اسمه، ويُقرأ لاحقًا عند التصحيح. وبعد النسخ مفتاح كل نموذج مرة واحدة.
+    </p>
+    <p v-if="exam" class="hint" data-test="copies-bubble">
+      ومع كل نسخة من الاختبار التجريبي ورقة تظليل لأسئلة الاختيار من متعدد باسم الطالب ورمز ورقته نفسه، ومع كل مفتاح
+      مفتاح ورقة الإجابة.
     </p>
     <p v-if="sections.loaded && !sections.list.length" class="hint" role="status">
       لا شعب لك بعد: تظهر الشعبة بعد أول إدخال لنتائج طلابها.

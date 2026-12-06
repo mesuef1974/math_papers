@@ -1,5 +1,7 @@
-"""نسخ الطلاب من اختبار قصير محفوظ (M7.1 ب2، قرار المالك 2026-12-06): نسخة لكل طالب في شعبة المعلم باسمه ورمز ورقته
-الموقَّع (`apps/papers/sheet_code.py`)، بالنموذج الذي يختاره المعلم: أ للجميع، أو ب للجميع، أو تناوب بترتيب رقم القيد.
+"""نسخ الطلاب من اختبار قصير أو تجريبي محفوظ (M7.1 ب2 وب3، قرار المالك 2026-12-06): نسخة لكل طالب في شعبة المعلم
+باسمه ورمز ورقته الموقَّع (`apps/papers/sheet_code.py`)، بالنموذج الذي يختاره المعلم: أ للجميع، أو ب للجميع، أو تناوب
+بترتيب رقم القيد. ونسخة التجريبي معها ورقة تظليل أسئلة الاختيار من متعدد باسم صاحبها ورمزه نفسه (ما تقرؤه الكاميرا في
+M7.2)، ومفتاح كل نموذج معه مفتاح ورقة إجابته؛ والقصير بلا ورقة تظليل.
 
 النسخة من `papers.services.copy_paper` نفسه الذي يقرأ به الرمز (`selectors.read_sheet_code`): أ لقطة الورقة كما حُفظت،
 وب مبني من لقطتها، وبصمتها في الرمز فلا تُصحَّح نسخة عُدّلت ورقتها بعد الطباعة أو غيّر المولّد نموذجها. الاسم وحده بلا
@@ -21,6 +23,7 @@ from apps.core.services import record_audit
 from apps.papers import pdf, sheet_code
 from apps.papers.api import PaperOut
 from apps.papers.domain.generators import generator_version
+from apps.papers.models import SavedPaper
 from apps.papers.selectors import print_profile, saved_paper
 from apps.papers.services import COPY_FORMS, CopyError, copy_digest, copy_paper
 from apps.papers.sheet_code import SavedCopy
@@ -105,7 +108,7 @@ def payload(owner: AbstractBaseUser, pk: int, section: str, choice: str, date: s
         "date": date,
         "section": section,
         "show_key": False,  # لا مفتاح لكل نسخة: مفتاح كل نموذج مرة في `keys`
-        "bubble": False,
+        "bubble": row.kind == SavedPaper.Kind.EXAM,  # ورقة تظليل التجريبي باسم صاحبها ورمزه (M7.1 ب3)
     }
 
 

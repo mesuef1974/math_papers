@@ -16,7 +16,7 @@ from apps.core.models import AuditLog
 from apps.papers import pdf, sheet_code
 from apps.papers import services as paper_services
 from apps.papers.access import ensure_teacher
-from apps.papers.api import PrintPayload
+from apps.papers.api import PaperOut, PrintPayload
 from apps.papers.domain.generators import generator_version
 from apps.papers.models import SavedPaper
 from apps.papers.sheet_code import InvalidSheetCodeError, SavedCopy
@@ -363,3 +363,58 @@ def test_no_worker_is_503(teacher_client, roster, quiz, monkeypatch):
     response = request_copies(teacher_client, pk)
     assert response.status_code == 503
     assert response.json()["detail"].startswith("نسخ الطلاب غير متاحة")
+
+
+# ───── الاختبار التجريبي المحفوظ (M7.1 ب3، قرار المالك 2026-12-06) ─────
+
+FINAL = "g10-s1-2026-27-final"  # جدول العاشر بمجموعات الوزارة: النموذج ب يبدّل دروس فروعه داخلها
+
+
+@pytest.fixture
+def exam(teacher_client, loaded_courses):
+    """اختبار تجريبي محفوظ من جدول العاشر عبر مسار المعلم نفسه: (رقمه، لقطته)."""
+    paper = teacher_client.get("/api/v1/papers/exam", {"blueprint": FINAL, "seed": 7}).json()
+    response = post(teacher_client, "/api/v1/saved", {"paper": paper, "recipe": recipe_for(paper)})
+    assert response.status_code == 201, response.content
+    return response.json()["id"], paper
+
+
+def lessons_of(paper):
+    return [(q["number"], part["lesson"]) for q in paper["questions"] for part in q["parts"]]
+
+
+def test_exam_copies_rotate_form_b_and_carry_named_bubble_sheets(teacher, roster, exam):
+    """نسخة التجريبي: ب كما يولّده جدوله من البذرة، وورقة تظليل لكل نسخة باسم صاحبها ورمزه نفسه، ومفتاح كل نموذج
+    ومعه مفتاح ورقة إجابته؛ بلا رقم قيد."""
+    pk, paper = exam
+    payload = student_copies.payload(teacher, pk, SECTION, "alternate")
+    parsed = PrintPayload.model_validate(payload)
+    assert parsed.bubble and [p.form for p in parsed.papers] == ["A", "B", "A"]
+    generated = PaperOut.model_validate(paper_services.build_exam(FINAL, paper["seed"], "B")).dict()
+    form_b = payload["papers"][1]
+    assert fingerprints(form_b) == fingerprints(generated)
+    assert lessons_of(form_b) == lessons_of(generated) != lessons_of(paper)
+    for card in payload["codes"]:
+        assert card["code"].startswith(f"3/E/{pk}/")
+        assert selectors.read_sheet_code(teacher, card["code"]).kind == "exam"
+    text = docx_text(build_docx(payload))
+    codes = [card["code"] for card in payload["codes"]]
+    assert sheet_code.find_codes(text) == [code for code in codes for _ in range(2)]  # الورقة ثم ورقة تظليلها
+    lines = text.splitlines()
+    # الاسم على غلاف الكراسة وفي ترويسة ورقة التظليل مع الشعبة، بلا خانة فارغة
+    named = [line.split("  ")[0] for line in lines if line.startswith("اسم الطالب")]
+    assert named == [f"اسم الطالب: {name}" for name in BY_ENROLLMENT for _ in range(2)]
+    assert sum(line.startswith("مفتاح ورقة الإجابة:") for line in lines) == 2
+    assert not any(number in text for number in PRIVATE[6:])
+
+
+def test_exam_form_b_needs_its_blueprint(teacher, roster, exam, monkeypatch):
+    """جدول التجريبي حُذف بعد الطباعة: رمز أ (اللقطة) يبقى، ورمز ب يُرفض، وطلب ب يفشل برسالته للمعلم."""
+    pk, _ = exam
+    codes = [c["code"] for c in student_copies.payload(teacher, pk, SECTION, "alternate")["codes"]]
+    monkeypatch.setattr(paper_services.selectors, "blueprint_with_items", lambda slug: None)
+    assert selectors.read_sheet_code(teacher, codes[0]).form == "A"
+    with pytest.raises(InvalidSheetCodeError):
+        selectors.read_sheet_code(teacher, codes[1])
+    with pytest.raises(paper_services.CopyError, match="اختر النموذج أ"):
+        student_copies.payload(teacher, pk, SECTION, "B")
