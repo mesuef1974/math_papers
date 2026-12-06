@@ -25,9 +25,10 @@ from apps.papers.domain.generators import (
 from apps.papers.domain.ideas import Allowed, IdeaPlan, IdeaSlot, Stage, example_idea, form_idea, repeats
 
 G12 = "g12-sci-s1-2026-27-forecast"
+G12_S2 = "g12-sci-s2-2026-27-forecast"
 FINAL = "g10-s1-2026-27-final"
 MAKEUP = "g10-s1-2026-27-makeup"
-READY = (G12, FINAL, MAKEUP)
+READY = (G12, G12_S2, FINAL, MAKEUP)
 SEEDS = range(20)
 # درس خانتاه بمستوى لا يحمله في الدرس إلا مثال واحد: المثال مشترك بصيغتين مختلفتين، ولا بديل إلا مخالفة مستوى الجدول
 ONE_EXAMPLE = {(G12, "3.2"), (MAKEUP, "2.9")}

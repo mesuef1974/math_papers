@@ -19,6 +19,7 @@ pytestmark = pytest.mark.django_db
 FINAL = "g10-s1-2026-27-final"
 MAKEUP = "g10-s1-2026-27-makeup"
 G12_FORECAST = "g12-sci-s1-2026-27-forecast"
+G12_S2_FORECAST = "g12-sci-s2-2026-27-forecast"
 ENRICHMENT = {"1.4", "2.4", "3.1", "3.2"}
 # مجموعات جدول الوزارة: الدروس، ثم (عدد الموضوعي، درجته، عدد المقالي، درجته)
 GROUPS = {
@@ -262,7 +263,10 @@ def test_grade12_seeded_blueprint_and_release_are_untouched():
     assert (
         list(seeded.items.values_list("pk", "lesson_id", "kind", "marks", "level", "needs_graph")) == before
     )
-    assert Blueprint.objects.count() == 3  # الثاني عشر المبذور ونهاية العاشر وملحقه
+    # الثاني عشر المبذور وحده بلا ملف، وكل جدول سواه من ملفات المقررات (العدد مشتق من المجلدات لا ثابت)
+    from_files = {b.slug for slug in source_slugs() for b in read_source(slug).blueprints}
+    assert G12_FORECAST not in from_files
+    assert set(Blueprint.objects.values_list("slug", flat=True)) == from_files | {G12_FORECAST}
 
 
 def test_health_stays_ok_for_every_course(client):
@@ -277,12 +281,47 @@ def test_health_stays_ok_for_every_course(client):
 def test_complete_grade10_blueprint_is_offered_and_builds_a_full_exam():
     """بعد المرحلة 5 كل خانات جدول العاشر لها مولّدات: يُعرض ويولَّد اختبارًا كاملًا بـ18 سؤالًا و50 درجة."""
     load_all()
-    assert {blueprint.slug for blueprint in papers.ready_blueprints()} == {G12_FORECAST, FINAL, MAKEUP}
+    assert {blueprint.slug for blueprint in papers.ready_blueprints()} == {
+        G12_FORECAST,
+        G12_S2_FORECAST,
+        FINAL,
+        MAKEUP,
+    }
     for seed in range(1, 6):
         paper = papers.build_exam(FINAL, seed=seed)
         assert [q["number"] for q in paper["questions"]] == list(range(1, 19))
         assert sum(q["marks"] for q in paper["questions"]) == paper["total_marks"] == 50
         assert paper["level_marks"] == {"K": 25, "A": 20, "R": 5}
+
+
+def test_grade12_s2_forecast_matches_the_weighted_forecast_and_builds_both_forms():
+    """جدول ف2 المرجح (قرار المالك 2026-12-06): 60 درجة، عشرة موضوعي بدرجتين ثم المقالي 13 و14 و13، معرفة 14 وتطبيق 46،
+    بلا 7.4 ولا الوحدة 8؛ ويولَّد النموذجان أ وب بالبنية نفسها."""
+    data = next(b for b in read_source("g12-sci-s2").blueprints if b.slug == G12_S2_FORECAST)
+    assert (data.is_forecast, data.semester, data.academic_year, data.total_marks) == (
+        True,
+        2,
+        "2026-2027",
+        60,
+    )
+    mcq = [item for item in data.items if item.kind == "mcq"]
+    assert [item.question_number for item in mcq] == list(range(1, 11)) and {item.marks for item in mcq} == {
+        2
+    }
+    essays = {q: sum(i.marks for i in data.items if i.question_number == q) for q in (11, 12, 13)}
+    assert essays == {11: 13, 12: 14, 13: 13}
+    lessons = {item.lesson for item in data.items}
+    assert "7.4" not in lessons and not {code for code in lessons if code.startswith("8.")}
+    assert not any(item.needs_graph or item.group for item in data.items)
+
+    load_all()
+    for seed in range(1, 4):
+        a = papers.build_exam(G12_S2_FORECAST, seed=seed)
+        b = papers.build_exam(G12_S2_FORECAST, seed=a["seed"], form="B")
+        for paper in (a, b):
+            assert [q["number"] for q in paper["questions"]] == list(range(1, 14))
+            assert sum(q["marks"] for q in paper["questions"]) == paper["total_marks"] == 60
+            assert paper["level_marks"] == {"K": 14, "A": 46}
 
 
 def test_makeup_blueprint_follows_the_appendix_map():
@@ -322,7 +361,7 @@ def test_blueprint_without_generators_is_loaded_but_not_offered(monkeypatch):
 
     load_all()
     monkeypatch.delitem(REGISTRY, (GRADE10_SLUG, "3.5"))
-    assert [blueprint.slug for blueprint in papers.ready_blueprints()] == [G12_FORECAST]
+    assert {blueprint.slug for blueprint in papers.ready_blueprints()} == {G12_FORECAST, G12_S2_FORECAST}
     assert not papers.blueprint_ready(Blueprint.objects.get(slug=FINAL))
     with pytest.raises(papers.BlueprintNotReadyError):
         papers.build_exam(FINAL, seed=1)
