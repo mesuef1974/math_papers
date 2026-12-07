@@ -106,7 +106,11 @@ describe("AnswerSheet", () => {
     rows.forEach((row, i) => {
       const slot = GRID.slots[i];
       expect(num(row, "data-slot")).toBe(slot.slot);
-      expect(row.get(".num").text()).toBe(String(paper("A").questions[i].number));
+      const number = row.get(".num");
+      expect(number.text()).toBe(String(paper("A").questions[i].number));
+      // رقم السؤال على خط أساسه: أعلى أرقامه بارتفاع المواصفة ومركزها على صفّ الدوائر، كما يرسمه Word
+      expect(num(number, "font-size") * GRID.fonts.number.digit_top).toBeCloseTo(GRID.number_height);
+      expect(num(number, "y") - GRID.number_height / 2).toBeCloseTo(slot.bubbles[0].cy);
       const circles = row.findAll("circle");
       expect(circles.map((c) => [c.attributes("data-option"), num(c, "cx"), num(c, "cy")])).toEqual(
         slot.bubbles.map((b) => [b.option, b.cx, b.cy]),
@@ -123,8 +127,9 @@ describe("AnswerSheet", () => {
       expect(wrapper.findAll(".label")).toHaveLength(0);
       const column0 = GRID.headers.filter((h) => h.column === 0);
       expect(headers.map((h) => [h.text(), num(h, "data-column"), num(h, "x"), num(h, "y")])).toEqual(
-        column0.map((h) => [h.option, 0, h.cx, (h.box.y0 + h.box.y1) / 2]),
+        column0.map((h) => [h.option, 0, h.cx, (h.box.y0 + h.box.y1) / 2 + GRID.number_height / 2]),
       );
+      for (const h of headers) expect(num(h, "font-size") * GRID.fonts.number.letter_top).toBeCloseTo(GRID.number_height);
     }
     expect(wrapper.find("[data-test='answer-grid-code']").exists()).toBe(false);
   });
@@ -155,10 +160,19 @@ describe("AnswerSheet", () => {
     const text = code.get("text");
     expect(text.text()).toBe(CODE.code);
     expect(inBox(num(text, "x"), num(text, "y"), GRID.code_text)).toBe(true);
-    // تقدير عرض النص وارتفاعه لا يتجاوز صندوقه
+    // بأكبر حجم يسعه صندوقه من مقاييس خط الورقة: عرضه تقدّم حروفه الحقيقي (textLength)، وحبره بين أعلى المحارف
+    // وأسفل نازلها متمركز في الصندوق، ويبلغ أحد البعدين حدّه
+    const box = GRID.code_text;
+    const [bottom, top] = GRID.fonts.code.ink;
+    const advances: Record<string, number> = GRID.fonts.code.advances;
     const size = num(text, "font-size");
-    expect(size * 0.6 * CODE.code.length).toBeLessThanOrEqual(GRID.code_text.x1 - GRID.code_text.x0 + 1e-9);
-    expect(size * 0.9).toBeLessThanOrEqual(GRID.code_text.y1 - GRID.code_text.y0 + 1e-9);
+    const width = [...CODE.code].reduce((sum, ch) => sum + advances[ch], 0) * size;
+    expect(num(text, "textLength")).toBeCloseTo(width);
+    expect(text.attributes("lengthAdjust")).toBe("spacingAndGlyphs");
+    expect(width).toBeLessThanOrEqual(box.x1 - box.x0 + 1e-9);
+    expect((top - bottom) * size).toBeLessThanOrEqual(box.y1 - box.y0 + 1e-9);
+    expect(Math.max(width / (box.x1 - box.x0), ((top - bottom) * size) / (box.y1 - box.y0))).toBeCloseTo(1);
+    expect(num(text, "y") - ((top + bottom) / 2) * size).toBeCloseTo((box.y0 + box.y1) / 2);
     // لا رمز خارج الإطار بعد التذييل كما كان قبل الشبكة
     expect(wrapper.find("[data-test='sheet-code']").exists()).toBe(false);
   });

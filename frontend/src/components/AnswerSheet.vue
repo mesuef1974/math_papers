@@ -18,11 +18,10 @@ const props = withDefaults(
   { answers: false, code: undefined },
 );
 const DOTS = "....................";
-// ارتفاع الأرقام واللاتينية الكبيرة نسبةً إلى حجم الخط: المواصفة تعطي ارتفاع النص المرسوم، وSVG يأخذ حجم الخط.
-// النص للقارئ البشري؛ الكاميرا تقرأ العلامات والدوائر والرمز وحدها.
-const GLYPH_HEIGHT = 0.7;
-const INK_HEIGHT = 0.9; // من أعلى الحرف الكبير إلى أسفل النازل، لنص الرمز المختلط
-const ADVANCE = 0.6; // عرض المحرف اللاتيني نسبةً إلى حجم الخط، بزيادة تُبقي نص الرمز داخل صندوقه
+// النص بخط الورقة (Noto Naskh Arabic) على خط أساسه، وحجمه وموضعه من مقاييس الخط في المواصفة `fonts` كما يرسمه Word
+// (`number_place` وأخواتها في answer_grid.py): الأرقام وحروف الأعمدة بارتفاع `number_height` متمركزة على صفّها،
+// ونص الرمز بأكبر حجم يسعه صندوقه بتقدّم حروفه الحقيقي. النص للقارئ البشري؛ الكاميرا تقرأ العلامات والدوائر والرمز.
+const FONTS = GRID.fonts;
 
 const rows = computed(() =>
   props.paper.questions
@@ -42,19 +41,25 @@ const center = (box: { x0: number; y0: number; x1: number; y1: number }) => ({
   x: (box.x0 + box.x1) / 2,
   y: (box.y0 + box.y1) / 2,
 });
-const numberFont = GRID.number_height / GLYPH_HEIGHT;
-const labelFont = Math.min(GRID.label_height, 2 * (GRID.bubble_radius - GRID.label_inset)) / GLYPH_HEIGHT;
+const numberFont = GRID.number_height / FONTS.number.digit_top;
+const headerFont = GRID.number_height / FONTS.number.letter_top;
+const numberBaseline = (cy: number) => cy + GRID.number_height / 2;
+const labelHeight = Math.min(GRID.label_height, 2 * (GRID.bubble_radius - GRID.label_inset));
+const labelFont = labelHeight / FONTS.label.letter_top;
 const labelFill = `rgb(${GRID.label_gray} ${GRID.label_gray} ${GRID.label_gray})`; // رمادي Word نفسه
 const openRadius = GRID.bubble_radius - GRID.stroke / 2; // الحافة الخارجية عند نصف القطر كما في الصورة
 const marker = (m: (typeof GRID.markers)[number]) => ({
   d: qrPath(m.cells, 0),
   transform: `translate(${m.x} ${m.y}) scale(${m.size / m.cells.length})`,
 });
+const advances: Record<string, number> = FONTS.code.advances;
 const codeText = computed(() => {
   const box = GRID.code_text;
-  const length = props.code?.code.length ?? 1;
-  const size = Math.min((box.y1 - box.y0) / INK_HEIGHT, (box.x1 - box.x0) / (length * ADVANCE));
-  return { ...center(box), size };
+  const [bottom, top] = FONTS.code.ink;
+  const advance = [...(props.code?.code ?? "")].reduce((sum, ch) => sum + (advances[ch] ?? 1), 0) || 1;
+  const size = Math.min((box.y1 - box.y0) / (top - bottom), (box.x1 - box.x0) / advance);
+  const { x, y } = center(box);
+  return { x, y: y + ((top + bottom) / 2) * size, size, length: advance * size };
 });
 const qrTransform = computed(() =>
   props.code ? `translate(${GRID.code.x} ${GRID.code.y}) scale(${GRID.code.size / qrSize(props.code.qr)})` : "",
@@ -105,12 +110,11 @@ const qrTransform = computed(() =>
       />
       <g v-for="row in placed" :key="row.slot.slot" class="row" :data-slot="row.slot.slot">
         <text
-          class="num ink"
+          class="num"
           :x="center(row.slot.number).x"
-          :y="center(row.slot.number).y"
+          :y="numberBaseline(center(row.slot.number).y)"
           :font-size="numberFont"
           text-anchor="middle"
-          dominant-baseline="central"
         >
           {{ row.number }}
         </text>
@@ -136,11 +140,10 @@ const qrTransform = computed(() =>
               v-if="GRID.label_style === 'inside'"
               class="label"
               :x="bubble.cx"
-              :y="bubble.cy"
+              :y="bubble.cy + labelHeight / 2"
               :font-size="labelFont"
               :fill="labelFill"
               text-anchor="middle"
-              dominant-baseline="central"
             >
               {{ bubble.option }}
             </text>
@@ -150,14 +153,13 @@ const qrTransform = computed(() =>
       <text
         v-for="h in headers"
         :key="`${h.column}${h.option}`"
-        class="num ink"
+        class="num"
         data-test="answer-grid-header"
         :data-column="h.column"
         :x="h.cx"
-        :y="center(h.box).y"
-        :font-size="numberFont"
+        :y="numberBaseline(center(h.box).y)"
+        :font-size="headerFont"
         text-anchor="middle"
-        dominant-baseline="central"
       >
         {{ h.option }}
       </text>
@@ -168,8 +170,9 @@ const qrTransform = computed(() =>
           :x="codeText.x"
           :y="codeText.y"
           :font-size="codeText.size"
+          :textLength="codeText.length"
+          lengthAdjust="spacingAndGlyphs"
           text-anchor="middle"
-          dominant-baseline="central"
         >
           {{ code.code }}
         </text>
@@ -211,12 +214,16 @@ const qrTransform = computed(() =>
 .ink {
   fill: var(--color-ink);
 }
+/* أرقام الأسئلة وحروف الأعمدة بعنابي الهوية الغامق وخط الورقة العريض، كصورة Word (`number_color`) */
 .num {
-  font-family: var(--font-math);
+  fill: var(--color-brand-strong);
+  font-family: var(--font-print);
   font-weight: var(--weight-bold);
 }
-.label {
-  font-family: var(--font-math);
+.label,
+.code-text {
+  font-family: var(--font-print);
+  font-weight: var(--weight-regular);
 }
 .bubble {
   fill: none;
