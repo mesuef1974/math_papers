@@ -603,8 +603,8 @@ def area_under_cosine_arch(rng: random.Random) -> Problem:
     where = f"بين صفريه $x={tx(lo)}$ و$x={tx(hi)}$" if whole else f"من $x=0$ إلى $x={tx(hi)}$"
     stem = f"أوجد مساحة المنطقة المحصورة بين منحنى $y={curve}$ والمحور السيني {where}."
     steps = (
-        rf"$\int {curve}\,dx={tx(sp.Rational(k, m))}\sin {m}x+C$",
-        rf"$A=\left[{tx(sp.Rational(k, m))}\sin {m}x\right]_{{{tx(lo)}}}^{{{tx(hi)}}}={tv(value)}$",
+        rf"$\int {curve}\,dx={coef(sp.Rational(k, m))}\sin {m}x+C$",
+        rf"$A=\left[{coef(sp.Rational(k, m))}\sin {m}x\right]_{{{tx(lo)}}}^{{{tx(hi)}}}={tv(value)}$",
     )
     return make("5.2", stem, made, steps, "A", area_check(k * sp.cos(m * x), lo, hi, value, pairs))
 
@@ -1074,11 +1074,11 @@ def total_change_with_exponential(rng: random.Random) -> Problem:
 
     d, c, b, span, rate, value, pairs, made = retry(build)
     noun, unit = rng.choice(GROWTH_CONTEXTS)
-    shown = f"{c}e^{{{dec(sp.Rational(1, d))}t}}" + (f"+{b}" if b else "")
+    shown = f"{coef(c)}e^{{{dec(sp.Rational(1, d))}t}}" + (f"+{b}" if b else "")
     stem = f"{noun} بمعدل $R(t)={shown}$ {unit} سنويًا. ما الزيادة خلال أول {years(span)}؟"
     steps = (
         rf"$\int_{{0}}^{{{span}}} \left({shown}\right)\,dt=\left[{c * d}e^{{{dec(sp.Rational(1, d))}t}}"
-        + (f"+{b}t" if b else "")
+        + (f"+{coef(b)}t" if b else "")
         + rf"\right]_{{0}}^{{{span}}}$",
         rf"$={tv(value)}\approx {float(value):.2f}$ {unit}، وهي الزيادة خلال المدة",
     )

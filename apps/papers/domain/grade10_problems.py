@@ -3801,7 +3801,7 @@ def side_from_similar_triangles_algebraic(rng: random.Random) -> Problem:
             f"$\\dfrac{{{a1}{b1}}}{{{a2}{b2}}}=\\dfrac{{{b1}{c1}}}{{{b2}{c2}}}$، "
             f"أي $\\dfrac{{{shown_first}}}{{{shown_second}}}=\\dfrac{{{q}}}{{{k * q}}}=\\dfrac{{1}}{{{k}}}$",
             f"نضرب طرفًا في وسط: ${k}({shown_first})={shown_second}$، أي ${k}x+{k * p}={m}x-{n}$",
-            f"نحلّ المعادلة: ${m - k}x={k * p + n}$، إذن $x={x0}$.",
+            f"نحلّ المعادلة: ${lead(m - k)}x={k * p + n}$، إذن $x={x0}$.",
             f"${a2}{b2}={m}({x0})-{n}={value}$ سم.",
         ),
         "A",

@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from apps.curriculum.courses import GRADE10_SLUG
+from apps.curriculum.courses import GRADE10_SLUG, GRADE12_S2_SLUG
 from apps.planning import selectors
 from apps.planning.domain.non_lesson import (
     KINDS,
@@ -14,6 +14,7 @@ from apps.planning.domain.non_lesson import (
     check_non_lesson,
     chunk,
     scope_lessons,
+    support_scope,
 )
 from apps.planning.domain.plan_periods import plan_periods
 from apps.planning.domain.semester_plan import PlanEntry, PlanWeek, TermPlan
@@ -56,6 +57,24 @@ def test_scope_is_lessons_since_last_exam_or_that_exams_scope():
     assert scope_lessons(periods, by_kind["exam"]) == ("1.1",)
     assert scope_lessons(periods, by_kind["support"]) == ("1.1",)  # لا درس بعد الاختبار: نطاقه
     assert scope_lessons(periods, by_kind["review"]) == ("1.2",)
+
+
+def test_support_covers_lessons_since_the_last_assessment_before_its_group():
+    """قرار المالك 2026-12-07: الدعم المفرَّق بين الدروس يعالج ما دُرّس بعد آخر اختبار قصير أو دعم قبله، والمتتالي بعد
+    الاختبار مباشرة يوزّع نطاق الاختبار على حصصه؛ فلا يأخذ الدعم الأول دروسًا قديمة ولا يسقط درس."""
+    plan = _plan(
+        [PlanEntry("lesson", 2, "1.1"), PlanEntry("quiz", 1, unit=1), PlanEntry("lesson", 1, "1.2")],
+        [PlanEntry("support", 1), PlanEntry("lesson", 1, "1.3"), PlanEntry("support", 1)],
+        [PlanEntry("lesson", 1, "1.4"), PlanEntry("exam", 1, scope="midterm"), PlanEntry("support", 2)],
+    )
+    periods = plan_periods("c", plan)
+    support = [p for p in periods if p.kind == "support"]
+    assert [support_scope(periods, p) for p in support] == [
+        ("1.2",),
+        ("1.3",),
+        ("1.1", "1.2"),
+        ("1.3", "1.4"),
+    ]
 
 
 def _prep(**changes) -> NonLessonPrep:
@@ -102,6 +121,16 @@ def test_grade10_has_fifteen_non_lesson_periods_of_45_minutes():
 
 @pytest.mark.django_db
 @pytest.mark.usefixtures("loaded_courses")
+def test_spread_support_periods_follow_their_recent_lessons():
+    """حصص دعم 12 علمي ف2 في الأسابيع 16 إلى 19 بين الدروس: كل حصة ما دُرّس بعد آخر تقييم قبلها، لا دروس الفصل موزّعة."""
+    items = {(i.prep.slug, i.prep.k): i.prep for i in selectors.non_lesson_preps(GRADE12_S2_SLUG)}
+    scopes = [items[("support", k)].scope for k in (1, 2, 3, 4)]
+    assert scopes == [("6.1", "6.2", "6.3", "6.4"), ("7.1",), ("7.2",), ("7.3",)]
+    assert [p.lessons for p in items[("support", 1)].papers] == [("6.1",), ("6.2",), ("6.3",), ("6.4",)]
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("loaded_courses")
 def test_grade10_paper_links_follow_the_owner_decision():
     items = {(i.prep.slug, i.prep.k): i for i in selectors.non_lesson_preps(GRADE10_SLUG)}
     quiz = items[("quiz-u1", 1)].prep
@@ -112,6 +141,7 @@ def test_grade10_paper_links_follow_the_owner_decision():
     assert all(p.kind == "worksheet" and p.level == "" for r in review for p in r.papers)
     support = items[("support", 1)].prep
     assert support.scope == review[0].scope  # الدعم بعد الاختبار: دروس نطاقه
+    assert items[("support", 2)].prep.scope == review[1].scope
     assert {p.level for p in support.papers} == {"K"}
     exam = items[("exam-midterm", 1)]
     assert exam.prep.papers == ()  # لا جدول مواصفات لمنتصف فصل العاشر
