@@ -704,6 +704,8 @@ def assert_complex_scalar(c):
         got = abs(given_number(c, "z"))
     elif op == "product_modulus":
         got = abs(given_number(c, "z1") * given_number(c, "z2"))
+    elif op == "factor_modulus":  # مقياس العامل الآخر من قسمة العددين المعطيين لا من قسمة مقياسيهما
+        got = abs(given_number(c, "product") / given_number(c, "z1"))
     elif op == "distance":
         got = abs(given_number(c, "z1") - given_number(c, "z2"))
     else:

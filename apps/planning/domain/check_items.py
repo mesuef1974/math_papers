@@ -310,7 +310,7 @@ def split_check_questions(prep: PeriodPrep, items: PeriodItems) -> tuple[list[in
     """أمثلة التقييم البنائي بشريحة بند لكل منها، والباقي (بلا بند أو فوق ما تتسع له دقائق الغلق، شريحة بدقيقة على الأقل)
     أسئلة مقالية في شريحة واحدة."""
     closing = next((st.minutes for st in prep.stages if st.name == "closing"), 0)
-    others = bool(prep.exit_ticket) + bool(prep.quiz) + bool(prep.homework)
+    others = bool(prep.exit_ticket) + bool(prep.quiz) + prep.has_homework
     budget = max(closing - others, 0)
     with_item = [n for n in prep.formative if n in items.formative]
     as_open = [n for n in prep.formative if n not in items.formative]

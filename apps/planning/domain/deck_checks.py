@@ -134,8 +134,8 @@ def s3b_phases(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
         "objectives": bool(prep.objectives),
         "direct": bool(prep.examples),
         "guided": bool(prep.classwork),
-        "independent": bool(prep.basic or prep.advanced),
-        "closing": bool(prep.formative or prep.exit_ticket or prep.quiz or prep.homework),
+        "independent": bool(prep.basic or prep.advanced or prep.generated_practice),
+        "closing": bool(prep.formative or prep.exit_ticket or prep.quiz or prep.has_homework),
     }
     present = {s.phase for s in deck.slides}
     problems += [

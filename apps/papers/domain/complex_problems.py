@@ -1068,6 +1068,41 @@ def distance_unknown(rng: random.Random) -> Problem:
     )
 
 
+@unit7("7.2", example=3)
+def factor_modulus_from_product(rng: random.Random) -> Problem:
+    """مقياس عامل من حاصل الضرب: $|z_1z_2|=|z_1|\\,|z_2|$ فإن $|z_2|=\\frac{|z_1z_2|}{|z_1|}$ دون إيجاد $z_2$ (استدلال؛
+    مسجلة بعد صيغ الدرس كلها فلا يتغير ترتيبها ولا بطاقة خروج المثال). صيغة المسار المتقدم في باقة الحصة (قرار المالك
+    2026-12-07)."""
+
+    def build() -> tuple | None:
+        u, v = small_z(rng, -6, 6), small_z(rng, -6, 6)
+        w = zmul(u, v)
+        value = sp.radsimp(zabs(w) / zabs(u))
+        pairs = (
+            ("formula", sp.radsimp(zabs(w) - zabs(u))),
+            ("coefficient", zabs(w)),
+            ("square", sp.radsimp(value**2)),
+        )
+        if not all(sp.N(wrong) > 0 for _, wrong in pairs):
+            return None
+        made = pick(value, pairs, scalar_text)
+        return (u, w, value, pairs, made) if made else None
+
+    u, w, value, pairs, made = retry(build)
+    steps = (
+        f"$|z_1z_2|=|z_1|\\,|z_2|$، و$|z_1|={t(zabs(u))}$ و$|z_1z_2|={t(zabs(w))}$",
+        f"$|z_2|=\\frac{{|z_1z_2|}}{{|z_1|}}={t(value)}$",
+    )
+    return make(
+        "7.2",
+        f"إذا كان ${named('z_1', u)}$ و$z_1z_2={cx(w)}$، فأوجد $|z_2|$.",
+        made,
+        steps,
+        "R",
+        check("complex_scalar", "factor_modulus", "scalar", value, pairs, z1=u, product=w),
+    )
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # 7.3 الصورة القطبية للعدد المركب
 

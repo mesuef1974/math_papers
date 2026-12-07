@@ -12,10 +12,17 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from .lesson_package import CLASSWORK, EXIT, QUIZ, TITLES
+from .lesson_package import ADVANCED, BASIC, CLASSWORK, EXIT, HOMEWORK, QUIZ, TITLES
 from .prep_sheet import Graphs, PrepSheet
 
-HAND_OUT_STAGE = {CLASSWORK: "independent", EXIT: "closing", QUIZ: "closing"}
+HAND_OUT_STAGE = {
+    CLASSWORK: "independent",
+    EXIT: "closing",
+    QUIZ: "closing",
+    BASIC: "independent",
+    ADVANCED: "independent",
+    HOMEWORK: "closing",
+}
 OTHER_STAGE = "activity"  # أوراق حصة غير الدرس تُوزَّع في نشاطها
 KEY_NOTE = "مفتاح الإجابة للمعلم وحده ولا يوزَّع."
 TITLE = "سير الحصة للمعلم البديل"
@@ -97,8 +104,9 @@ def stage_graphs(sheet: PrepSheet, name: str) -> Graphs:
 
 def mentioned_kinds(sheet: PrepSheet) -> tuple[str, ...]:
     """أنواع الأوراق التي يذكرها سير الحصة باسمها فتدخل حزمة البديل: اختبار الدرس في غلق الحصة الأخيرة
-    (`PrepSheet.quiz`). وتمارين التمايز والواجب تُذكر بأرقامها وصفحاتها في الكتاب فلا تحتاج ورقة."""
-    return (QUIZ,) if sheet.quiz else ()
+    (`PrepSheet.quiz`)، وورقتا المسارين وورقة الواجب حين تحمل مسائل مثال معلن مولّدة (`PrepSheet.named_sheets`). وتمارين
+    التمايز والواجب من الكتاب تُذكر بأرقامها وصفحاتها فلا تحتاج ورقة."""
+    return ((QUIZ,) if sheet.quiz else ()) + sheet.named_sheets
 
 
 def left_out_note(sheet: PrepSheet, hand_outs: Sequence[tuple[str, str]]) -> str:

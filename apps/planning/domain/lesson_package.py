@@ -16,7 +16,7 @@ from apps.papers.domain.generators import REGISTRY, Problem, skill_example, vari
 from apps.papers.domain.item_bank import Item
 
 from .check_items import OpenQuestion, PeriodItems, book_exercise, items_seed
-from .prep import PeriodPrep, PrepExample
+from .prep import DIFFERENTIATION_SIZE, PeriodPrep, PrepExample
 
 CLASSWORK, BASIC, ADVANCED, HOMEWORK = "classwork", "basic", "advanced", "homework"
 FORMATIVE, EXIT, QUIZ = "formative", "exit", "quiz"
@@ -168,21 +168,34 @@ class _Composer:
                 out.append(found)
         return out
 
+    def declared(self, kind: str, levels: tuple[str, ...], count: int) -> list[Entry]:
+        """`count` مسائل مولَّدة بأقرب مستوى من `levels` لكل مثال معلن في الحصة (`generated_practice`، قرار المالك
+        2026-12-07): مساره وواجبه في الكتاب فارغان، فلا تُنقص منه مسألة."""
+        out = []
+        for n in self.prep.generated_practice:
+            for _ in range(count):
+                if found := self.generated(kind, self.by_n[n], levels):
+                    out.append(found)
+        return out
+
     def tier(self, kind: str, numbers: Collection[int], levels: tuple[str, ...]) -> list[Entry]:
-        """مسار تمايز: تمارين الكتاب ومعها مسألة مولَّدة لكل مثال فيها."""
-        if not numbers:
-            return []
-        book = self.book(kind, numbers)
-        examples = sorted({e.example for e in book}) or [e.n for e in self.prep.practice_examples]
-        extra = [self.generated(kind, self.by_n[n], levels) for n in examples]
-        return [*book, *(e for e in extra if e)]
+        """مسار تمايز: تمارين الكتاب ومعها مسألة مولَّدة لكل مثال فيها، ثم مسائل الأمثلة المعلنة."""
+        extra: list[GeneratedEntry | None] = []
+        book: list[BookEntry] = []
+        if numbers:
+            book = self.book(kind, numbers)
+            others = [e.n for e in self.prep.practice_examples if e.n not in self.prep.generated_practice]
+            examples = sorted({e.example for e in book}) or others
+            extra = [self.generated(kind, self.by_n[n], levels) for n in examples]
+        return [*book, *(e for e in extra if e), *self.declared(kind, levels, DIFFERENTIATION_SIZE)]
 
     def homework(self) -> list[Entry]:
         book = self.book(HOMEWORK, self.prep.homework)
-        if book or not self.prep.homework:
-            return list(book)
-        found = [self.generated(HOMEWORK, e, LOW_LEVELS) for e in self.prep.practice_examples]
-        return [e for e in found if e]
+        found: list[GeneratedEntry | None] = []
+        if self.prep.homework and not book:  # تمارينه كلها محجوبة: مسألة مولَّدة لكل مثال بدلها
+            others = [e for e in self.prep.practice_examples if e.n not in self.prep.generated_practice]
+            found = [self.generated(HOMEWORK, e, LOW_LEVELS) for e in others]
+        return [*book, *(e for e in found if e), *self.declared(HOMEWORK, LOW_LEVELS, 1)]
 
     def quiz(self) -> list[Entry]:
         measurable = [e for e in self.prep.practice_examples if e.has_generator and not e.conceptual]
@@ -292,11 +305,12 @@ def package_problems(
     from .package_print import entry_snapshot  # محليًّا: package_print يستورد أنواع هذه الوحدة
 
     found: dict[str, list[str]] = {code: [] for code in ("B1", "B2", "B3", "B4", "B5", "B6")}
+    generated = prep.generated_practice  # مساراه وواجبه مسائل مولّدة: ورقة بلا مسائل تفشل B1
     expected = {
         CLASSWORK: prep.classwork,
-        BASIC: prep.basic,
-        ADVANCED: prep.advanced,
-        HOMEWORK: prep.homework,
+        BASIC: prep.basic or generated,
+        ADVANCED: prep.advanced or generated,
+        HOMEWORK: prep.homework or generated,
         FORMATIVE: items.formative,
         EXIT: items.exit,
         QUIZ: prep.quiz,

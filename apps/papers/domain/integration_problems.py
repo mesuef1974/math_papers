@@ -626,6 +626,40 @@ def substitution_with_back_substitution(rng: random.Random) -> Problem:
     return integral_problem("4.3", sp.expand(integrand), prim, pairs, steps, "R", integrand)
 
 
+@unit4("4.3", example=5)
+def back_substitution_given_u(rng: random.Random) -> Problem:
+    """$x\\sqrt{x+a}$ أو $\\frac{x}{\\sqrt{x+a}}$ والتعويض $u=x+a$ معطى في السؤال: تبقى كتابة $x=u-a$ والتوزيع وتكامل
+    القوى الكسرية (تطبيق؛ اختيار التعويض نفسه في `substitution_with_back_substitution`). صيغة المسار الأساسي وواجب المثال
+    في باقة الحصة (قرار المالك 2026-12-07)."""
+    a, k = nz(rng, -4, 5), rng.choice([1, 2, 3])
+    p = rng.choice([sp.Rational(1, 2), sp.Rational(-1, 2)])
+    u = x + a
+    integrand = k * x * u**p
+    prim = k * (u ** (p + 2) / (p + 2) - a * u ** (p + 1) / (p + 1))
+    pairs = (
+        ("partial", k * u ** (p + 2) / (p + 2)),
+        ("sign", k * (u ** (p + 2) / (p + 2) + a * u ** (p + 1) / (p + 1))),
+        ("formula", k * x**2 / 2 * u ** (p + 1) / (p + 1)),
+    )
+    answer, wrong, kinds = options(prim, pairs)
+    steps = (
+        f"$u={tx(u)}$ فإن $x=u{-a:+d}$ و$du=dx$",
+        f"${integral(integrand)}={coef(k)}\\int (u{-a:+d})u^{{{p}}}\\,du"
+        f"={coef(k)}\\int (u^{{{p + 1}}}{'+' if a < 0 else '-'}{coef(abs(a))}u^{{{p}}})\\,du$",
+        f"$={tx(prim)}+C$",
+    )
+    return Problem(
+        "4.3",
+        f"باستعمال التعويض $u={tx(u)}$، أوجد ${integral(integrand)}$.",
+        answer,
+        wrong,
+        steps,
+        "A",
+        antiderivative_check(integrand, prim, pairs),
+        wrong_kinds=kinds,
+    )
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # 4.4 التكامل بالأجزاء
 

@@ -30,7 +30,14 @@ from .check_items import (
 )
 from .graph_alt import GRAPH_ALT_TEXT, graph_alt
 from .plain_math import plain_math
-from .prep import PeriodPrep, PrepExample, prep_digest
+from .prep import (
+    GENERATED_HOMEWORK_TEXT,
+    GENERATED_TIERS_TEXT,
+    PeriodPrep,
+    PrepExample,
+    generated_text,
+    prep_digest,
+)
 from .prep_sheet import STAGE_LABELS, recall_label, split_minutes
 from .slide_math import display, isolate_outside_math
 
@@ -152,6 +159,11 @@ PERIOD_TEXT = {
     "representations_note": "التمثيلات: {labels}",
     "depth_note": "عمق التمارين: {depths}",
     "exercise_depth_note": "{ref}: DOK {dok}",
+    # سطرا المسائل المولّدة (`prep.generated_text`، مصدرهما الواحد): هنا ليدخلا كلمات العرض المقرَّرة (S13)
+    "generated_tiers": GENERATED_TIERS_TEXT,
+    "generated_homework": GENERATED_HOMEWORK_TEXT,
+    "generated_tiers_note": "مسائل {ref} المولّدة: DOK {dok}، الأساسي بأدنى مستوى في صيغه والمتقدم بأعلاه",
+    "generated_homework_note": "مسألة {ref} المولّدة: DOK {dok}، بأدنى مستوى في صيغه",
     "differentiation_note": "الدعم بالمسار الأساسي لمن يحتاجه، والإثراء بالمسار المتقدم",
     "conceptual_note": "مثال مفاهيمي: أسئلة شفهية عن الاشتقاق بلا تدريب",
     "quiz_note": "أعماق الاختبار: {depths}",
@@ -320,6 +332,16 @@ def _period_example_notes(example: PrepExample) -> tuple[str, ...]:
     return tuple(notes)
 
 
+def _generated_notes(prep: PeriodPrep, *, homework: bool) -> tuple[str, ...]:
+    """عمق مسائل الأمثلة المعلنة المولّدة ومستواها في ملاحظات الشريحة (S11): عمق مثالها."""
+    by_n = {e.n: e for e in prep.practice_examples}
+    name = "generated_homework_note" if homework else "generated_tiers_note"
+    return tuple(
+        _t(name, ref=book_ref("المثال", n, by_n[n].page), dok=by_n[n].max_dok or 1)
+        for n in prep.generated_practice
+    )
+
+
 def _exercise_notes(prep: PeriodPrep, exercises: Sequence[int]) -> tuple[str, ...]:
     out = []
     for x in exercises:
@@ -464,13 +486,19 @@ def _draft_slides(
                     notes=_exercise_notes(prep, exercises),
                 )
             )
-    if prep.basic or prep.advanced:
+    if prep.basic or prep.advanced or prep.generated_practice:
         paths = []
         if prep.basic:
             paths.append(_t("basic", numbers=numbers_with_pages(list(prep.basic), prep.exercise_pages)))
         if prep.advanced:
             paths.append(_t("advanced", numbers=numbers_with_pages(list(prep.advanced), prep.exercise_pages)))
-        notes = (_t("differentiation_note"), *_exercise_notes(prep, [*prep.basic, *prep.advanced]))
+        if prep.generated_practice:
+            paths.append(generated_text(prep))
+        notes = (
+            _t("differentiation_note"),
+            *_exercise_notes(prep, [*prep.basic, *prep.advanced]),
+            *_generated_notes(prep, homework=False),
+        )
         slides.append(_slide("differentiation", _t("independent_title"), bullets=tuple(paths), notes=notes))
     with_item, as_open = split_check_questions(prep, items)
     slides.extend(item_slide("check", items.formative[n], refs=(n,)) for n in with_item)
@@ -512,15 +540,18 @@ def _draft_slides(
                 notes=(_t("quiz_note", depths=depths),),
             )
         )
-    if prep.homework:
+    if prep.has_homework:
+        work = []
+        if prep.homework:
+            work.append(_t("exercises", numbers=numbers_with_pages(list(prep.homework), prep.exercise_pages)))
+        if prep.generated_practice:
+            work.append(generated_text(prep, homework=True))
         slides.append(
             _slide(
                 "homework",
                 _t("homework_title"),
-                bullets=(
-                    _t("exercises", numbers=numbers_with_pages(list(prep.homework), prep.exercise_pages)),
-                ),
-                notes=_exercise_notes(prep, prep.homework),
+                bullets=tuple(work),
+                notes=(*_exercise_notes(prep, prep.homework), *_generated_notes(prep, homework=True)),
             )
         )
     return slides
