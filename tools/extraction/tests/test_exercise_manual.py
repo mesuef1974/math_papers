@@ -90,6 +90,36 @@ def test_a_link_row_for_an_unaccepted_example_gets_no_row_and_no_pick(book):
         exercise_manual.apply(book, _links(1, 2, 7), EXAMPLES)
 
 
+def _text_layer(book, numbers):
+    """`student_text.json` مختلق: أمثلة الدرس 1.1 بأرقامها وصفحاتها وحدها (أرقام، لا نص)."""
+    examples = [{"number": n, "printed_page": 10 + n} for n in numbers]
+    (book.out / "student_text.json").write_text(
+        json.dumps({"book": book.id, "lessons": {"1.1": {"examples": examples}}}), encoding="utf-8"
+    )
+
+
+def test_a_text_layer_book_gets_a_row_per_example_of_its_lesson_files(book):
+    """كتاب بطبقة نص: أمثلة ملفات دروسه منها، فالمثال الذي قرأه الدليل وحده (2 في EXAMPLES) بلا خانة ولا يُقبل اختياره،
+    لأن `write_book_numbers` يُسقط صفه بلا تنبيه؛ ومثال الطبقة الذي لم يقرأه الدليل (3) له خانة ويُقبل."""
+    _text_layer(book, [1, 3])
+    text, counts = exercise_manual.page_html(book, LAYOUT, EXAMPLES, _links(1))
+    assert counts["examples"] == 2
+    assert 'data-example="3"' in text and 'data-example="2"' not in text
+    _picks(book, {"1.1": [_row(3, 4)]})
+    result = _links(1)
+    exercise_manual.apply(book, result, EXAMPLES)
+    assert result["lessons"]["1.1"]["practice"]["value"] == [_row(3, 4)]
+    _picks(book, {"1.1": [_row(2, 4)]})
+    with pytest.raises(CorrectionError, match="أمثلة ليست في الدرس"):
+        exercise_manual.apply(book, _links(1), EXAMPLES)
+
+
+def test_a_new_text_layer_reruns_the_manual_page(book):
+    before = stamps.digest(book, "exercise_manual")
+    _text_layer(book, [1])
+    assert stamps.digest(book, "exercise_manual") != before
+
+
 def test_ranges_text():
     assert exercise_manual.ranges_text([3, 1, 2, 5, 7, 8]) == "1-3، 5، 7-8"
     assert exercise_manual.ranges_text([]) == ""

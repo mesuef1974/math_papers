@@ -124,7 +124,7 @@ def digest(book: Book, stage: str, pdf: Callable[[Book], Path] | None = None, ta
         h.update(f"picks:{_file_digest(picks)}".encode())
     # يدخل حين يوجد وحده: ختم كتاب بلا طبقة نص لا يتغير
     text_layer = book.output("student_text")
-    if stage == "exercise_links" and text_layer.exists():
+    if stage in ("exercise_links", "exercise_manual") and text_layer.exists():
         h.update(f"student_text:{_file_digest(text_layer)}".encode())
     if stage == "objectives":
         h.update(_file_digest(book.lexicon_path).encode())

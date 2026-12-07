@@ -74,7 +74,8 @@ python -m tools.extraction <مجلد الكتاب> all          # layout ثم im
   `review` (أو `missing`) ويُعتمد وحده بتصحيح مساره `[lessons, "2.1", practice]`؛ تصحيح صفوف الدرس يُبقيه كما هو.
   `write_book_numbers` يكتب المعتمد منه صفوفًا بـ `kind: "practice"`.
 - `exercise_manual` (`exercise_manual.py`): لكتاب لا يربط تمارينه بأمثلتها (كالثاني عشر). تشغّل `exercise_links` ثم تكتب
-  `exercise_manual.html` في مجلد الكتاب: لكل درس صور صفحات تمارينه من `dirs.render` وخانة لكل مثال مقبول في الدرس من `examples.json` تُكتب فيها تمارينه («1-8، 10»).
+  `exercise_manual.html` في مجلد الكتاب: لكل درس صور صفحات تمارينه من `dirs.render` وخانة لكل مثال في الدرس تُكتب فيها تمارينه («1-8، 10»): أمثلة طبقة النص `student_text.json` للكتاب الذي له (مصدر أمثلة ملفات
+  دروسه، فلا خانة لمثال قرأه الدليل وحده يُسقطه `write_book_numbers`)، وإلا المقبولة في `examples.json`.
   زر الصفحة ينزّل `exercise_manual.json` (`{book, lessons: {"1.1": [{example, exercises}]}}`)؛ يُحفظ في مجلد الكتاب ثم تُعاد
   `exercise_links` فيصير غلاف `practice` بمصدر teacher وحالة `ok` (`method: manual`) ويغلب غلاف الشارات. الدرس الغائب من
   الملف يبقى كما كان، والمثال أو الدرس المجهول ورقم خارج 1..`exercises.max` خطأ برمز الخروج 3.

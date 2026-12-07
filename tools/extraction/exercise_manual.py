@@ -1,7 +1,7 @@
 """الربط اليدوي لتمارين الدرس بأمثلته: لكتاب لا يربطها (بلا شارات «انظر المثال»)، يختار المالك تمارين كل مثال.
 
 المرحلة تكتب صفحة محلية `exercise_manual.html` في مجلد الكتاب (خارج المستودع): لكل درس صور صفحات تمارينه من `dirs.render`
-وصف لكل مثال مقبول في الدرس من `examples.json` تُكتب فيه تمارينه مديات («1-8، 10»). زر الصفحة ينزّل `exercise_manual.json`:
+وصف لكل مثال في الدرس (من طبقة النص `student_text.json` إن كانت للكتاب، وإلا المقبول في `examples.json`) تُكتب فيه تمارينه مديات («1-8، 10»). زر الصفحة ينزّل `exercise_manual.json`:
 `{"book": ..., "lessons": {"1.1": [{"example": 1, "exercises": [1, 2]}]}}`، يُحفظ في مجلد الكتاب فتقرؤه `exercise_links`
 غلاف `practice` بمصدر teacher وحالة ok (`method: manual`) يغلب غلاف الشارات. الدرس الغائب من الملف يبقى كما كان.
 """
@@ -66,14 +66,27 @@ def accepted_examples(examples: dict[str, Any], lesson: str) -> set[int]:
     return {e["n"] for e in examples["lessons"].get(lesson, {}).get("value") or []}
 
 
+def lesson_examples(book: Book, examples: dict[str, Any]) -> dict[str, set[int]]:
+    """رمز الدرس → أرقام الأمثلة التي تُربط تمارينها يدويًا. الكتاب الذي له طبقة نص `student_text.json` أمثلته منها، لأنها
+    مصدر أمثلة ملفات دروسه (`init_course_lessons`)، فلا خانة لمثال يُسقطه `write_book_numbers` (مثال قرأه الدليل وحده)؛
+    وإلا فالمقبولة في `examples.json`."""
+    layer = book.output("student_text")
+    if layer.exists():
+        lessons = json.loads(layer.read_text(encoding="utf-8"))["lessons"]
+        return {code: {e["number"] for e in entry.get("examples") or []} for code, entry in lessons.items()}
+    return {code: accepted_examples(examples, code) for code in examples["lessons"]}
+
+
 def apply(book: Book, result: dict[str, Any], examples: dict[str, Any]) -> None:
     """يضع اختيارات المالك غلاف `practice` معتمدًا في دروس مخرج `exercise_links`؛ درس ليس فيه، أو مثال ليس من أمثلته
-    المقبولة، خطأ صريح."""
-    for lesson, rows in load_picks(book).items():
+    (`lesson_examples`)، خطأ صريح."""
+    picks = load_picks(book)
+    known = lesson_examples(book, examples) if picks else {}
+    for lesson, rows in picks.items():
         entry = result["lessons"].get(lesson)
         if entry is None:
             raise CorrectionError(f"{PICKS}: لا درس {lesson} في الروابط")
-        unknown = {r["example"] for r in rows} - accepted_examples(examples, lesson)
+        unknown = {r["example"] for r in rows} - known.get(lesson, set())
         if unknown:
             raise CorrectionError(f"{PICKS}: أمثلة ليست في الدرس {lesson}: {sorted(unknown)}")
         entry["practice"] = field(rows, "teacher", "ok", method="manual")
@@ -112,19 +125,21 @@ def exercise_images(
 def page_html(
     book: Book, layout: dict[str, Any], examples: dict[str, Any], links: dict[str, Any]
 ) -> tuple[str, dict[str, int]]:
-    """(نص الصفحة، أعدادها). خانة لكل مثال مقبول في الدرس، وتمرين «حاول» من `links` (بعد تصحيحاته) شاهد بجانبه."""
+    """(نص الصفحة، أعدادها). خانة لكل مثال في الدرس (`lesson_examples`)، وتمرين «حاول» من `links` (بعد تصحيحاته)
+    شاهد بجانبه."""
     picked = {k: {r["example"]: r["exercises"] for r in v} for k, v in load_picks(book).items()}
     texts = load_pages(book)
+    by_lesson = lesson_examples(book, examples)
     sections, counts = [], {"lessons": 0, "examples": 0, "pages": 0, "picked_lessons": len(picked)}
     for record in layout["lessons"]:
         lesson = record["id"]
-        numbers = sorted(accepted_examples(examples, lesson))
+        numbers = sorted(by_lesson.get(lesson, ()))
         if not numbers:
             continue
         tried: dict[int, set[int]] = {}
         for row in (links["lessons"].get(lesson) or {}).get("value") or []:
             tried.setdefault(row["example"], set()).update(row["exercises"])
-        known = examples["lessons"][lesson]["value"]
+        known = examples["lessons"].get(lesson, {}).get("value") or []
         images = exercise_images(book, record, known, texts)
         counts["lessons"] += 1
         counts["examples"] += len(numbers)
