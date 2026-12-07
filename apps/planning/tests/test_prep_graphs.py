@@ -33,33 +33,34 @@ pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses")]
 G12 = "g12-sci-s1"
 GRAPH_KEYS = ("warmup_graphs", "closing_graphs", "teach_assessment_graphs", "check_assessment_graphs")
 # (المقرر، الدرس، الحصة، تجزئة حقول الورقة، تجزئة نص ملف Word)
+# تجزئات الحقول أُعيد قياسها بعد حقل `named_sheets` (فارغ فيها): بحذفه تعود تجزئاتها القديمة، ونص Word كما هو
 PINNED = [
     (
         GRADE10_SLUG,
         "1.2",
         1,
-        "95a4d27a65dc35b24526d3648421d14a686e876d3153f6a85ac1cd3682a38115",  # pragma: allowlist secret
+        "bc2a750d371e808c67bd70b430bf87645b7a7385b97d9ab7f4e3c91102efb099",  # pragma: allowlist secret
         "c78d8abe55235a52b84c0456d388a6204b4d3d45990a4fb1ef471c374341c78e",  # pragma: allowlist secret
     ),
     (
         GRADE10_SLUG,
         "3.3",
         3,
-        "baff9911500943c9aac4bcc64dacdb16faef5934971935c68446d47ca79b8e59",  # pragma: allowlist secret
+        "3e266847f27e49794d711dcb3029d7d8e83dcbed666aa50029ab45779da15e26",  # pragma: allowlist secret
         "a22d127f198ea0228463f33dde1da5c1a1619b0740fe9a74b5c1e150f72cd5ab",  # pragma: allowlist secret
     ),
     (
         G12,
         "1.1",
         1,
-        "d042a9a9534fcebc1f780c584fc5933fc260a396df345c8fb7f0bcbad976a87a",  # pragma: allowlist secret
+        "a33a882d7204598f5ea165d99123e13a47f17502420796077faf075517978de4",  # pragma: allowlist secret
         "f31a295306df7ab6720a4f7096aee00382f19177722c81d35feea13a55b2f0e9",  # pragma: allowlist secret
     ),
     (
         G12,
         "1.2",
         1,
-        "aa2ae9ade7742ceb4e2fa000ed45544f6e91134a5ff0c396a01567a066790d15",  # pragma: allowlist secret
+        "7442c86b60baeeaef58f3c39735267c9cfb44cca3016aaf03f8f1bf2b8731f87",  # pragma: allowlist secret
         "c7a24c2c7c872ef68fbef4d8ed89a42d3fde07b88b9268cccbe201c69669bbea",  # pragma: allowlist secret
     ),
 ]
@@ -72,7 +73,7 @@ CHANGED_PINNED = [
         GRADE10_SLUG,
         "1.1",
         1,
-        "4e9f9dedd1b9172b96c8db794893752e3237efe07ea9e5a1bad196fd00c3b913",  # pragma: allowlist secret
+        "6686040cda7cd7fd2aadcbacd85f52584a198edeb58d2cda65ac84de42802b2b",  # pragma: allowlist secret
         "78eec9b6e7af5bf07371000dd3a5834dcbc79e913064758c338ea18052019ca0",  # pragma: allowlist secret
         ({"closing_graphs": 1}, 1),
     ),
@@ -80,7 +81,7 @@ CHANGED_PINNED = [
         G12,
         "2.1",
         4,
-        "d595220bd40027e25f76842e45af3384dfae457db8bc1a5f7065a52e8a01b08e",  # pragma: allowlist secret
+        "a40cffee074ebc0ec4b961dffd822c952433934cad027bbd51fc214d301d0535",  # pragma: allowlist secret
         "1bfea955c60e752eac1d387b7b9c3f37f946b77840d9fb7c3237c339ffeb47e9",  # pragma: allowlist secret
         ({"warmup_graphs": 1}, 1),
     ),
@@ -89,7 +90,7 @@ CHANGED_PINNED = [
         "3.1",
         1,
         # أُعيد قياسهما بعد قرارات البنك (البطاقة 20261206-7db218): «و» بين الفترتين ولا الفترات المغلقة مموّهًا
-        "fc49499db1c47c3c40f7ca6f7fc4ead7886e0ae520e0253b76f75e38560c6751",  # pragma: allowlist secret
+        "26b033cc556833d5f6b6fca10c149d6013467dab681226e06498352b8fa2854e",  # pragma: allowlist secret
         "7264a513261472be42c5a88b209fcc99c489a9f21b6dc539cc332da32c380c7b",  # pragma: allowlist secret
         ({"closing_graphs": 1, "check_assessment_graphs": 6}, 7),  # شكل بخيارات رسومية: 6 رسوم في خانة التحقق
     ),

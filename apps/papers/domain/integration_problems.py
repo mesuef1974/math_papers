@@ -631,7 +631,7 @@ def back_substitution_given_u(rng: random.Random) -> Problem:
     """$x\\sqrt{x+a}$ أو $\\frac{x}{\\sqrt{x+a}}$ والتعويض $u=x+a$ معطى في السؤال: تبقى كتابة $x=u-a$ والتوزيع وتكامل
     القوى الكسرية (تطبيق؛ اختيار التعويض نفسه في `substitution_with_back_substitution`). صيغة المسار الأساسي وواجب المثال
     في باقة الحصة (قرار المالك 2026-12-07)."""
-    a, k = nz(rng, -4, 5), rng.choice([1, 2, 3])
+    a, k = nz(rng, -3, 5), rng.choice([1, 2, 3])  # a≥-3: مجال $x>-a$ فيه ثلاث نقاط فحص عددي على الأقل
     p = rng.choice([sp.Rational(1, 2), sp.Rational(-1, 2)])
     u = x + a
     integrand = k * x * u**p

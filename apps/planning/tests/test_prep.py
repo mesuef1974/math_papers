@@ -600,6 +600,7 @@ def test_digest_drops_marked_fields_at_their_default_by_one_rule():
         "previous_examples",
         "lesson_title",
         "terms",
+        "generated_practice",
     }
 
 
