@@ -19,7 +19,7 @@ from docx.oxml.ns import nsdecls
 from docx.shared import Cm, Pt
 
 from .. import sheet_code
-from ..domain import answer_grid
+from ..domain import answer_grid, answer_sheets
 from ..domain.bidi import arabic_prose, isolate_number_ranges
 from ..domain.book_source import source_cells
 from ..domain.generators import ERROR_KINDS
@@ -910,9 +910,7 @@ def answer_sheet(doc, paper: dict, header: dict, *, answers: bool, code: str = "
     (`paper_header`) بلا خانات فارغة ولا رقم قيد؛ وبلا اسم تبقى خانات الاسم والشعبة والرقم فارغة كما كانت.
     الشبكة (M7.2 ب) صورة واحدة يرسمها `answer_grid` بعرض إطارها بالمليمتر بالضبط: علاماتها ودوائرها ورمز الورقة
     `code` ونصه في مواضعها الثابتة التي تقرؤها الكاميرا، كما يرسمها `AnswerSheet.vue` من المواصفة نفسها."""
-    rows = [
-        (q["number"], q["parts"][0].get("answer_index", -1)) for q in paper["questions"] if q["kind"] == "mcq"
-    ]
+    rows = answer_sheets.rows(paper)
     if not rows:
         return
     title = f"{'مفتاح ورقة الإجابة' if answers else 'ورقة الإجابة'}: {header['title']}"
@@ -1291,9 +1289,6 @@ def bundle_cover(doc, header: dict, bundle: dict, title: str) -> None:
     x.add_text(x.new_paragraph(doc, before=10), f"رقم الحزمة {bundle['seed']}", size=9, color=x.SOFT)
 
 
-SCHOOL_KINDS = ("exam", "worksheet")
-
-
 def build_docx(payload: dict[str, Any]) -> bytes:
     """الحمولة هي PdfIn.dict(): papers وprofile وdate وsection وshow_key وbubble، وbundle لحزمة أوراق العمل. وحمولة
     بطاقات الطلاب بأسمائهم (`package` ببطاقاته، M7.1) يبنيها الخادم وحده ولها بانيها."""
@@ -1306,7 +1301,9 @@ def build_docx(payload: dict[str, Any]) -> bytes:
     bundle = payload.get("bundle")
     multi = len(papers) > 1 and not bundle
     # قالب المدرسة للاختبار وورقة العمل (وأوراق الحزمة)؛ الاختبار القصير يبقى بإخراج «أوراق»
-    school_template = payload.get("template") == "school" and any(p["kind"] in SCHOOL_KINDS for p in papers)
+    school_template = answer_sheets.school_template(payload)
+    # أيّ الأوراق يليها إطار التظليل: القرار نفسه الذي يحرس به `PdfIn` الحمولة قبل البناء
+    sheets = answer_sheets.plan(payload)
     doc = school.new_document() if school_template else Document()
     _setup(doc)
     x.embed_fonts(doc)
@@ -1331,7 +1328,7 @@ def build_docx(payload: dict[str, Any]) -> bytes:
                 if index == 0:
                     _configure_section(doc.sections[0], "مفتاح الحل")
                 key_pages(doc, paper, header, page_break=bool(index))
-            if payload.get("bubble") and not bundle and any(q["kind"] == "mcq" for q in paper["questions"]):
+            if index in sheets.keys:
                 answer_sheet(doc, paper, header, answers=True)
     elif bundle and school_template:
         # الحزمة بقالب المدرسة: كل ورقة قسم بترويسة القالب وترقيمها، بلا غلاف «أوراق» وفهرسه
@@ -1350,7 +1347,7 @@ def build_docx(payload: dict[str, Any]) -> bytes:
             if school_template and paper["kind"] == "exam":
                 # قالب المدرسة: الغلاف من ملف القالب والأسئلة في أطره، بقسم وترقيم لكل نموذج
                 school.exam_sheet(doc, paper, header, duration_label(header["minutes"]), first=index == 0)
-                if payload.get("bubble") and any(q["kind"] == "mcq" for q in paper["questions"]):
+                if index in sheets.papers:
                     answer_sheet(doc, paper, header, answers=False)
                 continue
             if school_template and paper["kind"] == "worksheet":
@@ -1368,7 +1365,7 @@ def build_docx(payload: dict[str, Any]) -> bytes:
             if code:
                 # رمز ورقة الطالب (M7.1 ب) بعد ختامها عند طرف السطر كما في صفحة الطباعة
                 sheet_code_figure(doc, code, align="left")
-            if payload.get("bubble") and any(q["kind"] == "mcq" for q in paper["questions"]):
+            if index in sheets.papers:
                 answer_sheet(doc, paper, header, answers=False, code=code)  # ورقة تظليل النسخة برمزها (ب3)
     # ملف الأسئلة بقالب المدرسة بلا مفتاح: المفتاح ملفه المستقل (key_only). ونسخ الطلاب مفتاح كل نموذج مرة بلا اسم
     keyed = []
@@ -1383,7 +1380,7 @@ def build_docx(payload: dict[str, Any]) -> bytes:
         for index, (paper, header) in enumerate(keyed):
             # القسم الجديد يبدأ صفحة بنفسه؛ فاصل الصفحة قبل الترويسة لما بعد المفتاح الأول فقط
             key_pages(doc, paper, header, page_break=bool(index))
-            if payload.get("bubble") and not bundle and any(q["kind"] == "mcq" for q in paper["questions"]):
+            if index in sheets.keys:
                 answer_sheet(doc, paper, header, answers=True)
     _ = (Pt, to_omml)
     return document_bytes(doc)

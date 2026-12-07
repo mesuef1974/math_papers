@@ -272,17 +272,24 @@ _INK = 0
 _PAPER = 255
 
 
-def _check(
-    numbers: Sequence[int], answers: Sequence[int] | None, qr_rows: Sequence[str], code_text: str
-) -> None:
+def check_rows(numbers: Sequence[int], answers: Sequence[int] | None) -> None:
+    """ما تسعه الشبكة: يرفضه حارس حمولة الطباعة (422) بالرسالة نفسها قبل أن يرسمه Word أو PDF."""
     if len(numbers) > CAPACITY:
-        raise GridCapacityError(f"{len(numbers)} سؤالًا موضوعيًا أكثر من سعة ورقة التظليل {CAPACITY}")
+        raise GridCapacityError(
+            f"ورقة التظليل تسع {CAPACITY} سؤالًا موضوعيًا على الأكثر، وفي هذه الورقة {len(numbers)}"
+        )
     if any(not 1 <= n <= MAX_NUMBER for n in numbers):
-        raise ValueError(f"رقم سؤال خارج 1..{MAX_NUMBER}")
+        raise ValueError(f"رقم سؤال موضوعي خارج 1..{MAX_NUMBER} في ورقة التظليل")
     if answers is not None and len(answers) != len(numbers):
         raise ValueError("عدد الإجابات لا يساوي عدد الأسئلة")
     if answers is not None and any(not -1 <= a < len(OPTIONS) for a in answers):
-        raise ValueError("رقم خيار خارج الخيارات")
+        raise ValueError(f"رقم الخيار الصحيح خارج خيارات ورقة التظليل ({len(OPTIONS)})")
+
+
+def _check(
+    numbers: Sequence[int], answers: Sequence[int] | None, qr_rows: Sequence[str], code_text: str
+) -> None:
+    check_rows(numbers, answers)
     if bool(qr_rows) != bool(code_text):
         raise ValueError("الرمز ونصه معًا أو لا شيء")
 
