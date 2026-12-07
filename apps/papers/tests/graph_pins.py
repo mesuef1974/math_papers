@@ -1,48 +1,51 @@
 """بصمات رسوم الصيغ المسجلة، مقيسة على origin/main قبل أي تعديل في graphs.py (2026-12-07، البذور 0 و1 و2)."""
 
+# ruff: noqa: E501
+# كل سطر بصمة تجزئة لا سرّ: pragma allowlist secret
+
 PINS = {
-    "g10-s1/1.1/coefficient_from_graph": "fd96a6c7fd3dcdcc",
-    "g10-s1/1.2/draw_vertex_form": "049514769bca16d2",
-    "g10-s1/1.2/graph_of_vertex_form": "943808903f17869e",
-    "g10-s1/1.2/vertex_form_rule_from_graph": "95cb19cd2842ecc5",
-    "g10-s1/1.3/draw_standard_form": "856dadfbe563b4a8",
-    "g10-s1/1.3/graph_of_standard_form": "943808903f17869e",
-    "g10-s1/1.3/vertex_and_axis_from_graph": "af5045ea94a4ee8b",
-    "g10-s1/2.1/solutions_read_from_graph": "cd124d7cd76a28ca",
-    "g10-s1/2.1/solve_equation_by_graphing": "932c2ce597f592ad",
-    "g10-s1/2.10/center_and_radius_from_graph": "7a855a511fbbc7a6",
-    "g10-s1/2.10/circle_equation_from_graph": "7a855a511fbbc7a6",
-    "g10-s1/2.10/draw_circle_from_equation": "47c90a9264fda6a4",
-    "g10-s1/2.10/graph_of_circle_equation": "8e75d7712fb386c5",
-    "g10-s1/2.2/draw_factored_form": "932c2ce597f592ad",
-    "g10-s1/2.2/factored_form_from_graph": "2ec74eb010f0ba2f",
-    "g10-s1/2.5/graph_after_completing_square": "9184aeeb9776fdfa",
-    "g10-s1/2.6/discriminant_sign_from_graph": "6315060233711173",
-    "g10-s1/2.8/solve_system_by_graphing": "d6c43ab2e17e5036",
-    "g10-s1/2.8/system_solutions_from_graph": "2e77b2d4548d65aa",
-    "g10-s1/2.9/draw_solution_on_number_line": "b614922bfa1fd625",
-    "g10-s1/2.9/inequality_interval_from_number_line": "ae3dbe2b714fd0e2",
-    "g10-s1/2.9/inequality_read_from_graph": "cd124d7cd76a28ca",
-    "g10-s1/2.9/number_line_of_quadratic_inequality": "753bf852989eb3bf",
-    "g10-s1/3.3/height_from_shadow_figure": "fb5e20a615fdb6a7",
-    "g10-s1/3.3/missing_side_from_figure": "b5c6b5fa7370662e",
-    "g10-s1/3.3/missing_side_in_crossed_triangles": "d5f1392378642308",
-    "g10-s1/3.3/similarity_criterion_from_figure": "e062d51e26bd9d2f",
-    "g10-s1/3.4/altitude_mean_from_figure": "143e73afda8b611a",
-    "g10-s1/3.4/leg_from_projection_figure": "4228de3f9735eaf6",
-    "g10-s1/3.4/similarity_statement_from_figure": "63394a75ebca7656",
-    "g10-s1/3.5/midsegment_from_figure": "fd96c3e62ab0b064",
-    "g10-s1/3.5/parallel_find_x_from_figure": "026e48c3b8889ac6",
-    "g10-s1/3.5/segment_from_parallel_figure": "f7cafd4e3e8519b4",
-    "g10-s1/3.5/transversals_from_figure": "65fbe443f0b4595c",
-    "g12-sci-s1/1.1/limit_from_graph": "31ec1149d13d63e7",
-    "g12-sci-s1/1.4/discontinuity_type_from_graph": "2183ce589722c0c3",
-    "g12-sci-s1/2.1/tangent_slope_from_graph": "800eeda9f5f48e96",
-    "g12-sci-s1/3.1/function_from_derivative_graph": "bf3fba0f7b20f658",
-    "g12-sci-s1/3.1/monotonic_from_derivative_graph": "6afa2d346ab152d3",
-    "g12-sci-s1/3.1/monotonic_from_piecewise_graph": "ac19600b6459cced",
-    "g12-sci-s1/3.2/extrema_from_corner_graph": "85089550bacbaf03",
-    "g12-sci-s1/3.2/extremum_from_derivative_graph": "a61359bcc53cf175",
-    "g12-sci-s1/3.3/concavity_from_derivative_graph": "99e096951c61caa9",
-    "g12-sci-s1/3.4/shape_interval_from_derivative_graph": "6afa2d346ab152d3",
+    "g10-s1/1.1/coefficient_from_graph": "fd96a6c7fd3dcdcc",  # pragma: allowlist secret
+    "g10-s1/1.2/draw_vertex_form": "049514769bca16d2",  # pragma: allowlist secret
+    "g10-s1/1.2/graph_of_vertex_form": "943808903f17869e",  # pragma: allowlist secret
+    "g10-s1/1.2/vertex_form_rule_from_graph": "95cb19cd2842ecc5",  # pragma: allowlist secret
+    "g10-s1/1.3/draw_standard_form": "856dadfbe563b4a8",  # pragma: allowlist secret
+    "g10-s1/1.3/graph_of_standard_form": "943808903f17869e",  # pragma: allowlist secret
+    "g10-s1/1.3/vertex_and_axis_from_graph": "af5045ea94a4ee8b",  # pragma: allowlist secret
+    "g10-s1/2.1/solutions_read_from_graph": "cd124d7cd76a28ca",  # pragma: allowlist secret
+    "g10-s1/2.1/solve_equation_by_graphing": "932c2ce597f592ad",  # pragma: allowlist secret
+    "g10-s1/2.10/center_and_radius_from_graph": "7a855a511fbbc7a6",  # pragma: allowlist secret
+    "g10-s1/2.10/circle_equation_from_graph": "7a855a511fbbc7a6",  # pragma: allowlist secret
+    "g10-s1/2.10/draw_circle_from_equation": "47c90a9264fda6a4",  # pragma: allowlist secret
+    "g10-s1/2.10/graph_of_circle_equation": "8e75d7712fb386c5",  # pragma: allowlist secret
+    "g10-s1/2.2/draw_factored_form": "932c2ce597f592ad",  # pragma: allowlist secret
+    "g10-s1/2.2/factored_form_from_graph": "2ec74eb010f0ba2f",  # pragma: allowlist secret
+    "g10-s1/2.5/graph_after_completing_square": "9184aeeb9776fdfa",  # pragma: allowlist secret
+    "g10-s1/2.6/discriminant_sign_from_graph": "6315060233711173",  # pragma: allowlist secret
+    "g10-s1/2.8/solve_system_by_graphing": "d6c43ab2e17e5036",  # pragma: allowlist secret
+    "g10-s1/2.8/system_solutions_from_graph": "2e77b2d4548d65aa",  # pragma: allowlist secret
+    "g10-s1/2.9/draw_solution_on_number_line": "b614922bfa1fd625",  # pragma: allowlist secret
+    "g10-s1/2.9/inequality_interval_from_number_line": "ae3dbe2b714fd0e2",  # pragma: allowlist secret
+    "g10-s1/2.9/inequality_read_from_graph": "cd124d7cd76a28ca",  # pragma: allowlist secret
+    "g10-s1/2.9/number_line_of_quadratic_inequality": "753bf852989eb3bf",  # pragma: allowlist secret
+    "g10-s1/3.3/height_from_shadow_figure": "fb5e20a615fdb6a7",  # pragma: allowlist secret
+    "g10-s1/3.3/missing_side_from_figure": "b5c6b5fa7370662e",  # pragma: allowlist secret
+    "g10-s1/3.3/missing_side_in_crossed_triangles": "d5f1392378642308",  # pragma: allowlist secret
+    "g10-s1/3.3/similarity_criterion_from_figure": "e062d51e26bd9d2f",  # pragma: allowlist secret
+    "g10-s1/3.4/altitude_mean_from_figure": "143e73afda8b611a",  # pragma: allowlist secret
+    "g10-s1/3.4/leg_from_projection_figure": "4228de3f9735eaf6",  # pragma: allowlist secret
+    "g10-s1/3.4/similarity_statement_from_figure": "63394a75ebca7656",  # pragma: allowlist secret
+    "g10-s1/3.5/midsegment_from_figure": "fd96c3e62ab0b064",  # pragma: allowlist secret
+    "g10-s1/3.5/parallel_find_x_from_figure": "026e48c3b8889ac6",  # pragma: allowlist secret
+    "g10-s1/3.5/segment_from_parallel_figure": "f7cafd4e3e8519b4",  # pragma: allowlist secret
+    "g10-s1/3.5/transversals_from_figure": "65fbe443f0b4595c",  # pragma: allowlist secret
+    "g12-sci-s1/1.1/limit_from_graph": "31ec1149d13d63e7",  # pragma: allowlist secret
+    "g12-sci-s1/1.4/discontinuity_type_from_graph": "2183ce589722c0c3",  # pragma: allowlist secret
+    "g12-sci-s1/2.1/tangent_slope_from_graph": "800eeda9f5f48e96",  # pragma: allowlist secret
+    "g12-sci-s1/3.1/function_from_derivative_graph": "bf3fba0f7b20f658",  # pragma: allowlist secret
+    "g12-sci-s1/3.1/monotonic_from_derivative_graph": "6afa2d346ab152d3",  # pragma: allowlist secret
+    "g12-sci-s1/3.1/monotonic_from_piecewise_graph": "ac19600b6459cced",  # pragma: allowlist secret
+    "g12-sci-s1/3.2/extrema_from_corner_graph": "85089550bacbaf03",  # pragma: allowlist secret
+    "g12-sci-s1/3.2/extremum_from_derivative_graph": "a61359bcc53cf175",  # pragma: allowlist secret
+    "g12-sci-s1/3.3/concavity_from_derivative_graph": "99e096951c61caa9",  # pragma: allowlist secret
+    "g12-sci-s1/3.4/shape_interval_from_derivative_graph": "6afa2d346ab152d3",  # pragma: allowlist secret
 }
