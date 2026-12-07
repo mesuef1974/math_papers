@@ -18,6 +18,7 @@ from dataclasses import MISSING, Field, dataclass, field, fields, is_dataclass
 from apps.knowledge.domain.course_index import LessonIndex
 from apps.knowledge.domain.exercise_pages import page_map
 from apps.knowledge.domain.unit_prep import AuthoredObjective
+from apps.papers.domain.book_source import book_ref
 
 from .calendar_engine import PlanningError
 from .strategies import LessonProfile, Strategy, distribute, score
@@ -62,6 +63,15 @@ SOURCES = frozenset({"plan", "index", "library", "generator", "authored", "teach
 
 # أمثلة مفاهيمية (اشتقاق قانون): لها هدف ومقطع، ولا تدريب لها ولا سؤال خروج (قرار المالك 2026-11-19)
 CONCEPTUAL_EXAMPLES: dict[str, dict[str, frozenset[int]]] = {"g10-s1": {"2.6": frozenset({1})}}
+
+# أمثلة خلا قسم «تمارين» الكتاب من تمارينها (أعاد الوكلاء النظر فيها): تمايزها وواجبها مسائل مولّدة من صيغها في باقة
+# الحصة (قرار المالك 2026-12-07). ثابت معلن لا يُستنتج من غياب صفوف practice (رفض المالك الاشتقاق 2026-12-06)
+GENERATED_PRACTICE: dict[str, dict[str, frozenset[int]]] = {
+    "g12-sci-s2": {"4.3": frozenset({5}), "5.5": frozenset({5}), "7.2": frozenset({3})}
+}
+# السطر الواحد الذي يحيل إليها في الشريحة والتحضير وسير الحصة (`generated_text`)
+GENERATED_TIERS_TEXT = "مسائل مولّدة على {refs}: ورقة المسار في باقة الحصة"
+GENERATED_HOMEWORK_TEXT = "مسألة مولّدة على {refs}: ورقة الواجب في باقة الحصة"
 
 RECALL_KINDS = frozenset({"previous_lesson", "previous_period", "exit_review", "prior_knowledge"})
 
@@ -195,6 +205,9 @@ class PeriodPrep:
     terms: tuple[tuple[str, str], ...] = field(default=(), metadata=DIGEST_OMITS_DEFAULT)
     # اسم الدرس من مقرره لغلاف العرض؛ الفارغ خارج التجزئة
     lesson_title: str = field(default="", metadata=DIGEST_OMITS_DEFAULT)
+    # أمثلة الحصة المعلنة في `GENERATED_PRACTICE` (ولها صيغة): مسارا تمايزها وواجبها مسائل مولّدة في الباقة بجانب
+    # `basic`/`advanced`/`homework` التي تبقى أرقام الكتاب؛ الفارغ خارج التجزئة
+    generated_practice: tuple[int, ...] = field(default=(), metadata=DIGEST_OMITS_DEFAULT)
 
     @property
     def pages(self) -> dict[int, int | None]:
@@ -209,6 +222,20 @@ class PeriodPrep:
     @property
     def is_last(self) -> bool:
         return self.k == self.n
+
+    @property
+    def has_homework(self) -> bool:
+        """للحصة واجب: تمارين الكتاب أو مسألة مولّدة لمثال معلن."""
+        return bool(self.homework or self.generated_practice)
+
+
+def generated_text(prep: PeriodPrep, *, homework: bool = False) -> str:
+    """السطر الذي يحيل إلى المسائل المولّدة في الباقة (`GENERATED_TIERS_TEXT` أو `GENERATED_HOMEWORK_TEXT`)؛ "" بلا مثال
+    معلن في الحصة."""
+    if not prep.generated_practice:
+        return ""
+    refs = "، ".join(book_ref("المثال", n, prep.pages.get(n)) for n in prep.generated_practice)
+    return (GENERATED_HOMEWORK_TEXT if homework else GENERATED_TIERS_TEXT).format(refs=refs)
 
 
 def prep_digest(prep: PeriodPrep) -> str:
@@ -558,6 +585,7 @@ def build_prep(
     basic, advanced = _differentiation([p for p in pool if p[1] not in homework], rules)
 
     measurable = tuple(e.n for e in practice if e.has_generator and not e.conceptual)
+    declared = GENERATED_PRACTICE.get(course, {}).get(lesson.lesson, frozenset())
     exit_ticket = None
     if not last:
         for c in reversed(classwork):
@@ -611,6 +639,7 @@ def build_prep(
         exercise_pages=_period_pages(
             lesson, (*(x for c in classwork for x in c.exercises), *basic, *advanced, *homework)
         ),
+        generated_practice=tuple(n for n in measurable if n in declared),
     )
 
 

@@ -28,8 +28,9 @@ from .check_items import (
     period_items,
     split_check_questions,
 )
+from .lesson_package import ADVANCED, BASIC, HOMEWORK
 from .non_lesson import NonLessonPrep, PaperLink
-from .prep import PeriodPrep, PrepExample, Recall
+from .prep import PeriodPrep, PrepExample, Recall, generated_text
 from .prep_checks import BLOCKING, NON_LESSON_BLOCKING, WARNING, CheckResult
 from .strategies import Strategy, with_roles
 
@@ -138,6 +139,8 @@ class PrepSheet:
     kind: str = "lesson"  # أو نوع حصة غير الدرس (`non_lesson.KINDS`)
     papers: tuple[PaperLink, ...] = ()  # أوراق «أوراق» المرتبطة بحصة غير الدرس
     scope: tuple[str, ...] = ()  # دروس نطاق حصة غير الدرس
+    # أوراق الباقة التي يذكرها نص التحضير باسمها («ورقة المسار» و«ورقة الواجب» للمسائل المولّدة): تدخل حزمة البديل
+    named_sheets: tuple[str, ...] = ()
     competencies: tuple[str, ...] = ()  # خيارات القالب المؤشَّرة (مفاتيح من صف الدرس في الخطة)
     core_values: tuple[str, ...] = ()
     warmup_graphs: Graphs = field(default=(), hash=False)
@@ -259,6 +262,15 @@ def _assessment(prep: PeriodPrep, example: PrepExample) -> Asked:
     return f"تقييم بنائي: سؤال مولَّد من مهارة {_the_ref(example)}", ()
 
 
+def _with_generated(book: str, prep: PeriodPrep, *, homework: bool = False) -> str:
+    """نص مسار أو واجب: أرقام الكتاب ثم السطر المحيل إلى مسائل الأمثلة المعلنة المولّدة في الباقة (`generated_text`)."""
+    return "؛ ".join(filter(None, (book, generated_text(prep, homework=homework))))
+
+
+def _track(prep: PeriodPrep, numbers: Sequence[int]) -> str:
+    return _with_generated(numbers_with_pages(list(numbers), prep.exercise_pages), prep)
+
+
 def _activity(head: str, strategy: Strategy | None) -> str:
     """نشاط تعليم وتعلم بدور المعلم ودور الطالب من استراتيجية مرحلته؛ المرحلة بلا استراتيجية نشاطها وصفه وحده."""
     return with_roles(head, strategy.teacher_role, strategy.student_role) if strategy else head
@@ -282,6 +294,13 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
         text, pending = _objective_text(prep, objective, example)
         work = classwork.get(example.n)
         assessment, graphs = _assessment(prep, example)
+        practice = (
+            f"تدريب صفي {numbers_with_pages(list(work.exercises), prep.exercise_pages)}: {independent}"
+            if work
+            else "مناقشة الاشتقاق وتطبيقه"
+        )
+        if example.n in prep.generated_practice and not prep.is_last:  # الأخيرة تذكرها في صف المراجعة
+            practice = f"{practice}. {generated_text(prep)}"
         rows.append(
             ObjectiveRow(
                 example=example.n,
@@ -290,12 +309,7 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
                 teach_activity=_activity(f"{_example_ref(example)}: {direct}", chosen["direct"]),
                 teach_assessment=_activity(f"«جرّب» على {_the_ref(example)}: {guided}", chosen["guided"]),
                 teach_minutes=teach[i],
-                check_activity=_activity(
-                    f"تدريب صفي {numbers_with_pages(list(work.exercises), prep.exercise_pages)}: {independent}"
-                    if work
-                    else "مناقشة الاشتقاق وتطبيقه",
-                    chosen["independent"],
-                ),
+                check_activity=_activity(practice, chosen["independent"]),
                 check_assessment=assessment,
                 check_assessment_graphs=graphs,
                 check_minutes=check[i],
@@ -308,7 +322,7 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
                 text="مراجعة أمثلة الدرس وحل تدريباتها بمستويين، ثم اختبار الدرس",
                 pending=False,
                 teach_activity=_activity(
-                    f"مراجعة متمايزة ({direct}): أساسي {numbers_with_pages(list(prep.basic), prep.exercise_pages)}",
+                    f"مراجعة متمايزة ({direct}): أساسي {_track(prep, prep.basic)}",
                     chosen["direct"],
                 ),
                 teach_assessment=_activity(
@@ -316,7 +330,7 @@ def _objective_rows(prep: PeriodPrep, library: Mapping[str, Strategy]) -> tuple[
                 ),
                 teach_minutes=teach[-1],
                 check_activity=_activity(
-                    f"متقدم {numbers_with_pages(list(prep.advanced), prep.exercise_pages)} ({independent})",
+                    f"متقدم {_track(prep, prep.advanced)} ({independent})",
                     chosen["independent"],
                 ),
                 check_assessment="اختبار الدرس بأعماق " + "، ".join(map(str, prep.quiz))
@@ -437,11 +451,16 @@ def prep_sheet(
         closing=closing,
         closing_graphs=closing_graphs,
         closing_minutes=stages["closing"].minutes,
-        homework=f"تمارين الكتاب {numbers_with_pages(list(prep.homework), prep.exercise_pages)}"
-        if prep.homework
-        else "",
-        basic=numbers_with_pages(list(prep.basic), prep.exercise_pages),
-        advanced=numbers_with_pages(list(prep.advanced), prep.exercise_pages),
+        homework=_with_generated(
+            f"تمارين الكتاب {numbers_with_pages(list(prep.homework), prep.exercise_pages)}"
+            if prep.homework
+            else "",
+            prep,
+            homework=True,
+        ),
+        basic=_track(prep, prep.basic),
+        advanced=_track(prep, prep.advanced),
+        named_sheets=(BASIC, ADVANCED, HOMEWORK) if prep.generated_practice else (),
         quiz="، ".join(map(str, prep.quiz)),
         stages=tuple(
             StageRow(s.name, STAGE_LABELS[s.name], s.minutes, titles.get(s.strategy or "", ""))

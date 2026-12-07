@@ -227,15 +227,20 @@ def t8_differentiation(prep: PeriodPrep) -> CheckResult:
     """قائمتا الأساسي والمتقدم غير فارغتين، ومن مساريهما وتمارين أمثلة الحصة.
 
     المساران (`prep.task_guide`) من دليل المهام، وللدرس بلا دليل مشتقان من أعماق أمثلته (`prep.derived_paths`): عندها كل
-    تمرين في القائمتين من صفوف `practice` لأمثلة الحصة، لا من صفوف تدريبها الصفي."""
+    تمرين في القائمتين من صفوف `practice` لأمثلة الحصة، لا من صفوف تدريبها الصفي. والقائمة الفارغة تجتاز حين يكون للحصة
+    مثال معلن تمايزه مسائل مولّدة (`generated_practice`، قرار المالك 2026-12-07) من أمثلتها وله صيغة؛ وأن تُنتج صيغه
+    المسائل فعلًا يحرسه معيار الباقة B1."""
     problems = []
     basic_path, advanced_path = prep.task_guide
     allowed = _exercises(prep)
+    measurable = {e.n for e in prep.practice_examples if e.has_generator and not e.conceptual}
+    if stray := [n for n in prep.generated_practice if n not in measurable]:
+        problems.append(f"مسائل مولّدة لمثال ليس في الحصة أو بلا صيغة {stray}")
     for name, numbers, path in (
         ("basic", prep.basic, basic_path),
         ("advanced", prep.advanced, advanced_path),
     ):
-        if not numbers:
+        if not numbers and not prep.generated_practice:
             problems.append(f"{name}: فارغة")
         stray = [x for x in numbers if x not in path or x not in allowed]
         if stray:
@@ -244,15 +249,18 @@ def t8_differentiation(prep: PeriodPrep) -> CheckResult:
 
 
 def t9_homework(prep: PeriodPrep) -> CheckResult:
-    """الواجب تمرين واحد لكل مثال (هدف) من أمثلة الحصة، من تمارينه (تنبيه، قرار المالك 2026-11-28)."""
+    """الواجب تمرين واحد لكل مثال (هدف) من أمثلة الحصة، من تمارينه (تنبيه، قرار المالك 2026-11-28)؛ وواجب المثال المعلن
+    مسألة مولّدة في الباقة (`generated_practice`)."""
     problems = []
     allowed = _exercises(prep)
     if any(x not in allowed for x in prep.homework):
         problems.append("واجب من خارج أمثلة الحصة")
     for e in prep.practice_examples:
+        if e.n in prep.generated_practice:
+            continue
         if not set(prep.homework) & {x for _, exercises in e.all_rows for x in exercises}:
             problems.append(f"المثال {e.n}: بلا واجب")
-    if len(prep.homework) > len(prep.practice_examples):
+    if len(prep.homework) + len(prep.generated_practice) > len(prep.practice_examples):
         problems.append(f"الواجب {len(prep.homework)} أكثر من تمرين لكل هدف")
     return _result("T9", problems)
 

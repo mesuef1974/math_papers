@@ -23,6 +23,7 @@ from apps.planning.domain.deck import _period_example_notes
 from apps.planning.domain.prep import (
     DIFFERENTIATION_SIZE,
     DIGEST_OMITS_DEFAULT,
+    GENERATED_PRACTICE,
     PERIOD_MINUTES,
     STAGE_NAMES,
     Classwork,
@@ -461,6 +462,28 @@ def test_unguided_lesson_without_practice_rows_still_fails_t8():
         assert "T8" in {r.code for r in blocking_failures(_checks(lesson, prep))}
 
 
+def test_declared_example_passes_t8_and_t9_by_generated_problems(monkeypatch):
+    """مثال معلن في `GENERATED_PRACTICE` (قرار المالك 2026-12-07): في حصته وفي الأخيرة التي تراجعه، وأرقام الكتاب تبقى
+    فارغة. لا يحجب T8 حصته ولا ينبّه T9 له، والمثال غير المعلن في الدرس نفسه يبقى حاجبًا؛ ومثال معلن ليس في الحصة يفشل T8."""
+    monkeypatch.setitem(GENERATED_PRACTICE, "g12-like", {"1.1": frozenset({3})})
+    lesson, _, preps = _unguided(practice=False)
+    first, second, last = preps
+    assert (first.generated_practice, second.generated_practice, last.generated_practice) == ((), (3,), (3,))
+    assert not second.basic and not second.advanced and not second.homework and second.has_homework
+    by = {r.code: r for r in _checks(lesson, second)}
+    assert by["T8"].status == PASS and by["T9"].status == PASS
+    assert "T8" in {r.code for r in blocking_failures(_checks(lesson, first))}
+    t9 = {r.code: r for r in _checks(lesson, last)}["T9"]
+    assert t9.status == FAIL and not any("المثال 3" in d for d in t9.details)
+    _fails(t8_differentiation(replace(second, generated_practice=(1,))))
+    # الحقل خارج البصمة ما دام فارغًا: الحصة بلا مثال معلن كما كانت، وحصته تتغير به وحده
+    monkeypatch.setitem(GENERATED_PRACTICE, "g12-like", {})
+    plain = _unguided(practice=False)[2]
+    assert prep_digest(first) == prep_digest(plain[0])
+    assert prep_digest(second) != prep_digest(plain[1])
+    assert prep_digest(replace(second, generated_practice=())) == prep_digest(plain[1])
+
+
 def test_teacher_removed_practice_exercise_leaves_every_list():
     lesson, examples, preps = _unguided()
     groups = [tuple(e.n for e in p.examples) for p in preps]
@@ -507,6 +530,7 @@ def test_grade10_preps_are_untouched_by_the_practice_field(preps):
         del old["earlier_lessons"]
         del old["previous_examples"]
         del old["terms"]
+        del old["generated_practice"]
         text = json.dumps(
             old,
             default=sorted,
@@ -534,6 +558,7 @@ def _digest_before_145(prep):
     assert not old.pop("previous_examples")
     assert not old.pop("terms")
     assert not old.pop("lesson_title")
+    assert not old.pop("generated_practice")
     text = json.dumps(old, default=sorted, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -575,6 +600,7 @@ def test_digest_drops_marked_fields_at_their_default_by_one_rule():
         "previous_examples",
         "lesson_title",
         "terms",
+        "generated_practice",
     }
 
 

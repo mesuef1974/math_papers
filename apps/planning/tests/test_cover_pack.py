@@ -19,7 +19,7 @@ from apps.papers import pdf
 from apps.papers.word.builder import CONTENT_CM
 from apps.planning import cover_pack, package_build, selectors, services
 from apps.planning.domain.lesson_package import CLASSWORK, EXIT, QUIZ, TITLES
-from apps.planning.domain.run_sheet import KEY_NOTE, TITLE, left_out_note, run_sheet
+from apps.planning.domain.run_sheet import KEY_NOTE, TITLE, left_out_note, mentioned_kinds, run_sheet
 from apps.planning.run_sheet_word import WIDTHS, run_sheet_docx
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses", "local_store")]
@@ -391,12 +391,14 @@ def test_every_period_of_every_planned_course_has_a_run_sheet():
         # ما يذكره سير الحصة من الأوراق باسمه وليس في الحزمة له سطر «ليس في الحزمة»
         if any(TITLES[QUIZ] in task for row in run.rows for task in row.tasks):
             assert left_out_note(sheet, hand_outs) in run.notes and run.notes[-1].startswith("ليس في"), where
-        # واختبار الدرس في الحزمة يوزَّع في الغلق ولا سطر له (قرار المالك 2026-12-06)
+        # وما يذكره (اختبار الدرس وأوراق المسائل المولّدة) إن دخل الحزمة فلا سطر له
+        if mentioned := mentioned_kinds(sheet):
+            handed = run_sheet(sheet, [*hand_outs, *((kind, TITLES[kind]) for kind in mentioned)])
+            assert not [n for n in handed.notes if n.startswith("ليس في")], where
+        # واختبار الدرس في الحزمة يوزَّع في الغلق (قرار المالك 2026-12-06)
         if sheet.kind == "lesson" and sheet.quiz:
-            handed = run_sheet(sheet, [*hand_outs, (QUIZ, TITLES[QUIZ])])
             closing = next((stage.label for stage in sheet.stages if stage.name == "closing"), None)
             assert [row.stage for row in handed.rows if TITLES[QUIZ] in row.hand_outs] == [closing], where
-            assert not [n for n in handed.notes if n.startswith("ليس في")], where
         # ملف Word لكل حصة برسم ولأول حصة من كل نوع في كل مقرر (رسم الصور أبطأ ما في الحزمة)
         graphs = sum(len(row.graphs) for row in run.rows)
         if graphs or (course, sheet.kind) not in rendered_kinds:
