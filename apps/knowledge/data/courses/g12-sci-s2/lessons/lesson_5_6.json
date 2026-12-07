@@ -165,5 +165,27 @@
     "سياق"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "معادلات تفاضلية",
+   "en": "differential equations"
+  },
+  {
+   "ar": "حل عام",
+   "en": "general solution"
+  },
+  {
+   "ar": "حل خاص",
+   "en": "particular solution"
+  },
+  {
+   "ar": "شرط ابتدائي",
+   "en": "initial conditions"
+  },
+  {
+   "ar": "معادلات تفاضلية قابلة للفصل",
+   "en": "separable differential equations"
+  }
  ]
 }

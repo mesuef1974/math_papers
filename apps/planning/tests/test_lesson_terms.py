@@ -11,7 +11,7 @@ from apps.planning.selectors import lesson_preps
 from .test_period_deck import fake_clips
 
 
-@pytest.mark.parametrize("course", ["g10-s1", "g12-sci-s1"])
+@pytest.mark.parametrize("course", ["g10-s1", "g12-sci-s1", "g12-sci-s2"])
 def test_lesson_terms_reach_every_period_deck(course, loaded_courses):
     terms = lesson_terms(course)
     assert terms

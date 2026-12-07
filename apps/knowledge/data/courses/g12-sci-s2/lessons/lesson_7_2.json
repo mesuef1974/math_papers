@@ -139,5 +139,23 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "المستوى المركب",
+   "en": "complex plane"
+  },
+  {
+   "ar": "المحور الحقيقي",
+   "en": "real axis"
+  },
+  {
+   "ar": "المحور التخيلي",
+   "en": "imaginary axis"
+  },
+  {
+   "ar": "مقياس العدد المركب",
+   "en": "modulus of a complex number"
+  }
  ]
 }

@@ -121,5 +121,19 @@
     "سياق"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "المتغير العشوائي",
+   "en": "random variable"
+  },
+  {
+   "ar": "المتغير العشوائي المنفصل",
+   "en": "discrete random variable"
+  },
+  {
+   "ar": "المتغير العشوائي المتصل",
+   "en": "continuous random variable"
+  }
  ]
 }
