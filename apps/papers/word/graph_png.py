@@ -31,6 +31,7 @@ LINE_AXIS = 18  # موضع الخط من أعلى الرسم؛ الأعداد ت
 INK = 0  # أسود
 SHADE = 217  # رمادي المنطقة المظللة؛ النص الأسود فوقه مقروء في الطباعة
 GRID = 153  # رمادي الشبكة
+ROTATION_AXIS = 2.2  # سماكة محور الدوران ببكسل CSS (المحوران الإحداثيان 1.3)
 SOFT = 85  # رمادي أرقام المحاور
 # أرقام المحورين ببكسل CSS: (ارتفاع الرقم، بُعد سطر أرقام x تحت المحور، بُعد أرقام y يسار المحور). المصغّر أصغر
 # وأقرب إلى المحورين (قرار المالك 2026-12-05): هالة −1 على محور y لا تقص −1 على محور x ولا تقطع خط الشبكة عند
@@ -242,6 +243,10 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
     def sy(v: float) -> float:
         return (PAD + (y_max - v) * unit) * K
 
+    regions = [[(sx(px), sy(py)) for px, py in region] for region in graph.get("regions", [])]
+    for region in regions:  # التظليل أولًا: الشبكة والمحاوران والأرقام والمنحنى كلها فوقه
+        canvas.fill(region, SHADE)
+
     thick = round(1 * K)
     for v in range(x_min, x_max + 1):
         canvas.rect(sx(v) - thick / 2, sy(y_max), sx(v) + thick / 2, sy(y_min), GRID)
@@ -276,6 +281,8 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
     canvas.text("y", sx(0) + 8 * K, sy(y_max) - 4 * K, size * 0.75, INK)
 
     # المنحنى في المقدمة: يُرسم بعد الشبكة والمحاور والأرقام (وهالاتها البيضاء) فلا يقطعه شيء
+    for region in regions:  # حد المنطقة بحبر الورقة (3:1 فوق الأبيض والتظليل)
+        canvas.polyline(region, 1.3 * K)
     for path in graph.get("lines", []):
         canvas.polyline([(sx(px), sy(py)) for px, py in path], 1.3 * K, INK, dash)
     for path in graph.get("curves", []):
@@ -286,6 +293,15 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
             canvas.disc(sx(px), sy(py), 4.2 * K + 0.9 * K, INK)
         else:
             canvas.ring(sx(px), sy(py), 4.2 * K, 1.8 * K)
+
+    # محور الدوران: خط مصمت أسمك من المحورين، وتسميته عند طرفه (أفقي: فوقه عند اليمين؛ رأسي: بجانبه عند الأعلى)
+    for kind, at, text in graph.get("axes", []):
+        if kind == "y":
+            canvas.line((sx(x_min), sy(at)), (sx(x_max), sy(at)), ROTATION_AXIS * K)
+            canvas.text(text, sx(x_max) - 4 * K, sy(at) - 5 * K, size, INK, "end")
+        else:
+            canvas.line((sx(at), sy(y_min)), (sx(at), sy(y_max)), ROTATION_AXIS * K)
+            canvas.text(text, sx(at) + 5 * K, sy(y_max) + size + 3 * K, size, INK)
     return canvas.png(), width, height
 
 

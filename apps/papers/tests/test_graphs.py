@@ -14,6 +14,7 @@ from apps.curriculum.models import BlueprintItem
 from apps.papers import services
 from apps.papers.api import PartOut
 from apps.papers.domain import grade10_graph_problems
+from apps.papers.domain import graphs as graph_module
 from apps.papers.domain.figure_layout import (
     CHAR_WIDTHS,
     CrowdedError,
@@ -1340,3 +1341,122 @@ def test_figure_saved_before_the_rectangle_keys_opens_and_draws_the_same(loaded_
 )
 def test_figure_variant_fingerprints_are_unchanged(variant, fingerprint):
     assert getattr(grade10_graph_problems, variant)(random.Random(7)).fingerprint == fingerprint
+
+
+# ---- منطقة مظلّلة ومحور دوران ----
+
+WINDOW = Window(-5, 5, -5, 5)
+
+
+def test_region_is_a_closed_polygon_of_both_bounds_samples():
+    graph = Graph(WINDOW).add_region(x, 0, 1, 4)
+    (region,) = graph.regions
+    assert region[0] == region[-1]
+    assert len(region) == 2 * (graph_module.SAMPLES + 1) + 1
+    top, bottom = region[: graph_module.SAMPLES + 1], region[graph_module.SAMPLES + 1 : -1]
+    assert top[0] == (1.0, 1.0) and top[-1] == (4.0, 4.0)
+    assert bottom[0] == (4.0, 0.0) and bottom[-1] == (1.0, 0.0)
+    assert all(py == px for px, py in top) and all(py == 0 for _, py in bottom)
+
+
+def test_two_regions_on_both_sides_of_a_meeting_point():
+    graph = Graph(WINDOW).add_region(x, x**2, 0, 1).add_region(x**2, x, 1, 2)
+    assert len(graph.regions) == 2
+    assert len(graph.as_dict()["regions"]) == 2
+
+
+def test_axis_is_horizontal_or_vertical_with_a_short_label():
+    graph = Graph(WINDOW).add_axis("y", -2).add_axis("x", 1.5).add_axis("y", 0, "y = 0")
+    assert graph.axes == [("y", -2.0, "y = −2"), ("x", 1.5, "x = 1.5"), ("y", 0.0, "y = 0")]
+    assert graph.as_dict()["axes"] == [["y", -2.0, "y = −2"], ["x", 1.5, "x = 1.5"], ["y", 0.0, "y = 0"]]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda g: g.add_region(x, 0, 2, 2),  # فترة فارغة
+        lambda g: g.add_region(x, 0, -6, 1),  # الفترة خارج النافذة
+        lambda g: g.add_region(x, x, 0, 3),  # حدان متطابقان
+        lambda g: g.add_region(0, x, 1, 3),  # العلوي تحت السفلي
+        lambda g: g.add_region(2 * x, 0, 1, 4),  # الحد يخرج من النافذة
+        lambda g: g.add_region(1 / x, 0, -1, 1),  # غير معرَّف عند 0
+        lambda g: g.add_axis("y", 6),
+        lambda g: g.add_axis("x", -5.5),
+        lambda g: g.add_axis("z", 1),
+        lambda g: g.add_axis("y", 1, "محور الدوران"),  # حروف لا يرسمها Word
+        lambda g: g.add_axis("y", 1, "y = 1 0 0 0 0"),  # أطول من التسمية القصيرة
+    ],
+)
+def test_region_and_axis_reject_bad_input_in_arabic(call):
+    with pytest.raises(ValueError, match="[؀-ۿ]"):
+        call(Graph(WINDOW))
+
+
+def test_as_dict_has_the_new_keys_only_when_used():
+    plain = Graph(WINDOW).add_curve(x, -2, 2).as_dict()
+    assert "regions" not in plain and "axes" not in plain
+    assert list(Graph(WINDOW).add_region(x, 0, 1, 2).as_dict())[-1] == "regions"
+    assert "regions" not in Graph(WINDOW).add_axis("y", 1).as_dict()
+
+
+def _px(compact: bool, px: float, py: float) -> tuple[float, float]:
+    unit = COMPACT_UNIT if compact else 26
+    return (
+        (graph_png.PAD + (px - WINDOW.x_min) * unit) * K,
+        (graph_png.PAD + (WINDOW.y_max - py) * unit) * K,
+    )
+
+
+def _level(png: bytes, compact: bool, px: float, py: float) -> int:
+    raw, stride = pixels(png)
+    cx, cy = _px(compact, px, py)
+    return raw[round(cy) * stride + 1 + round(cx)]
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_shades_the_region_and_nothing_outside_it(compact):
+    graph = Graph(WINDOW, label="").add_region(x, 0, 1, 4)
+    png = render_graph(graph.as_dict(), compact)[0]
+    assert _level(png, compact, 3.5, 1.5) == graph_png.SHADE  # داخل المنطقة
+    assert _level(png, compact, 3.5, 3.9) == 255  # فوق الحد العلوي
+    assert _level(png, compact, 0.5, 0.5) == 255  # يسار بداية الفترة
+    assert _level(png, compact, 4.5, 0.5) == 255  # يمين نهاية الفترة
+    assert _level(png, compact, 3.5, -0.5) == 255  # تحت المحور
+    assert _level(png, compact, 3, 1.5) < graph_png.SHADE  # الشبكة فوق التظليل لا تحته
+    plain = render_graph(Graph(WINDOW, label="").as_dict(), compact)[0]
+    assert _level(plain, compact, 3.5, 1.5) == 255
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_draws_the_rotation_axis_at_its_value_with_its_label(compact):
+    plain = Graph(WINDOW, label="").as_dict()
+    with_axis = Graph(WINDOW, label="").add_axis("y", -2.5).add_axis("x", 2.5).as_dict()
+    png = render_graph(with_axis, compact)[0]
+    base = render_graph(plain, compact)[0]
+    # على الخط الأفقي y = −2.5 (بين خطي الشبكة) وعلى الرأسي x = 2.5 بحبر داكن، وبلا محور بياض
+    assert _level(png, compact, -3.5, -2.5) < 60 and _level(base, compact, -3.5, -2.5) == 255
+    assert _level(png, compact, 2.5, 3.5) < 60 and _level(base, compact, 2.5, 3.5) == 255
+    assert _level(png, compact, -3.5, -2.2) == 255  # لا يتعدى سمكه
+
+    # التسمية حاضرة: بالمحور نفسه وتسمية فارغة يختلف جوار الخط الأفقي من طرفه الأيمن
+    unlabeled = render_graph({**with_axis, "axes": [["y", -2.5, ""], ["x", 2.5, ""]]}, compact)[0]
+    raw, stride = pixels(png)
+    other, _ = pixels(unlabeled)
+    x0, y0 = _px(compact, 5, -2.5)
+    box = [
+        (row, col)
+        for row in range(round(y0 - 14 * K), round(y0 - 5 * K))
+        for col in range(round(x0 - 60 * K), round(x0 - 4 * K))
+    ]
+    assert sum(raw[r * stride + 1 + c] != other[r * stride + 1 + c] for r, c in box) > 30
+
+
+def test_region_and_axis_pass_through_the_graph_schema_only_when_present():
+    from apps.papers.api import GraphOut
+
+    plain = Graph(WINDOW).add_curve(x, -2, 2).as_dict()
+    drawn = Graph(WINDOW).add_region(x, 0, 1, 4).add_axis("y", -2).as_dict()
+    out_plain = GraphOut.model_validate(plain).model_dump(mode="json")
+    assert "regions" not in out_plain and "axes" not in out_plain
+    out = GraphOut.model_validate(drawn).model_dump(mode="json")
+    assert out["regions"] == drawn["regions"] and out["axes"] == drawn["axes"]

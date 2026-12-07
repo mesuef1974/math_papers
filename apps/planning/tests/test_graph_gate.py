@@ -9,9 +9,11 @@ from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
+import sympy as sp
 
 from apps.core.tests.support import ensure_school_teacher
 from apps.papers.domain.generators import REGISTRY, skill_example, variant_profile
+from apps.papers.domain.graphs import Graph, Window
 from apps.papers.domain.item_bank import exit_ticket, exit_ticket_named, open_problems, usable
 from apps.planning import selectors
 from apps.planning.domain import check_items, package_print
@@ -49,6 +51,16 @@ pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses")]
 
 G10, G12 = "g10-s1", "g12-sci-s1"
 COURSES = (G10, G12)
+_X = sp.Symbol("x", real=True)
+# منحنى ومنطقة مظلّلة تحته ومحور دوران أفقي ورأسي، كما يبنيها `Graph` للوحدة 5 من الثاني عشر ف2
+SHADED = (
+    Graph(Window(-5, 5, -5, 5))
+    .add_curve(_X, -4, 4)
+    .add_region(_X, 0, 1, 4)
+    .add_axis("y", -2)
+    .add_axis("x", 1)
+    .as_dict()
+)
 
 SLIDE = "slide"  # في البنك ويتسع للشريحة، فيدخل الحصة والباقة
 SEEDED = "seeded"  # يتسع ببعض البذور وحدها: تجرّب الحصة بذورها المتتالية فيدخل ما اتسع منها
@@ -465,6 +477,11 @@ def given_graph(prep, items):
     return replace(items, exit=replace(items.exit, graph=GRAPHS["plane"]))
 
 
+def shaded_graph(prep, items):
+    """خروج الحصة برسم فيه منطقة مظلّلة ومحور دوران: مفتاحاهما يمران بكل المسارات كما يمر المنحنى."""
+    return replace(items, exit=replace(items.exit, graph=SHADED))
+
+
 def option_graphs(prep, items):
     """خيارات الخروج رسومًا."""
     graphs = (GRAPHS["plane"], GRAPHS["number_line"], GRAPHS["triangle"], GRAPHS["rectangle"])
@@ -484,6 +501,7 @@ def drawn_exit_open(prep, items):
 # (التغيير، المسارات التي يدخلها رسمه)
 INJECTED = {
     "given": (given_graph, ("slide", "sheet", "run", "entry", "package")),
+    "shaded": (shaded_graph, ("slide", "sheet", "run", "entry", "package")),
     "options": (option_graphs, ("slide", "sheet", "run", "entry", "package")),
     "drawn": (drawn_exit_open, ("slide", "sheet", "run", "package")),
 }
@@ -554,13 +572,15 @@ def test_guard_fails_when_a_path_drops_the_graph(monkeypatch, teacher, name, pat
     assert lost_graphs(row, teacher) == [path, *DOWNSTREAM.get(path, ())]
 
 
-@pytest.mark.parametrize(("name", "per_page"), [("given", 2), ("options", 1), ("drawn", 2)])
+@pytest.mark.parametrize(("name", "per_page"), [("given", 2), ("shaded", 2), ("options", 1), ("drawn", 2)])
 def test_exit_cards_with_a_graph_take_fewer_copies(monkeypatch, name, per_page):
     row = _inject(monkeypatch, INJECTED[name][0])
     siblings = [p for p in selectors.lesson_preps(G10) if p.prep.lesson == row.prep.lesson]
     sheet = selectors.period_package(row, siblings).sheet(EXIT)
     if name == "given":
         assert entry_graph(sheet.entries[0]) == GRAPHS["plane"]
+    if name == "shaded":
+        assert entry_graph(sheet.entries[0]) == SHADED
     assert sheet.per_page == per_page == cards_per_page(EXIT, sheet.entries)
 
 

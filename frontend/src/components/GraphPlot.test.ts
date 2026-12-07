@@ -42,6 +42,62 @@ describe("GraphPlot", () => {
   });
 });
 
+describe("GraphPlot منطقة مظلّلة ومحور دوران", () => {
+  // x من 1 إلى 3 تحت y = 2 وفوق المحور السيني؛ النافذة [-5,5]×[-4,4]: sx = 22 + (x+5)·26 و sy = 22 + (4−y)·26
+  const sx = (v: number) => 22 + (v + 5) * 26;
+  const sy = (v: number) => 22 + (4 - v) * 26;
+  const shaded = {
+    ...graph,
+    regions: [
+      [
+        [1, 2],
+        [3, 2],
+        [3, 0],
+        [1, 0],
+        [1, 2],
+      ],
+    ],
+    axes: [
+      ["y", 2, "y = 2"],
+      ["x", -1, "x = −1"],
+    ] as [string, number, string][],
+  };
+
+  it("يرسم المضلع بإحداثياته مغلقًا وتحت الشبكة والمحورين والمنحنى", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: shaded } });
+    const [shade] = wrapper.findAll("path.region-shade");
+    expect(shade.attributes("d")).toBe(
+      `M${sx(1).toFixed(1)},${sy(2).toFixed(1)}L${sx(3).toFixed(1)},${sy(2).toFixed(1)}L${sx(3).toFixed(1)},${sy(0).toFixed(1)}L${sx(1).toFixed(1)},${sy(0).toFixed(1)}L${sx(1).toFixed(1)},${sy(2).toFixed(1)}z`,
+    );
+    expect(wrapper.findAll("path.region-edge")).toHaveLength(1);
+    const order = [...wrapper.find("svg").element.children].map((el) => el.getAttribute("class") ?? el.tagName);
+    expect(order.indexOf("region-shade")).toBeLessThan(order.indexOf("grid"));
+    expect(order.indexOf("region-shade")).toBeLessThan(order.indexOf("curve"));
+  });
+
+  it("يرسم المحورين الأفقي والرأسي عند قيمتيهما بتسميتيهما", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: shaded } });
+    const [horizontal, vertical] = wrapper.findAll("g.rotation-axis");
+    const h = horizontal.find("line");
+    expect([h.attributes("y1"), h.attributes("y2")]).toEqual([String(sy(2)), String(sy(2))]);
+    expect([h.attributes("x1"), h.attributes("x2")]).toEqual([String(sx(-5)), String(sx(5))]);
+    const v = vertical.find("line");
+    expect([v.attributes("x1"), v.attributes("x2")]).toEqual([String(sx(-1)), String(sx(-1))]);
+    expect([v.attributes("y1"), v.attributes("y2")]).toEqual([String(sy(-4)), String(sy(4))]);
+    expect(horizontal.find("text").text()).toBe("y = 2");
+    expect(vertical.find("text").text()).toBe("x = −1");
+    // المتقطع المساعد غير محور الدوران
+    expect(wrapper.findAll("line.asymptote")).toHaveLength(1);
+  });
+
+  it("الرسم بلا المفتاحين كما كان: لا مضلع ولا محور", () => {
+    const wrapper = mount(GraphPlot, { props: { graph } });
+    expect(wrapper.findAll("path.region-shade, path.region-edge, g.rotation-axis")).toHaveLength(0);
+    const empty = mount(GraphPlot, { props: { graph: { ...graph, regions: [], axes: [] } } });
+    expect(empty.html()).toBe(wrapper.html());
+  });
+});
+
 describe("GraphPlot بلا اسم دالة", () => {
   it("لا يكتب تسمية تحت رسم يحمل أكثر من دالة", () => {
     expect(mount(GraphPlot, { props: { graph } }).find("figcaption").exists()).toBe(true);

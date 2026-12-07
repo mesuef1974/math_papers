@@ -16,6 +16,7 @@ from typing import Any
 import sympy as sp
 
 SAMPLES = 240
+REGION_TOLERANCE = 1e-9  # سماحية حدّي المنطقة عند حافة النافذة وعند تلامسهما
 
 
 @dataclass(frozen=True)
@@ -41,14 +42,22 @@ class Graph:
     dots: list[tuple[float, float, bool]] = field(default_factory=list)  # (x, y, مغلقة؟)
     asymptotes: list[float] = field(default_factory=list)  # خطوط رأسية متقطعة
     lines: list[list[tuple[float, float]]] = field(default_factory=list)  # مستقيمات مساعدة متقطعة (مماس)
+    # مناطق مظلّلة: كل منطقة مضلع مغلق (آخر نقطة هي الأولى) بعيّنات حدها العلوي من اليسار ثم السفلي من اليمين
+    regions: list[list[tuple[float, float]]] = field(default_factory=list)
+    # محاور الدوران: (x أو y، القيمة، التسمية)؛ "y" خط أفقي y = c و"x" خط رأسي x = c
+    axes: list[tuple[str, float, str]] = field(default_factory=list)
 
-    def add_curve(self, func: sp.Expr | Callable[[float], float], start: float, end: float) -> Graph:
-        """يرسم الدالة على [start, end] ويقطع المنحنى حيث يخرج من النافذة أو لا يُعرَّف."""
-        f = (
+    @staticmethod
+    def _function(func: sp.Expr | Callable[[float], float]) -> Callable[[float], float]:
+        return (
             func
             if callable(func) and not isinstance(func, sp.Expr)
             else sp.lambdify(sp.Symbol("x", real=True), func, "math")
         )
+
+    def add_curve(self, func: sp.Expr | Callable[[float], float], start: float, end: float) -> Graph:
+        """يرسم الدالة على [start, end] ويقطع المنحنى حيث يخرج من النافذة أو لا يُعرَّف."""
+        f = self._function(func)
         segment: list[tuple[float, float]] = []
         for i in range(SAMPLES + 1):
             px = start + (end - start) * i / SAMPLES
@@ -98,9 +107,68 @@ class Graph:
         self.lines.append([(round(px, 4), round(py, 4)) for px, py in ends])
         return self
 
+    def add_region(
+        self,
+        upper: sp.Expr | Callable[[float], float] | float,
+        lower: sp.Expr | Callable[[float], float] | float,
+        start: float,
+        end: float,
+    ) -> Graph:
+        """يظلّل ما بين حدّين على [start, end]: كل حد دالة (كـ add_curve) أو 0 للمحور السيني.
+
+        المنطقة بين منحنيين متقاطعين منطقتان على جانبي نقطة التقائهما، كل منهما باستدعاء.
+        """
+        w = self.window
+        if not (w.x_min <= start < end <= w.x_max):
+            raise ValueError(f"فترة المنطقة [{start}, {end}] فارغة أو خارج النافذة")
+        bounds = [
+            (lambda _x, c=float(b): c) if isinstance(b, int | float) else self._function(b)
+            for b in (upper, lower)
+        ]
+        tops: list[tuple[float, float]] = []
+        bottoms: list[tuple[float, float]] = []
+        gap = 0.0
+        for i in range(SAMPLES + 1):
+            px = start + (end - start) * i / SAMPLES
+            try:
+                high, low = (float(f(px)) for f in bounds)
+            except (ValueError, ZeroDivisionError, OverflowError):
+                raise ValueError(f"حد المنطقة غير معرَّف عند x = {px:g}") from None
+            if not all(
+                math.isfinite(v) and w.y_min - REGION_TOLERANCE <= v <= w.y_max + REGION_TOLERANCE
+                for v in (high, low)
+            ):
+                raise ValueError(f"حد المنطقة خارج النافذة عند x = {px:g}")
+            if high < low - REGION_TOLERANCE:
+                raise ValueError(f"الحد العلوي تحت السفلي عند x = {px:g}")
+            gap = max(gap, high - low)
+            tops.append((round(px, 4), round(high, 4)))
+            bottoms.append((round(px, 4), round(low, 4)))
+        if gap <= REGION_TOLERANCE:
+            raise ValueError("المنطقة فارغة: الحدان متطابقان على الفترة")
+        polygon = [*tops, *reversed(bottoms)]
+        self.regions.append([*polygon, polygon[0]])
+        return self
+
+    def add_axis(self, kind: str, at: float, label: str | None = None) -> Graph:
+        """محور دوران: kind هو "y" لخط أفقي y = at أو "x" لخط رأسي x = at، بتسمية قصيرة (معادلته افتراضًا).
+
+        يختلف عن المستقيم المساعد المتقطع بخطه المصمت السميك. وقد يقع على محور إحداثي (y = 0: الدوران حول المحور السيني).
+        """
+        w = self.window
+        low, high = (w.y_min, w.y_max) if kind == "y" else (w.x_min, w.x_max)
+        if kind not in ("x", "y"):
+            raise ValueError("محور الدوران x أو y")
+        if not low <= at <= high:
+            raise ValueError(f"محور الدوران {kind} = {at} خارج النافذة")
+        text = label if label is not None else f"{kind} = {at:g}".replace("-", "−")
+        Triangle._check_text(text)
+        self.axes.append((kind, float(at), text))
+        return self
+
     def as_dict(self) -> dict[str, Any]:
         w = self.window
-        return {
+        data: dict[str, Any] = {
             "window": [w.x_min, w.x_max, w.y_min, w.y_max],
             "label": self.label,
             "curves": [[list(p) for p in c] for c in self.curves],
@@ -108,6 +176,12 @@ class Graph:
             "asymptotes": self.asymptotes,
             "lines": [[list(p) for p in line] for line in self.lines],
         }
+        # المفتاحان الجديدان عند وجودهما وحدهما: كل رسم قائم بايتًا ببايت (بصمات الأوراق المحفوظة ولقطات الباقات)
+        if self.regions:
+            data["regions"] = [[list(p) for p in region] for region in self.regions]
+        if self.axes:
+            data["axes"] = [list(axis) for axis in self.axes]
+        return data
 
 
 NUMBER_LINE = "number_line"

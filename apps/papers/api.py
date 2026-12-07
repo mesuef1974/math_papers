@@ -2,13 +2,13 @@
 
 import io
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from django.http import FileResponse, HttpRequest
 from ninja import Field, Query, Router, Schema, Status
 from ninja.errors import HttpError
 from ninja.throttling import UserRateThrottle
-from pydantic import model_validator
+from pydantic import SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from apps.core.middleware import request_id_of
 from apps.core.services import record_audit
@@ -158,6 +158,17 @@ class GraphOut(Schema):
     dots: list[tuple[float, float, bool]]
     asymptotes: list[float]
     lines: list[list[list[float]]]
+    regions: list[list[list[float]]] = []  # مناطق مظلّلة مضلعات مغلقة؛ غائبة في الرد حين لا منطقة
+    axes: list[tuple[str, float, str]] = []  # محاور الدوران (x أو y، القيمة، التسمية)؛ غائبة حين لا محور
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_shading(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """الرسم بلا منطقة ولا محور يخرج بمفاتيحه القديمة بايتًا ببايت (الأوراق المحفوظة ولقطات الباقات)."""
+        data = handler(self)
+        for key in ("regions", "axes"):
+            if not data.get(key):
+                data.pop(key, None)
+        return data
 
 
 class SlotOut(Schema):

@@ -63,6 +63,8 @@ export interface Graph {
   dots: [number, number, boolean][];
   asymptotes: number[];
   lines: number[][][];
+  regions?: number[][][]; // مناطق مظلّلة مضلعات مغلقة؛ غائبة حين لا منطقة
+  axes?: [string, number, string][]; // محاور الدوران (x أو y، القيمة، التسمية)؛ غائبة حين لا محور
 }
 
 export type QuestionKind = "mcq" | "essay";
