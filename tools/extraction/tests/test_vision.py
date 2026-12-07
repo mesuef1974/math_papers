@@ -103,7 +103,7 @@ def test_vocab_card_box_derived_per_page_from_heading_and_skips_pages_without_ca
     png(tmp_path, 3, size=(300, 400))
     png(tmp_path, 7, size=(300, 400))
     assert vision.card_region(book, 3) == (140, 110, 240, 290)  # الهدف فوق العنوان لا يحدّ القص
-    assert vision.card_region(book, 7) is None and vision.card_region(book, 9) is None
+    assert vision.card_region(book, 7) is None  # صفحة قُرئت صناديقها بلا عنوان: درس بلا بطاقة
     pair = {"ar": "دالة", "en": "function"}
     asked = []
 
@@ -117,6 +117,21 @@ def test_vocab_card_box_derived_per_page_from_heading_and_skips_pages_without_ca
     from PIL import Image
 
     assert Image.open(tmp_path / "vocab" / "crops" / "0003.png").size == (100, 180)
+
+
+def test_vocab_page_without_ocr_boxes_fails_and_leaves_no_record_to_skip(tmp_path):
+    """صفحة بلا ملف صناديق لم تُقرأ بعد، لا صفحة بلا بطاقة: سجل فارغ لها يتخطاه الاستئناف أبدًا فتضيع بطاقتها بصمت."""
+    book = toy(tmp_path, vision={"vocab": {"head": "المصطلحات"}})
+    (tmp_path / "boxes").mkdir()
+    with pytest.raises(FileNotFoundError, match="9"):
+        vision.card_region(book, 9)
+
+    def ask(image, question, fmt):
+        raise AssertionError("لا سؤال لصفحة بلا صناديق")
+
+    with pytest.raises(FileNotFoundError):
+        vision.run_vocab(book, ask, [9])
+    assert not (tmp_path / "vocab" / "0009.json").exists()
 
 
 def test_vocab_card_box_without_end_heading_uses_fallback_height(tmp_path):

@@ -192,13 +192,18 @@ CARD_FALLBACK_HEIGHT = 520  # أقصى ارتفاع تحت العنوان (ول�
 def card_region(book: Book, page: int) -> tuple[int, int, int, int] | None:
     """صندوق القص. `vision.vocab.card_box` ثابت (الافتراضي كالعاشر)؛ ومع `vision.vocab.head` (نص عنوان البطاقة كما يقرؤه
     OCR في dirs.boxes) يُشتق لكل صفحة من موضع العنوان إلى عنوان `end` الذي بعده، لأن موضع البطاقة في العمود الجانبي يتغير
-    بعدد المعايير وأسطر «ولماذا». None: صفحة بلا عنوان (درس بلا بطاقة مصطلحات) فلا تُسأل الرؤية عنها."""
+    بعدد المعايير وأسطر «ولماذا». None: صفحة قُرئت صناديقها بلا عنوان (درس بلا بطاقة مصطلحات) فلا تُسأل الرؤية عنها؛
+    وصفحة بلا ملف صناديق FileNotFoundError."""
     cfg = settings(book).get("vocab", {})
     if "head" not in cfg:
         return tuple(cfg.get("card_box", CARD_BOX))  # type: ignore[return-value]
     path = book.dir("boxes") / f"{page:04d}.json"
-    if not path.exists():
-        return None
+    if (
+        not path.exists()
+    ):  # صفحة لم تُقرأ بـ OCR ليست صفحة بلا بطاقة: سجل فارغ هنا يضيّعها بصمت ولا يعيدها الاستئناف
+        raise FileNotFoundError(
+            f"لا صناديق OCR للصفحة {page} في {book.dir('boxes').name}: شغّل مرحلة OCR أولًا"
+        )
     lines = [(str(t).strip(), b) for t, b in json.loads(path.read_text(encoding="utf-8"))]
     head = next((b for t, b in lines if t == cfg["head"]), None)
     if head is None:

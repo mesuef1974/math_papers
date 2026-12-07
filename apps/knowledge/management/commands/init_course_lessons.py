@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import tempfile
@@ -29,40 +28,9 @@ from apps.knowledge.domain.init_lessons import (
     validate_titles,
 )
 from apps.knowledge.domain.schemas import LESSON_CODE, LessonData, lesson_sort_key
+from apps.knowledge.management.course_files import dump_json, error_reason, read_json, write_atomic
 
 STUDENT_TEXT = "student_text.json"
-
-
-def _json(path: Path, what: str) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise CommandError(f"{what} غير موجود أو غير صالح: {path.name}") from error
-
-
-def _reason(error: Exception) -> str:
-    """سبب الخطأ بلا قيمة المدخل: `str(ValidationError)` في pydantic يحمل `input_value`، وقد يكون عنوان مقرر أو درس."""
-    if isinstance(error, ValidationError):
-        return "؛ ".join(
-            f"{'.'.join(map(str, item['loc']))}: {item['msg']}"
-            for item in error.errors(include_input=False, include_url=False)
-        )
-    return str(error)
-
-
-def _dump(data: Any, indent: int) -> bytes:
-    return (json.dumps(data, ensure_ascii=False, indent=indent) + "\n").encode("utf-8")
-
-
-def _write_atomic(path: Path, payload: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(payload)
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
 
 
 class Command(BaseCommand):
@@ -85,7 +53,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, course, source, titles_file=None, courses_dir=None, **options):
         source = Path(source)
-        entries = _json(source / STUDENT_TEXT, "ملف student_text.json").get("lessons")
+        entries = read_json(source / STUDENT_TEXT, "ملف student_text.json").get("lessons")
         if not isinstance(entries, dict) or not entries:
             raise CommandError("لا دروس في student_text.json")
         bad = sorted(c for c in entries if not re.match(LESSON_CODE, c))
@@ -95,19 +63,19 @@ class Command(BaseCommand):
         titles = None
         if titles_file:
             try:
-                titles = validate_titles(_json(Path(titles_file), "ملف العناوين"), course, set(entries))
+                titles = validate_titles(read_json(Path(titles_file), "ملف العناوين"), course, set(entries))
             except ValueError as error:
-                raise CommandError(_reason(error)) from None
+                raise CommandError(error_reason(error)) from None
 
         target = Path(courses_dir or COURSES_DIR) / course
         manifest_path = target / MANIFEST
         given = {key: options[key] for key in META_OPTIONS if options.get(key) is not None}
-        existing = _json(manifest_path, "course.json") if manifest_path.is_file() else None
+        existing = read_json(manifest_path, "course.json") if manifest_path.is_file() else None
         try:
             manifest = open_manifest(course, existing, given)
             meta = CourseMeta(**manifest["course"])
         except (ValueError, ValidationError) as error:
-            raise CommandError(_reason(error)) from None
+            raise CommandError(error_reason(error)) from None
         if meta.slug != course:
             raise CommandError(f"معرّف المقرر في {MANIFEST} ({meta.slug}) لا يطابق {course}")
 
@@ -117,19 +85,19 @@ class Command(BaseCommand):
             try:
                 pages, rows = check_entry(code, entries[code])
             except ValueError as error:
-                raise CommandError(_reason(error)) from None
+                raise CommandError(error_reason(error)) from None
             name = lesson_file_name(code)
             record_path = source / "lessons" / name
             if not record_path.is_file():
                 raise CommandError(f"الدرس {code}: لا سجل دليل ({name})")
-            standards = read_standards(_json(record_path, f"سجل الدرس {code}"), meta.grade)
+            standards = read_standards(read_json(record_path, f"سجل الدرس {code}"), meta.grade)
             path = target / "lessons" / name
-            old[code] = _json(path, f"ملف الدرس {code}") if path.is_file() else None
+            old[code] = read_json(path, f"ملف الدرس {code}") if path.is_file() else None
             lesson = build_lesson(code, pages, rows, standards, old[code])
             try:
                 LessonData(**lesson)
             except ValidationError as error:
-                raise CommandError(f"الدرس {code}: {_reason(error)}") from None
+                raise CommandError(f"الدرس {code}: {error_reason(error)}") from None
             built[code] = lesson
         merged, counts = merge_lessons(
             manifest, meta, [(code, int(code.split(".")[0])) for code in codes], titles
@@ -145,11 +113,11 @@ class Command(BaseCommand):
                 shutil.copytree(target, trial)
             for relative, (data, indent) in files.items():
                 (trial / relative).parent.mkdir(parents=True, exist_ok=True)
-                (trial / relative).write_bytes(_dump(data, indent))
+                (trial / relative).write_bytes(dump_json(data, indent))
             try:
                 read_course_dir(trial)  # العقد كاملًا يصحّ قبل أي كتابة في المجلد الحقيقي
             except (ValidationError, ValueError) as error:
-                raise CommandError(_reason(error)) from None
+                raise CommandError(error_reason(error)) from None
 
         fresh = updated = same = 0
         for code in codes:
@@ -163,7 +131,7 @@ class Command(BaseCommand):
             path = target / relative
             current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
             if current != data:
-                _write_atomic(path, _dump(data, indent))
+                write_atomic(path, dump_json(data, indent))
 
         tries = sum(
             row.get("kind", "try") == "try"

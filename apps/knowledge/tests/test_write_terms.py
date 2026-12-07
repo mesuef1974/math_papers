@@ -16,6 +16,7 @@ from .fabricated_course import FAKE, write_fake_course
 SECRET = "كلمة-مزروعة-لا-تظهر"
 OK_PAIRS = [{"ar": "دالة", "en": "function"}, {"ar": "اشتقاق", "en": "derivative"}]
 HELD = {"ar": SECRET, "en": "held"}
+CORRECTED = {"ar": "مكاملة", "en": "integration"}  # مصطلح المراجعة بهجاء اعتمده المالك
 
 
 def record(value, held=()):
@@ -79,7 +80,11 @@ def ours_file(tmp_path, **over):
         "course": FAKE,
         "status": "approved",
         "approved": "اعتمده المالك",
-        "lessons": {"4.2": [{"ar": "تكامل", "en": "integral"}, {"ar": "مساحة", "en": "area"}]},
+        # 4.2: مصطلح المراجعة الوحيد بهجائه المعتمد؛ 4.3 بلا سجل في الكتاب: صياغتنا
+        "lessons": {
+            "4.2": [CORRECTED],
+            "4.3": [{"ar": "تكامل", "en": "integral"}, {"ar": "مساحة", "en": "area"}],
+        },
     }
     data.update(over)
     path = tmp_path / "terms_ours.json"
@@ -98,7 +103,7 @@ def test_writes_ok_terms_only_and_touches_no_other_field(courses, source):
         f"{FAKE}/lessons/lesson_4_1.json"
     }
     assert "terms" not in lesson(courses, "4.2") and "terms" not in lesson(courses, "4.3")
-    assert "دروس 1 (من الكتاب 1، من صياغتنا 0)، مصطلحات 2" in out
+    assert "دروس 1 (من الكتاب 1، من الملف المعتمد 0)، مصطلحات 2" in out
     assert "دروس محدَّثة 1، بلا تغيير 0" in out and "بلا مصطلح ok: 2 (4.2، 4.3)" in out
     assert SECRET not in out and "دالة" not in out
     load_contract(read_course_dir(courses / FAKE))
@@ -150,20 +155,36 @@ def test_derived_index_course_is_byte_identical_and_keeps_every_term(tmp_path, s
 
 
 @pytest.mark.django_db
-def test_ours_file_fills_lessons_without_ok_terms(courses, source, tmp_path):
+def test_approved_file_adds_review_terms_and_fills_lessons_without_book_terms(courses, source, tmp_path):
     out = run(courses, source, ours_file(tmp_path))
     assert lesson(courses)["terms"] == OK_PAIRS
-    assert lesson(courses, "4.2")["terms"] == [
+    assert lesson(courses, "4.2")["terms"] == [CORRECTED]
+    assert lesson(courses, "4.3")["terms"] == [
         {"ar": "تكامل", "en": "integral"},
         {"ar": "مساحة", "en": "area"},
     ]
-    assert "terms" not in lesson(courses, "4.3")
-    assert "دروس 2 (من الكتاب 1، من صياغتنا 1)" in out and "بلا مصطلح ok: 1 (4.3)" in out
-    assert "تكامل" not in out
+    assert "دروس 3 (من الكتاب 1، من الملف المعتمد 2)" in out and "بلا مصطلح ok: 0" in out
+    assert "تكامل" not in out and "مكاملة" not in out
     before = snapshot(courses)
-    assert "دروس محدَّثة 0، بلا تغيير 2" in run(courses, source, ours_file(tmp_path))
+    assert "دروس محدَّثة 0، بلا تغيير 3" in run(courses, source, ours_file(tmp_path))
     assert snapshot(courses) == before
     load_contract(read_course_dir(courses / FAKE))
+
+
+@pytest.mark.django_db
+def test_approved_review_term_follows_the_book_terms_of_its_lesson(courses, source, tmp_path):
+    run(courses, source, ours_file(tmp_path, lessons={"4.1": [CORRECTED]}))
+    assert lesson(courses)["terms"] == [*OK_PAIRS, CORRECTED]
+
+
+def test_lesson_whose_book_terms_are_all_ok_takes_nothing_from_the_file(courses, source, tmp_path):
+    (source / "lessons" / "lesson_4_1.json").write_text(
+        json.dumps(record(OK_PAIRS), ensure_ascii=False), encoding="utf-8"
+    )
+    before = snapshot(courses)
+    with pytest.raises(CommandError, match="0 على الأكثر"):
+        run(courses, source, ours_file(tmp_path, lessons={"4.1": [CORRECTED]}))
+    assert snapshot(courses) == before
 
 
 BAD = {
@@ -176,7 +197,15 @@ BAD = {
     "lessons_not_dict": ({"lessons": []}, "قاموس دروس"),
     "bad_code": ({"lessons": {SECRET: [{"ar": "أ", "en": "a"}]}}, "رمز درس"),
     "unknown_lesson": ({"lessons": {"9.9": [{"ar": "أ", "en": "a"}]}}, "ليس من دروس المقرر"),
-    "lesson_with_book_terms": ({"lessons": {"4.1": [{"ar": "أ", "en": "a"}]}}, "له مصطلحات من الكتاب"),
+    "version_float": ({"schema_version": 1.0}, "إصدار"),
+    "more_than_review_terms": (
+        {"lessons": {"4.1": [{"ar": "أ", "en": "a"}, {"ar": "ب", "en": "b"}]}},
+        "مصطلحات المراجعة",
+    ),
+    "duplicate_of_book_term": (
+        {"lessons": {"4.1": [{"ar": "دالة", "en": "function"}]}},
+        "مكرر مع مصطلحات الكتاب",
+    ),
     "empty_list": ({"lessons": {"4.2": []}}, "قائمة غير فارغة"),
     "empty_ar": ({"lessons": {"4.2": [{"ar": " ", "en": "a"}]}}, "مصطلح فارغ"),
     "empty_en": ({"lessons": {"4.2": [{"ar": "أ", "en": ""}]}}, "مصطلح فارغ"),

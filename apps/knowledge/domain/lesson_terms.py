@@ -1,4 +1,5 @@
-"""مصطلحات الدروس: اسم المصطلح بالعربية والإنجليزية وحده، من سجلات مرحلة `lesson` أو من ملف صياغتنا اعتمده المالك.
+"""مصطلحات الدروس: اسم المصطلح بالعربية والإنجليزية وحده، من سجلات مرحلة `lesson`، ومن ملف اعتمده المالك فيه مصطلحات الكتاب
+التي بقيت للمراجعة بهجائها المعتمد وصياغتنا للدرس الذي لا مصطلحات له في الكتاب.
 
 منطق نقي بلا Django ولا ملفات. كل مخالفة ValueError بموضعها (الدرس) وسببها، بلا قيمة المدخل.
 """
@@ -63,15 +64,26 @@ def _ours_entry(code: str, entries: Any) -> list[dict[str, str]]:
     return out
 
 
+def held_count(record: Mapping[str, Any]) -> int:
+    """عدد مصطلحات سجل الدرس التي بقيت للمراجعة (في الكتاب ولم يوافق OCR قراءة الرؤية فيها)."""
+    return len(terms_of(record)) - len(terms_of(record, ok_only=True))
+
+
 def validate_ours(
-    data: Any, course: str, lessons: set[str], from_book: Mapping[str, Any]
+    data: Any,
+    course: str,
+    lessons: set[str],
+    from_book: Mapping[str, list[dict[str, str]]],
+    held: Mapping[str, int],
 ) -> dict[str, list[dict[str, str]]]:
-    """{درس: مصطلحات} من ملف صياغتنا المعتمد. `lessons` دروس المقرر، و`from_book` دروسه التي لها مصطلحات `ok` من الكتاب."""
+    """{درس: مصطلحات} من الملف الذي اعتمده المالك (قرار 2026-12-07). `lessons` دروس المقرر، و`from_book` مصطلحاته `ok`
+    من الكتاب، و`held` عدد مصطلحاته التي بقيت للمراجعة. الدرس الذي له مصطلحات في الكتاب لا يأخذ من الملف إلا مصطلحات
+    المراجعة بهجائها المعتمد، بعددها على الأكثر وبلا تكرار لمصطلح `ok`؛ والدرس الذي لا مصطلحات له في الكتاب يأخذ صياغتنا."""
     if not isinstance(data, dict):
         raise ValueError("ملف المصطلحات ليس كائنًا")
     if set(data) != OURS_KEYS:
         raise ValueError(f"مفاتيح ملف المصطلحات يجب أن تكون {', '.join(sorted(OURS_KEYS))} بالضبط")
-    if data["schema_version"] != OURS_SCHEMA or isinstance(data["schema_version"], bool):
+    if type(data["schema_version"]) is not int or data["schema_version"] != OURS_SCHEMA:
         raise ValueError(f"إصدار ملف المصطلحات غير مدعوم (المطلوب {OURS_SCHEMA})")
     if data["course"] != course:
         raise ValueError("ملف المصطلحات لمقرر آخر")
@@ -88,9 +100,18 @@ def validate_ours(
             raise ValueError("ملف المصطلحات: رمز درس لا يطابق «وحدة.درس»")
         if code not in lessons:
             raise ValueError(f"الدرس {code}: ليس من دروس المقرر")
-        if code in from_book:
-            raise ValueError(f"الدرس {code}: له مصطلحات من الكتاب فلا تُستبدل بصياغتنا")
-        out[code] = _ours_entry(code, entries)
+        terms = _ours_entry(code, entries)
+        book = from_book.get(code, [])
+        if book or held.get(code, 0):
+            if len(terms) > held.get(code, 0):
+                raise ValueError(
+                    f"الدرس {code}: له مصطلحات في الكتاب فلا يأخذ من الملف إلا مصطلحات المراجعة "
+                    f"({held.get(code, 0)} على الأكثر، والملف يذكر {len(terms)})"
+                )
+            known = {term["ar"] for term in book}
+            if any(term["ar"] in known for term in terms):
+                raise ValueError(f"الدرس {code}: مصطلح مكرر مع مصطلحات الكتاب المقبولة")
+        out[code] = terms
     return out
 
 
