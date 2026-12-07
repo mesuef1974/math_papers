@@ -60,6 +60,8 @@ HEADER_CM = [3.0, 10.6, 4.2]  # الشعار، العنوان، المدرسة �
 SHEET_CODE_QR_CM = 2.8  # رمز الورقة (M7.1) بعرض `.sheet-code` في SheetCode.vue
 SHEET_CODE_PT = 6.5
 ANSWER_GRID_CM = answer_grid.WIDTH / 10  # إطار ورقة التظليل بعرضه بالمليمتر بالضبط (M7.2 ب)
+# أرقام الأسئلة وحروف الأعمدة في صورة الإطار بعنابي الهوية الغامق، كـ `--color-brand-strong` في صفحة الطباعة
+GRID_NUMBER_RGB = tuple(int(x.BRAND_STRONG[i : i + 2], 16) for i in (0, 2, 4))
 SIDE_GRAPH_CM = 5.4
 LINE_CM = 0.8
 FORECAST_NOTE = "هذا الاختبار للتدريب ولا يغطي جميع موضوعات الفصل."
@@ -936,6 +938,7 @@ def answer_sheet(doc, paper: dict, header: dict, *, answers: bool, code: str = "
         [correct for _, correct in rows] if answers else None,
         qr_rows=sheet_code.qr_rows(code, border=sheet_code.QR_QUIET) if code else (),
         code_text=code,
+        number_color=GRID_NUMBER_RGB,
     )
     x.add_picture(x.new_paragraph(doc, rtl=False, align="center", after=4, line=None), png, ANSWER_GRID_CM)
     x.add_text(
