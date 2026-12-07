@@ -7,9 +7,11 @@
 وقائمة رؤية أطول من `fusion.degenerate` في صفحة تُسقَط كلها. حالة كل درس `review` دائمًا (أو `missing` بلا أمثلة أو بلا ربط):
 الربط مستنتج لا مقروء، ولا يصير `ok` إلا بتصحيح من المالك في `corrections.yaml`.
 الربط المقروء يغلب المستنتج، بهذا الترتيب: الدرس الذي في `exercise_try.json` له سطر «حاول أن تحل» مربوط تؤخذ صفوفه منه
-(`method: try`، كل مثال لتدريب سطره)، وإلا فالذي في `exercise_badges.json` له شارة مقروءة (`method: badges`: كل تدريب لمثال
-شارته لا لكل أمثلة الصفحة)، وإلا فالتجاور (`method: adjacency`).
-الدرس المأخوذ من «حاول أن تحل» وله شارة مقروءة يحمل بجانب صفوفه غلافًا ثانيًا `practice` بالمخطط نفسه من الشارات
+(`method: try`، كل مثال لتدريب سطره)؛ وإلا فالكتاب الذي له `student_text.json` تؤخذ صفوف try منه كما هي (`method:
+student_text`؛ ودرس بلا صف فيه `missing`، فلا شارات ولا تجاور لصفوف try كتاب له هذا المخرج)؛ وإلا فالذي في
+`exercise_badges.json` له شارة مقروءة (`method: badges`: كل تدريب لمثال شارته لا لكل أمثلة الصفحة)، وإلا فالتجاور
+(`method: adjacency`).
+الدرس المأخوذ من «حاول أن تحل» (`try` أو `student_text`) وله شارة مقروءة يحمل بجانب صفوفه غلافًا ثانيًا `practice` من الشارات
 (`method: badges`): تمارين قسم «تمارين» لكل مثال، ومنها أمثلة بلا سطر مقروء. صفوف الشارات فيه كما قُرئت: تمرين في صفوف
 try الخام لا يُحذف منه هنا، فالتصحيح قد يُخرجه من صفوف try؛ الكاتب (`book_numbers.practice_groups`) يحذف ما في صفوف try
 النهائية. حالته `review` وتُعتمد وحدها بتصحيح مساره `[lessons, <الدرس>, practice]`؛ تصحيح صفوف الدرس يُبقيه.
@@ -83,66 +85,57 @@ def link(
     }
 
 
-READ = (
-    ("try", "exercise_try", exercise_try.readable),
-    ("badges", "exercise_badges", exercise_badges.readable),
-)
-
-
 def stage_lessons(book: Book, name: str) -> dict[str, Any]:
     """دروس مخرج مرحلة ربط مقروء إن كُتب (يُشغَّل قبل هذه بالاسم)؛ فارغة بلا ملف."""
     path = book.output(name)
     return json.loads(path.read_text(encoding="utf-8"))["lessons"] if path.exists() else {}
 
 
+def _read_field(rows: list[dict[str, Any]], method: str, **extra: Any) -> dict[str, Any]:
+    """غلاف صفوف مستنتجة: للمراجعة إن ربطت تدريبًا وإلا مفقودة."""
+    status = "review" if any(row["exercises"] for row in rows) else "missing"
+    return field(rows, "derived", status, **extra, method=method)
+
+
 def build(book: Book, layout: dict[str, Any], examples: dict[str, Any]) -> dict[str, Any]:
     cfg = fusion_settings(book)
-    read = [(method, stage_lessons(book, name), ok) for method, name, ok in READ]
-    badge_lessons = next(lessons for method, lessons, _ in read if method == "badges")
+    tried = stage_lessons(book, "exercise_try")
+    badged = stage_lessons(book, "exercise_badges")
+    # كتاب له طبقة نص: صفوف try منها وحدها حيث لا سطر مقروء، فلا شارات ولا تجاور لصفوفه
+    layered = book.output("student_text").exists()
+    texts = stage_lessons(book, "student_text")
     result: dict[str, Any] = {"book": book.id, "lessons": {}}
     for r in layout["lessons"]:
-        known = examples["lessons"].get(r["id"], {}).get("value") or []
-        accepted = {e["n"] for e in known}
-        found = next(
-            ((method, lessons[r["id"]]) for method, lessons, ok in read if ok(lessons.get(r["id"]))), None
-        )
-        if r["pages_pdf"] and accepted and found:
-            # إحالة مقروءة واحدة تكفي: الصفحة نفسها تغلب تجاور الأرقام
-            method, seen = found
-            result["lessons"][r["id"]] = field(
-                seen["value"],
-                "derived",
-                "review" if any(row["exercises"] for row in seen["value"]) else "missing",
-                unlinked=seen["unlinked"],
-                shared_pages=[],
-                method=method,
-            )
-            badges = badge_lessons.get(r["id"])
-            if method == "try" and exercise_badges.readable(badges):
-                rows = [dict(row) for row in badges["value"]]
-                result["lessons"][r["id"]]["practice"] = field(
-                    rows,
-                    "derived",
-                    "review" if any(row["exercises"] for row in rows) else "missing",
-                    method="badges",
-                )
+        lesson = r["id"]
+        accepted = exercise_manual.accepted_examples(examples, lesson)
+        usable = bool(r["pages_pdf"] and accepted)
+        # إحالة مقروءة واحدة تكفي: الصفحة نفسها تغلب تجاور الأرقام
+        if usable and exercise_try.readable(tried.get(lesson)):
+            method, rows, unlinked = "try", tried[lesson]["value"], tried[lesson]["unlinked"]
+        elif layered:
+            rows = texts.get(lesson, {}).get("try", {}).get("value") or []
+            method, unlinked = "student_text", []
+        elif usable and exercise_badges.readable(badged.get(lesson)):
+            method, rows, unlinked = "badges", badged[lesson]["value"], badged[lesson]["unlinked"]
+        else:
+            method = "adjacency"
+        if method != "adjacency":
+            result["lessons"][lesson] = _read_field(rows, method, unlinked=unlinked, shared_pages=[])
+            badges = badged.get(lesson)
+            if method != "badges" and exercise_badges.readable(badges):
+                practice = [dict(row) for row in badges["value"]]
+                result["lessons"][lesson]["practice"] = _read_field(practice, "badges")
             continue
-        if not r["pages_pdf"] or not accepted or not book.has_dir("vision"):
-            result["lessons"][r["id"]] = field([], "derived", "missing", method="adjacency")
+        if not usable or not book.has_dir("vision"):
+            result["lessons"][lesson] = field([], "derived", "missing", method=method)
             continue
         span = (r["pages_pdf"][0], r["pages_pdf"][1])
         pages = {n: page_numbers(book, n) for n in range(span[0], span[1] + 1)}
         got = link(span, accepted, pages, cfg)
-        status = "review" if any(row["exercises"] for row in got["links"]) else "missing"
-        result["lessons"][r["id"]] = field(
-            got["links"],
-            "derived",
-            status,
-            unlinked=got["unlinked"],
-            shared_pages=got["shared_pages"],
-            method="adjacency",
+        result["lessons"][lesson] = _read_field(
+            got["links"], method, unlinked=got["unlinked"], shared_pages=got["shared_pages"]
         )
-    exercise_manual.apply(book, result)
+    exercise_manual.apply(book, result, examples)
     return result
 
 

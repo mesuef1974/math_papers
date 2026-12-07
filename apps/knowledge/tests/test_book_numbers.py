@@ -13,6 +13,7 @@ from django.core.management.base import CommandError
 from pydantic import ValidationError
 
 from apps.knowledge.domain.book_numbers import (
+    DEFAULT_DOK,
     GUIDE_FIELDS,
     annotate,
     exercise_groups,
@@ -23,6 +24,7 @@ from apps.knowledge.domain.book_numbers import (
 )
 from apps.knowledge.domain.contract import COURSES_DIR
 from apps.knowledge.domain.course_index import AnalysisRow
+from apps.knowledge.domain.init_lessons import build_lesson
 from apps.knowledge.domain.schemas import ExerciseGroupData, LessonData
 
 COURSE = "g12-sci-s1"
@@ -385,6 +387,64 @@ def test_practice_kind_is_omitted_when_default_so_old_files_and_hashes_stay():
     assert AnalysisRow(**row).model_dump() == row and AnalysisRow(**row).kind == "try"
     with pytest.raises(ValidationError):
         ExerciseGroupData(**row, kind="homework")
+
+
+@pytest.mark.parametrize("include_review", [False, True])
+@pytest.mark.parametrize("status", ["review", "ok"])
+def test_manual_practice_adds_only_practice_rows_to_an_initialised_lesson(tmp_path, status, include_review):
+    """درس بلا قوالب كما يكتبه `init_course_lessons`، وروابط بصفوف try نفسها وغلاف practice يدوي."""
+    pages = {1: 2, 2: 5, 3: 6}
+    tried = [
+        {"example": 1, "exercises": [1, 2], "pages": [3]},
+        {"example": 2, "exercises": [4], "pages": [5]},
+        {"example": 3, "exercises": [], "pages": []},
+    ]
+    lesson = build_lesson("4.1", pages, tried, ["12A.1.1"])
+    path = tmp_path / "courses" / "toy" / "lessons" / "lesson_4_1.json"
+    path.parent.mkdir(parents=True)
+    path.write_bytes((json.dumps(lesson, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    before = path.read_bytes()
+    assert [g["dok"] for g in lesson["exercise_groups"]] == [DEFAULT_DOK, DEFAULT_DOK]
+    book = tmp_path / "book"
+    book.mkdir()
+    # كالبيانات الحقيقية: بداية المثال 2 في الدليل تقع على صفحة غير صفحته في كتاب الطالب، وفي سجل الدليل عدد تمارين
+    starts = [{"n": n, "start": 100 + n} for n in pages]
+    layer = {"4.1": {"examples": [{"number": n, "printed_page": page} for n, page in pages.items()]}}
+    (book / "student_text.json").write_text(json.dumps({"lessons": layer}), encoding="utf-8")
+    (book / "lessons").mkdir()
+    practice = [{"example": 1, "exercises": [7, 2]}, {"example": 3, "exercises": [9]}]
+    entry = {
+        "value": tried,
+        "source": "derived",
+        "status": status,
+        "method": "student_text",
+        "practice": {"value": practice, "source": "teacher", "status": "ok", "method": "manual"},
+    }
+    outputs = {
+        "examples": {"lessons": {"4.1": {"value": starts, "source": "guide", "status": "ok"}}},
+        "printed_pages": {str(100 + n): page + (n == 2) for n, page in pages.items()},
+        "exercise_links": {"lessons": {"4.1": entry}},
+    }
+    # سجل الدليل يحمل أيضًا دليل المهام وغيره؛ المعني هنا عدد التمارين وحده
+    record = {"exercises": _record(20)["exercises"]}
+    (book / "lessons" / "lesson_4_1.json").write_text(json.dumps(record), encoding="utf-8")
+    for name, data in outputs.items():
+        (book / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+    call_command(
+        "write_book_numbers",
+        "toy",
+        source=str(book),
+        courses_dir=str(tmp_path / "courses"),
+        include_review=include_review,
+    )
+    written = json.loads(path.read_bytes())
+    added = [g for g in written["exercise_groups"] if g.get("kind") == "practice"]
+    assert added == [
+        {"example": 1, "dok": DEFAULT_DOK, "exercises": [7], "kind": "practice"},
+        {"example": 3, "dok": 1, "exercises": [9], "kind": "practice"},
+    ]
+    written["exercise_groups"] = [g for g in written["exercise_groups"] if g not in added]
+    assert (json.dumps(written, ensure_ascii=False, indent=1) + "\n").encode("utf-8") == before
 
 
 def test_no_book_folder_file_is_committed():
