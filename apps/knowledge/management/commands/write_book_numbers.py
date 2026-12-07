@@ -1,13 +1,15 @@
 """يكتب أرقام الكتاب في دروس مقرر بصياغتنا (`lessons/lesson_*.json`): `page` لكل مثال و`exercise_groups` وأرقام الدليل.
 
 المصدر مجلد الكتاب خارج المستودع، ويُقرأ منه أرقام فقط: `examples.json` (صفحة بدء كل مثال في ملف الدليل) و`printed_pages.json`
-(صفحة الملف → الصفحة المطبوعة) و`exercise_links.json` (اختياري: تدريبات كل مثال). الربط مستنتج فحالة دروسه `review` حتى يعتمده
+(صفحة الملف → الصفحة المطبوعة)، والكتاب الذي له `student_text.json` صفحات أمثلته منه وحده (ما لم يُسمَّ `--examples`
+أو `--printed-pages`)، و`exercise_links.json` (اختياري: تدريبات كل مثال). الربط مستنتج فحالة دروسه `review` حتى يعتمده
 المالك بتصحيح في `corrections.yaml` (فيصير `ok`)؛ الأمر يكتب المعتمد وحده، و`--include-review` يكتب ما لم يُراجَع أيضًا.
 غلاف `practice` بجانب صفوف الدرس (تمارين قسم «تمارين» لكل مثال، من الشارات) يُعتمد وحده بالقاعدة نفسها، ويُكتب في
 `exercise_groups` صفوفًا إضافية بـ `kind: "practice"` وعمق مثالها؛ الصفوف بلا `kind` نوعها `try`.
 أرقام الدليل (`book_numbers.GUIDE_FIELDS`: `task_basic` و`task_advanced` و`quiz_depths` و`exercises_total` و`vocab_new` و`vocab_review`)
 من سجلات مرحلة `lesson` (`lessons/lesson_X_Y.json` تحت المصدر، اختياري): الحقل الذي حالته `ok` وحده، والمفقود أو غير المقروء يبقى
-كما هو في الملف ولا يُخمَّن، وعدد التمارين الذي يخالف آخر رقم في قوالب الدرس لا يُكتب ويُذكر في الملخص. `--guide-only` يكتبها وحدها.
+كما هو في الملف ولا يُخمَّن، وعدد التمارين الذي يخالف آخر رقم في قوالب الدرس، أو بلا قوالب تشهد له، لا يُكتب ويُذكر
+في الملخص. `--guide-only` يكتبها وحدها.
 idempotent: التشغيل الثاني على المصدر نفسه لا يغيّر ملفًا، ولا يُمسّ حقل غير `OWNED`، والملف الذي لا يتغير لا يُكتب.
 """
 
@@ -30,6 +32,7 @@ from apps.knowledge.domain.book_numbers import (
 )
 from apps.knowledge.domain.contract import COURSES_DIR
 from apps.knowledge.domain.exercise_pages import accepted_ranges
+from apps.knowledge.domain.init_lessons import check_entry
 from apps.knowledge.domain.schemas import LessonData
 
 OWNED = (
@@ -56,6 +59,14 @@ def _printed(path: Path) -> dict[int, int]:
     if any(not (1 <= page <= 999) for page in table.values()):
         raise CommandError(f"رقم صفحة خارج المدى في {path}")
     return table
+
+
+def _student_pages(path: Path) -> dict[str, dict[int, int]]:
+    """رمز الدرس → (رقم المثال → صفحته المطبوعة) من `student_text.json`، بالقارئ الذي يكتب به `init_course_lessons`."""
+    try:
+        return {c: check_entry(c, e)[0] for c, e in _json(path, "ملف student_text.json")["lessons"].items()}
+    except ValueError as error:
+        raise CommandError(str(error)) from None
 
 
 def _without_owned(lesson: dict[str, Any]) -> dict[str, Any]:
@@ -113,10 +124,15 @@ class Command(BaseCommand):
         files = sorted((Path(courses_dir or COURSES_DIR) / course / "lessons").glob("lesson_*.json"))
         if not files:
             raise CommandError(f"لا ملفات دروس بصياغتنا للمقرر {course}")
-        starts, printed, linked, exercise_paged = {}, {}, {}, {}
+        starts, printed, linked, exercise_paged, student = {}, {}, {}, {}, None
         if not guide_only:
-            starts = _json(Path(examples) if examples else source / "examples.json", "ملف الأمثلة")["lessons"]
-            printed = _printed(Path(printed_pages) if printed_pages else source / "printed_pages.json")
+            layer = source / "student_text.json"
+            if layer.is_file() and not (examples or printed_pages):
+                student = _student_pages(layer)
+            else:
+                path = Path(examples) if examples else source / "examples.json"
+                starts = _json(path, "ملف الأمثلة")["lessons"]
+                printed = _printed(Path(printed_pages) if printed_pages else source / "printed_pages.json")
             links_path = Path(links) if links else source / "exercise_links.json"
             linked = _json(links_path, "ملف الروابط")["lessons"] if links or links_path.is_file() else {}
             pages_path = Path(exercise_pages) if exercise_pages else source / "exercise_pages.json"
@@ -128,16 +144,19 @@ class Command(BaseCommand):
             raise CommandError(f"مجلد سجلات الدروس غير موجود: {records_dir}")
 
         changed, pages, groups, held, paged_lessons = [], 0, 0, [], 0
-        guide_counts, contradicted = dict.fromkeys(GUIDE_FIELDS, 0), []
+        guide_counts, contradicted, unwitnessed = dict.fromkeys(GUIDE_FIELDS, 0), [], []
         for path in files:
             lesson = _json(path, "ملف الدرس")
             code = lesson["lesson"]
             # صفحة المثال: صفحة بدئه في ملف الدليل عبر الجدول؛ ما لم يُعرف يبقى بلا صفحة
-            known = {
-                e["n"]: printed[e["start"]]
-                for e in starts.get(code, {}).get("value") or []
-                if e.get("start") in printed
-            }
+            if student is not None:  # كتاب بطبقة نص: صفحته من كتاب الطالب نفسه لا من موضع المثال في الدليل
+                known = student.get(code, {})
+            else:
+                known = {
+                    e["n"]: printed[e["start"]]
+                    for e in starts.get(code, {}).get("value") or []
+                    if e.get("start") in printed
+                }
             entry = linked.get(code)
             if entry and entry["status"] == "review" and not include_review:
                 held.append(code)
@@ -155,6 +174,8 @@ class Command(BaseCommand):
             witness = template_max(lesson.get("templates", []))
             if witness and numbers.get("exercises_total", witness) != witness:
                 contradicted.append(f"{code} ({numbers.pop('exercises_total')}≠{witness})")
+            elif not witness and numbers.pop("exercises_total", None) is not None:
+                unwitnessed.append(code)
             paged = exercise_paged.get(code)
             updated = with_exercise_pages(
                 annotate(lesson, known, rows, numbers, practice), accepted_ranges(paged)
@@ -183,4 +204,5 @@ class Command(BaseCommand):
             "أرقام الدليل (دروس فيها الحقل): "
             + "، ".join(f"{key} {count}" for key, count in guide_counts.items())
             + (f"؛ عدد تمارين يخالف القوالب فلم يُكتب: {', '.join(contradicted)}" if contradicted else "")
+            + (f"؛ عدد تمارين بلا قوالب تشهد فلم يُكتب: {len(unwitnessed)} درسًا" if unwitnessed else "")
         )

@@ -41,18 +41,18 @@ def _links(*examples):
 def test_picks_become_accepted_practice_and_are_idempotent(book):
     _picks(book, {"1.1": [_row(2, 5, 4, 4), _row(1, 2)]})
     result = _links(1, 2)
-    exercise_manual.apply(book, result)
+    exercise_manual.apply(book, result, EXAMPLES)
     practice = result["lessons"]["1.1"]["practice"]
     assert practice["value"] == [_row(1, 2), _row(2, 4, 5)]
     assert (practice["status"], practice["source"], practice["method"]) == ("ok", "teacher", "manual")
     again = json.loads(json.dumps(result))
-    exercise_manual.apply(book, again)
+    exercise_manual.apply(book, again, EXAMPLES)
     assert again == result
 
 
 def test_without_picks_nothing_changes(book):
     result = _links(1)
-    exercise_manual.apply(book, result)
+    exercise_manual.apply(book, result, EXAMPLES)
     assert result == _links(1)
 
 
@@ -69,7 +69,25 @@ def test_without_picks_nothing_changes(book):
 def test_bad_picks_are_rejected(book, lessons, name):
     _picks(book, lessons, name)
     with pytest.raises(CorrectionError):
-        exercise_manual.apply(book, _links(1, 2))
+        exercise_manual.apply(book, _links(1, 2), EXAMPLES)
+
+
+def test_every_accepted_example_has_a_row_and_can_be_picked(book):
+    """المثال 2 مقبول في الدرس وليس له صف في الروابط: له خانة، واختياره مقبول."""
+    text, counts = exercise_manual.page_html(book, LAYOUT, EXAMPLES, _links(1))
+    assert counts["examples"] == 2 and 'data-example="2"' in text
+    _picks(book, {"1.1": [_row(2, 3)]})
+    result = _links()
+    exercise_manual.apply(book, result, EXAMPLES)
+    assert result["lessons"]["1.1"]["practice"]["value"] == [_row(2, 3)]
+
+
+def test_a_link_row_for_an_unaccepted_example_gets_no_row_and_no_pick(book):
+    text, _ = exercise_manual.page_html(book, LAYOUT, EXAMPLES, _links(1, 2, 7))
+    assert 'data-example="7"' not in text
+    _picks(book, {"1.1": [_row(7, 3)]})
+    with pytest.raises(CorrectionError, match="أمثلة ليست في الدرس"):
+        exercise_manual.apply(book, _links(1, 2, 7), EXAMPLES)
 
 
 def test_ranges_text():

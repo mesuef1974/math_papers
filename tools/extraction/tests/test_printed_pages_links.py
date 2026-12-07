@@ -297,3 +297,54 @@ def test_owner_corrections_approve_try_rows_and_practice_separately(tmp_path):
         "ok",
     )
     assert (entry["value"], entry["status"]) == (approved, "ok")
+
+
+# ───── student_text: صفوف try لكتاب بطبقة نص ─────
+def _student_text(book, lessons):
+    """`student_text.json` مختلق: صفوف try لكل درس بمخطط المرحلة (أرقام وحدها)."""
+    data = {
+        name: {"try": {"value": rows, "source": "derived", "status": "review"}}
+        for name, rows in lessons.items()
+    }
+    (book.out / "student_text.json").write_text(
+        json.dumps({"book": book.id, "lessons": data}), encoding="utf-8"
+    )
+
+
+def test_student_text_rows_replace_badges_and_adjacency(tmp_path):
+    book = _vision_book(tmp_path)
+    tried = [
+        {"example": 1, "exercises": [2], "pages": [3]},
+        {"example": 2, "exercises": [], "pages": []},
+    ]
+    _student_text(book, {"1.1": tried, "1.2": []})
+    badges = [{"example": 1, "exercises": [1, 3], "pages": [5]}]
+    _read_stage(book, "exercise_badges", badges, badges=1, unreadable=0)
+    assert main([str(tmp_path), "exercise_links"]) == 0
+    first, second = _links(book)["1.1"], _links(book)["1.2"]
+    assert (first["method"], first["source"], first["status"]) == ("student_text", "derived", "review")
+    assert first["value"] == tried
+    assert first["practice"]["value"] == badges and first["practice"]["method"] == "badges"
+    # درس بلا صف في كتاب له student_text: لا تجاور ولا شارات
+    assert (second["method"], second["status"], second["value"]) == ("student_text", "missing", [])
+
+
+def test_read_try_lines_still_win_over_student_text(tmp_path):
+    book = _vision_book(tmp_path)
+    _student_text(book, {"1.1": [{"example": 1, "exercises": [2], "pages": [3]}]})
+    read = [{"example": 1, "exercises": [3], "pages": [3]}]
+    _read_stage(book, "exercise_try", read)
+    assert main([str(tmp_path), "exercise_links"]) == 0
+    assert (_links(book)["1.1"]["method"], _links(book)["1.1"]["value"]) == ("try", read)
+
+
+def test_new_student_text_reruns_links_and_without_it_the_output_is_unchanged(tmp_path):
+    book = _vision_book(tmp_path)
+    assert main([str(tmp_path), "exercise_links"]) == 0
+    before = (book.out / "exercise_links.json").read_bytes()
+    assert run_stage(book, "exercise_links") is False
+    _student_text(book, {"1.1": [{"example": 1, "exercises": [2], "pages": [3]}]})
+    assert run_stage(book, "exercise_links") is True
+    (book.out / "student_text.json").unlink()
+    assert run_stage(book, "exercise_links") is True
+    assert (book.out / "exercise_links.json").read_bytes() == before

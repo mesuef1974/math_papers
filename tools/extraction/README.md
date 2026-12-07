@@ -65,14 +65,16 @@ python -m tools.extraction <مجلد الكتاب> all          # layout ثم im
   `review` دائمًا (و`missing` بلا أمثلة أو رؤية أو ربط) لأن الربط مستنتج؛ اعتماد المالك تصحيح في `corrections.yaml`
   (`stage: exercise_links`، `path: [lessons, "2.1"]`، والقيمة قائمة الصفوف) فيصير الغلاف `teacher/ok`. التجاور يعطي كل أمثلة
   الصفحة التدريبات نفسها؛ فالربط المقروء يغلبه بهذا الترتيب: درس في `exercise_try.json` له سطر «حاول أن تحل» مربوط تؤخذ صفوفه
-  منه (`method: try`)، وإلا درس في `exercise_badges.json` له شارة مقروءة (`method: badges`)، وإلا `method: adjacency`. التصحيح
-  يغلب الثلاثة. الدرس المأخوذ من «حاول أن تحل» وله شارة مقروءة يحمل بجانب صفوفه غلافًا ثانيًا `practice` بالمخطط نفسه
+  منه (`method: try`)، وإلا فالكتاب الذي له `student_text.json` تؤخذ صفوف try منه كما هي (`method: student_text`، `derived`
+  و`review`؛ درس بلا صف فيه `missing`، فلا شارات ولا تجاور لصفوف try هذا الكتاب)، وإلا درس في `exercise_badges.json` له شارة
+  مقروءة (`method: badges`)، وإلا `method: adjacency`. التصحيح يغلبها كلها. الدرس المأخوذ من «حاول أن تحل» (`try` أو
+  `student_text`) وله شارة مقروءة يحمل بجانب صفوفه غلافًا ثانيًا `practice` بالمخطط نفسه
   (`method: badges`): صفوف الشارات كما قُرئت، أي تمارين قسم «تمارين» لكل مثال، ومنها أمثلة بلا سطر مقروء؛ ما في صفوف try
   النهائية (بعد التصحيح) يحذفه `write_book_numbers` عند الكتابة لا هذه المرحلة. والملخص يذكر دروسه في `practice_review`. حالته
   `review` (أو `missing`) ويُعتمد وحده بتصحيح مساره `[lessons, "2.1", practice]`؛ تصحيح صفوف الدرس يُبقيه كما هو.
   `write_book_numbers` يكتب المعتمد منه صفوفًا بـ `kind: "practice"`.
 - `exercise_manual` (`exercise_manual.py`): لكتاب لا يربط تمارينه بأمثلتها (كالثاني عشر). تشغّل `exercise_links` ثم تكتب
-  `exercise_manual.html` في مجلد الكتاب: لكل درس صور صفحات تمارينه من `dirs.render` وخانة لكل مثال تُكتب فيها تمارينه («1-8، 10»).
+  `exercise_manual.html` في مجلد الكتاب: لكل درس صور صفحات تمارينه من `dirs.render` وخانة لكل مثال مقبول في الدرس من `examples.json` تُكتب فيها تمارينه («1-8، 10»).
   زر الصفحة ينزّل `exercise_manual.json` (`{book, lessons: {"1.1": [{example, exercises}]}}`)؛ يُحفظ في مجلد الكتاب ثم تُعاد
   `exercise_links` فيصير غلاف `practice` بمصدر teacher وحالة `ok` (`method: manual`) ويغلب غلاف الشارات. الدرس الغائب من
   الملف يبقى كما كان، والمثال أو الدرس المجهول ورقم خارج 1..`exercises.max` خطأ برمز الخروج 3.
