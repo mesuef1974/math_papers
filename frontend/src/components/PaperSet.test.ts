@@ -2,6 +2,8 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type { Paper, Part } from "@/stores/papers";
 import type { PaperHeaderData } from "@/stores/print";
+import GRID from "@/data/answerGrid.json";
+import { qrPath, qrSize } from "@/utils/qrPath";
 import AnswerSheet from "./AnswerSheet.vue";
 import PaperSet from "./PaperSet.vue";
 
@@ -68,6 +70,11 @@ const header = (p: Paper): PaperHeaderData => ({
 });
 
 describe("AnswerSheet", () => {
+  const num = (w: { attributes: (name: string) => string | undefined }, name: string) => Number(w.attributes(name));
+  const inBox = (x: number, y: number, box: { x0: number; y0: number; x1: number; y1: number }) =>
+    box.x0 <= x && x <= box.x1 && box.y0 <= y && y <= box.y1;
+  const CODE = { code: `3/E/21/A/7/a1b2c3d4e5f6/0f1e2d3c4b5a:${"D".repeat(22)}`, qr: ["1101", "0110", "1011", "0101"] };
+
   it("صف لكل سؤال موضوعي بأربع دوائر، والمفتاح يظلّل الصحيحة فقط", () => {
     const blank = mount(AnswerSheet, { props: { paper: paper("A"), header: header(paper("A")) } });
     expect(blank.findAll(".row")).toHaveLength(2);
@@ -75,8 +82,100 @@ describe("AnswerSheet", () => {
     expect(blank.findAll(".filled")).toHaveLength(0);
     expect(blank.text()).toContain("ورقة الإجابة: اختبار");
     const key = mount(AnswerSheet, { props: { paper: paper("A"), header: header(paper("A")), answers: true } });
-    expect(key.findAll(".filled").map((b) => b.text())).toEqual(["B", "D"]);
+    expect(key.findAll(".filled").map((b) => b.attributes("data-option"))).toEqual(["B", "D"]);
     expect(key.text()).toContain("مفتاح ورقة الإجابة");
+  });
+
+  it("الإطار SVG بالمليمتر من المواصفة: مقاسه وعلاماته الأربع ودوائر كل خانة بإحداثياتها (M7.2 ب)", () => {
+    const wrapper = mount(AnswerSheet, { props: { paper: paper("A"), header: header(paper("A")) } });
+    const svg = wrapper.get("[data-test='answer-grid']");
+    expect(svg.attributes("viewBox")).toBe(`0 0 ${GRID.width} ${GRID.height}`);
+    expect(svg.attributes("width")).toBe(`${GRID.width}mm`);
+    expect(svg.attributes("height")).toBe(`${GRID.height}mm`);
+    // العلامات: مسار لكل علامة بخلاياها («1» داكنة) في صندوقها
+    const markers = wrapper.findAll("[data-test='marker']");
+    expect(markers.map((m) => num(m, "data-marker"))).toEqual(GRID.markers.map((m) => m.id));
+    markers.forEach((m, i) => {
+      const spec = GRID.markers[i];
+      expect(m.attributes("d")).toBe(qrPath(spec.cells, 0));
+      expect(m.attributes("transform")).toBe(`translate(${spec.x} ${spec.y}) scale(${spec.size / spec.cells.length})`);
+      expect(m.classes()).toContain("ink");
+    });
+    // الخانة i للسؤال الموضوعي i برقمه المطبوع، ودوائرها بمراكز المواصفة ونصف قطرها حافةً خارجية
+    const rows = wrapper.findAll(".row");
+    rows.forEach((row, i) => {
+      const slot = GRID.slots[i];
+      expect(num(row, "data-slot")).toBe(slot.slot);
+      expect(row.get(".num").text()).toBe(String(paper("A").questions[i].number));
+      const circles = row.findAll("circle");
+      expect(circles.map((c) => [c.attributes("data-option"), num(c, "cx"), num(c, "cy")])).toEqual(
+        slot.bubbles.map((b) => [b.option, b.cx, b.cy]),
+      );
+      for (const c of circles) expect(num(c, "r") + num(c, "stroke-width") / 2).toBeCloseTo(GRID.bubble_radius);
+    });
+    // الحروف بنمط المواصفة: داخل كل دائرة فارغة رماديًّا بقيمة Word نفسها، أو فوق كل عمود مستعمل وحده والدوائر فارغة
+    const headers = wrapper.findAll("[data-test='answer-grid-header']");
+    if (GRID.label_style === "inside") {
+      expect(wrapper.findAll(".label").map((l) => l.text())).toEqual(["A", "B", "C", "D", "A", "B", "C", "D"]);
+      expect(wrapper.get(".label").attributes("fill")).toBe(`rgb(${GRID.label_gray} ${GRID.label_gray} ${GRID.label_gray})`);
+      expect(headers).toHaveLength(0);
+    } else {
+      expect(wrapper.findAll(".label")).toHaveLength(0);
+      const column0 = GRID.headers.filter((h) => h.column === 0);
+      expect(headers.map((h) => [h.text(), num(h, "data-column"), num(h, "x"), num(h, "y")])).toEqual(
+        column0.map((h) => [h.option, 0, h.cx, (h.box.y0 + h.box.y1) / 2]),
+      );
+    }
+    expect(wrapper.find("[data-test='answer-grid-code']").exists()).toBe(false);
+  });
+
+  it("المفتاح: الدائرة الصحيحة مملوءة بنصف القطر كاملًا بلا حرف، والبقية كورقة الطالب", () => {
+    const key = mount(AnswerSheet, { props: { paper: paper("A"), header: header(paper("A")), answers: true, code: CODE } });
+    const filled = key.findAll(".filled");
+    expect(filled.map((c) => [num(c, "cx"), num(c, "cy"), num(c, "r")])).toEqual([
+      [GRID.slots[0].bubbles[1].cx, GRID.slots[0].bubbles[1].cy, GRID.bubble_radius],
+      [GRID.slots[1].bubbles[3].cx, GRID.slots[1].bubbles[3].cy, GRID.bubble_radius],
+    ]);
+    expect(key.findAll(".label")).toHaveLength(GRID.label_style === "inside" ? 6 : 0);
+    // المفتاح بلا رمز ولا نصه ولو مُرِّر
+    expect(key.find("[data-test='answer-grid-code']").exists()).toBe(false);
+  });
+
+  it("رمز النسخة في صندوقه بمنطقته الهادئة ونصه في صندوق نصه", () => {
+    const wrapper = mount(AnswerSheet, {
+      props: { paper: paper("A"), header: { ...header(paper("A")), student: "سالم" }, code: CODE },
+    });
+    const code = wrapper.get("[data-test='answer-grid-code']");
+    const qr = code.get("path");
+    expect(qr.attributes("d")).toBe(qrPath(CODE.qr));
+    // الضلع بالوحدات مع المنطقة الهادئة يملأ صندوق الرمز
+    const scale = GRID.code.size / qrSize(CODE.qr);
+    expect(qr.attributes("transform")).toBe(`translate(${GRID.code.x} ${GRID.code.y}) scale(${scale})`);
+    expect(qrSize(CODE.qr) * scale).toBeCloseTo(GRID.code.size);
+    const text = code.get("text");
+    expect(text.text()).toBe(CODE.code);
+    expect(inBox(num(text, "x"), num(text, "y"), GRID.code_text)).toBe(true);
+    // تقدير عرض النص وارتفاعه لا يتجاوز صندوقه
+    const size = num(text, "font-size");
+    expect(size * 0.6 * CODE.code.length).toBeLessThanOrEqual(GRID.code_text.x1 - GRID.code_text.x0 + 1e-9);
+    expect(size * 0.9).toBeLessThanOrEqual(GRID.code_text.y1 - GRID.code_text.y0 + 1e-9);
+    // لا رمز خارج الإطار بعد التذييل كما كان قبل الشبكة
+    expect(wrapper.find("[data-test='sheet-code']").exists()).toBe(false);
+  });
+
+  it("الخانات ثابتة بالسعة: الزائد عنها رسالة صريحة لا شبكة مقصوصة", () => {
+    const mcq = paper("A").questions[0];
+    const many: Paper = {
+      ...paper("A"),
+      questions: Array.from({ length: GRID.capacity + 1 }, (_, i) => ({ ...mcq, number: i + 1 })),
+    };
+    const full: Paper = { ...many, questions: many.questions.slice(0, GRID.capacity) };
+    const fits = mount(AnswerSheet, { props: { paper: full, header: header(full) } });
+    expect(fits.findAll(".row")).toHaveLength(GRID.capacity);
+    expect(fits.find("[data-test='answer-grid-over']").exists()).toBe(false);
+    const wrapper = mount(AnswerSheet, { props: { paper: many, header: header(many) } });
+    expect(wrapper.find("[data-test='answer-grid']").exists()).toBe(false);
+    expect(wrapper.get("[data-test='answer-grid-over']").text()).toContain(String(GRID.capacity));
   });
 
   it("لا تُعرض لورقة بلا أسئلة موضوعية", () => {
@@ -191,14 +290,14 @@ describe("PaperSet", () => {
     );
     const sheets = wrapper.findAll(".answer-sheet:not(.key)");
     expect(sheets).toHaveLength(2);
-    expect(sheets.map((s) => s.find("[data-test='sheet-code'] figcaption").text())).toEqual(codes.map((c) => c.code));
+    expect(sheets.map((s) => s.find("[data-test='answer-grid-code'] text").text())).toEqual(codes.map((c) => c.code));
     expect(sheets.map((s) => NAMES.findIndex((name) => s.text().includes(name)))).toEqual([0, 1]);
     // بلا خانات فارغة ولا رقم قيد: الشعبة وحدها تحت الترويسة
     expect(sheets.map((s) => s.find("[data-test='answer-sheet-named']").text())).toEqual(["الشعبة: 10/3", "الشعبة: 10/3"]);
     expect(sheets.some((s) => s.text().includes("الرقم:"))).toBe(false);
     const keySheets = wrapper.findAll(".answer-sheet.key");
     expect(keySheets).toHaveLength(2);
-    expect(keySheets.some((s) => s.find("[data-test='sheet-code']").exists())).toBe(false);
+    expect(keySheets.some((s) => s.find("[data-test='answer-grid-code']").exists())).toBe(false);
     expect(keySheets.map((s) => NAMES.some((name) => s.text().includes(name)))).toEqual([false, false]);
   });
 

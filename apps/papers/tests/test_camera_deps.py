@@ -11,6 +11,7 @@ import pytest
 
 from apps.papers import sheet_code
 from apps.papers.sheet_code import SavedCopy
+from apps.papers.tests.photo import as_photo
 
 GENERATOR = "a1b2c3d4e5f6"  # pragma: allowlist secret — بصمة مولّد مختلقة للاختبار لا سرّ
 DIGEST = "0f1e2d3c4b5a"  # pragma: allowlist secret — بصمة نسخة مختلقة للاختبار لا سرّ
@@ -32,26 +33,9 @@ def _page_with_qr(code: str) -> np.ndarray:
     return page
 
 
-def _as_photo(page: np.ndarray) -> np.ndarray:
-    """تشويه صورة هاتف حتمي: دوران 7°، ومنظور مائل، وتغبيش خفيف، وإضاءة غير مستوية، وضغط JPEG بجودة 70."""
-    h, w = page.shape
-    rotation = cv2.getRotationMatrix2D((w / 2, h / 2), 7, 1.0)
-    img = cv2.warpAffine(page, rotation, (w, h), borderValue=255)
-    src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
-    dst = np.float32([[18, 10], [w - 4, 26], [w - 30, h - 6], [6, h - 22]])
-    img = cv2.warpPerspective(img, cv2.getPerspectiveTransform(src, dst), (w, h), borderValue=255)
-    img = cv2.GaussianBlur(img, (3, 3), 0.8)
-    shade = np.linspace(0.78, 1.0, w, dtype=np.float32)[None, :]  # ظل من جانب الورقة
-    img = np.clip(img.astype(np.float32) * shade, 0, 255).astype(np.uint8)
-    color = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    ok, jpeg = cv2.imencode(".jpg", color, [cv2.IMWRITE_JPEG_QUALITY, 70])
-    assert ok
-    return cv2.imdecode(np.frombuffer(jpeg.tobytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
-
-
 def test_qr_code_is_read_back_from_a_distorted_photo():
     code = sheet_code.encode(COPY)
-    photo = _as_photo(_page_with_qr(code))
+    photo, _ = as_photo(_page_with_qr(code))
     assert photo is not None and photo.ndim == 3  # JPEG فُكّ صورة ملونة كما يرسلها الهاتف
 
     text, points, _ = cv2.QRCodeDetector().detectAndDecode(photo)

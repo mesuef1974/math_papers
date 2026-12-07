@@ -17,6 +17,7 @@ from apps.curriculum import selectors
 from . import pdf, services, sheet_code
 from . import selectors as paper_selectors
 from .access import TeacherAuth
+from .domain import answer_grid
 from .domain.book_source import source_cells, source_label
 from .domain.contexts import lessons_with_contexts
 from .domain.generators import ERROR_KINDS, ExhaustedError, available_lessons, lesson_levels
@@ -741,10 +742,20 @@ class PdfIn(Schema):
             raise ValueError("أكثر من نموذجين دون حزمة")
         if self.key_only and self.template != "school":
             raise ValueError("المفتاح المستقل لقالب المدرسة وحده")
+        if self.bubble and any(
+            sum(q.kind == "mcq" for q in paper.questions) > answer_grid.CAPACITY
+            for paper in self.bubble_papers()
+        ):
+            # شبكة التظليل ثابتة المواضع بسعتها (M7.2 ب): الزائد رفض صريح هنا لا قصّ ولا خطأ عند الرسم
+            raise ValueError(f"ورقة التظليل تسع {answer_grid.CAPACITY} سؤالًا موضوعيًا على الأكثر")
         return self
 
     def max_papers(self) -> int:
         return MAX_FORMS if self.bundle is None else MAX_BUNDLE_PAPERS
+
+    def bubble_papers(self) -> list[PaperOut]:
+        """الأوراق التي تُطبع لها ورقة تظليل إن طُلبت."""
+        return list(self.papers)
 
 
 class PackageEntryOut(Schema):
@@ -845,6 +856,9 @@ class PrintPayload(PdfIn):
     package: PackagePrintOut | None = None
     # تقارير الأسبوع لأولياء الأمور (يبنيها الخادم لشعبة المعلم): بلا أوراق `papers`
     guardian: GuardianPrintOut | None = None
+
+    def bubble_papers(self) -> list[PaperOut]:
+        return [*self.papers, *self.keys]
 
     def max_papers(self) -> int:
         if self.codes and len(self.codes) != len(self.students):
