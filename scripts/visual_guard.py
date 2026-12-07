@@ -184,8 +184,9 @@ def run(tolerance: float, drift: bool) -> list[str]:
                 "-X",
                 "utf8",
                 "-c",
-                "import django; django.setup(); from apps.papers.access import ensure_teacher; "
-                f"ensure_teacher('guard', {secrets.token_urlsafe(18)!r})",
+                # معلم في مدرسة (M10.1 ب): الحساب بلا مدرسة يرفضه TeacherAuth فلا تظهر صفحة التوليد
+                "import django; django.setup(); from apps.core.tests.support import ensure_school_teacher; "
+                f"ensure_school_teacher('guard', {secrets.token_urlsafe(18)!r})",
             ],
             cwd=ROOT,
             env=env,
