@@ -70,8 +70,10 @@ CODE_TEXT_BOX = (
 )
 
 DEFAULT_DPI = 300  # دقة صورة Word: فوق دقة صورة الهاتف للورقة، ونسخ الطلاب صورة لكل ورقة (مراجعة #341)
-# ضغط zlib لصورة Word: نسخة بالرمز نحو 230 KiB في 75 ms (افتراض OpenCV نحو 400 KiB، و9 تضاعف الزمن ثلاثًا لـ 5%)
-PNG_COMPRESSION = 6
+# صورة Word بلوحة ألوان (PNG مفهرس، بايت للبكسل): الإطار حبر أسود ورمادي ولون الأرقام على الورق الأبيض وحدها، فتدرّجان
+# من الأبيض يسعان حوافه الناعمة بخطأ لا يتجاوز مستوى واحدًا. صورة RGB كانت ثلاثة أضعافها، ولا يضغطها ZIP ملف Word.
+RAMP_LEVELS = 128  # درجات كل تدرّج (والتدرّج الواحد 256 حين يكون لون الأرقام رماديًا)
+PNG_COMPRESSION = 6  # zlib
 
 # النص بخط الورقة المضمَّن (Noto Naskh Arabic، قرار المالك 2026-12-07): الرقم وحروف الأعمدة بالغامق، وحروف «inside»
 # ونص الرمز بالعادي. مقاييسها من ملف الخط نفسه في المواصفة، فتضع صفحة الطباعة النص حيث تضعه صورة Word.
@@ -503,7 +505,6 @@ def answer_grid_png(
     number_color: Color = INK_RGB,
 ) -> bytes:
     """الإطار صورة PNG لملف Word، تُوضع بعرض `WIDTH` مم بالضبط."""
-    import cv2
 
     img = render(
         numbers,
@@ -514,7 +515,62 @@ def answer_grid_png(
         label_style=label_style,
         number_color=number_color,
     )
-    ok, png = cv2.imencode(".png", img, [cv2.IMWRITE_PNG_COMPRESSION, PNG_COMPRESSION])
-    if not ok:
-        raise RuntimeError("تعذّر ترميز صورة ورقة التظليل")
-    return png.tobytes()
+    return indexed_png(img, number_color)
+
+
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    import struct
+    import zlib
+
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def indexed_png(img, number_color: Color = INK_RGB) -> bytes:
+    """صورة BGR من `render` بلوحة ألوان من تدرّجين من الأبيض: إلى الأسود، وإلى `number_color`. البكسل الرمادي على
+    تدرّج الأسود، والملوّن (حواف الأرقام وحروف الأعمدة وحدها) إلى أقرب التدرّجين بتغطية لونه بالمربعات الصغرى. الأسود
+    والأبيض واللون نفسه مداخل مضبوطة في اللوحة."""
+    import struct
+    import zlib
+
+    import numpy as np
+
+    height, width = img.shape[:2]
+    color = np.array(number_color, dtype=np.float32)
+    neutral = bool(np.all(color == color[0]))
+    gray_levels = 2 * RAMP_LEVELS if neutral else RAMP_LEVELS
+    gray_top = gray_levels - 1
+    gray_palette = np.rint(np.arange(gray_levels) * 255 / gray_top)
+    palette = [np.repeat(gray_palette[:, None], 3, axis=1)]
+
+    # الرمادي (القنوات الثلاث متساوية) يكفيه قناة واحدة: جدول من 256 قيمة إلى درجة التدرّج
+    to_gray = np.rint(np.arange(256) * gray_top / 255).astype(np.uint8)
+    index = to_gray[img[..., 1]]
+    tinted = np.flatnonzero((img[..., 0] != img[..., 1]) | (img[..., 1] != img[..., 2]))  # أسرع من max/min
+    if len(tinted):
+        rgb = img.reshape(-1, 3)[tinted][:, ::-1].astype(np.float32)
+        gray_index = np.rint(rgb.mean(axis=1) * gray_top / 255).astype(np.int32)
+        error_gray = np.abs(rgb - gray_palette[gray_index][:, None]).max(axis=1)
+        best = gray_index
+        if not neutral:
+            span = 255 - color
+            top = RAMP_LEVELS - 1
+            cover = np.clip((255 - rgb) @ span / float(span @ span), 0, 1)
+            color_index = np.rint(cover * top).astype(np.int32)
+            color_palette = 255 - np.arange(RAMP_LEVELS)[:, None] / top * span[None, :]
+            error_color = np.abs(rgb - color_palette[color_index]).max(axis=1)
+            best = np.where(error_color < error_gray, gray_levels + color_index, gray_index)
+            palette.append(color_palette)
+        index.reshape(-1)[tinted] = best
+    elif not neutral:
+        palette.append(255 - np.arange(RAMP_LEVELS)[:, None] / (RAMP_LEVELS - 1) * (255 - color)[None, :])
+    plte = np.clip(np.rint(np.concatenate(palette)), 0, 255).astype(np.uint8)
+
+    rows = np.zeros((height, width + 1), dtype=np.uint8)  # بايت المرشّح 0 أول كل صف
+    rows[:, 1:] = index
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 3, 0, 0, 0))
+        + _png_chunk(b"PLTE", plte.tobytes())
+        + _png_chunk(b"IDAT", zlib.compress(rows.tobytes(), PNG_COMPRESSION))
+        + _png_chunk(b"IEND", b"")
+    )

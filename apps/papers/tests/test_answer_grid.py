@@ -335,6 +335,36 @@ def test_numbers_and_letters_take_the_given_colour_and_the_rest_stays_ink():
         assert (pixels.max(axis=2) - pixels.min(axis=2)).max() == 0, box
 
 
+@pytest.mark.parametrize("colour", [BRAND_STRONG, g.INK_RGB], ids=["brand", "ink"])
+def test_word_png_is_indexed_and_keeps_the_drawing(colour):
+    """صورة Word بلوحة ألوان (بايت للبكسل، لا يضغطها ZIP ملف Word ثانية): الأسود والأبيض ولون الأرقام كما رُسمت
+    بالضبط، وحواف الأرقام الناعمة على تدرّجها بفرق مستويات قليلة."""
+    rows, code = _code()
+    img = g.render(
+        list(range(1, g.CAPACITY + 1)),
+        _key(g.CAPACITY),
+        qr_rows=rows,
+        code_text=code,
+        dpi=DPI,
+        number_color=colour,
+    )
+    png = g.answer_grid_png(
+        list(range(1, g.CAPACITY + 1)),
+        _key(g.CAPACITY),
+        qr_rows=rows,
+        code_text=code,
+        dpi=DPI,
+        number_color=colour,
+    )
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and png[12:16] == b"IHDR" and (png[24], png[25]) == (8, 3)
+    back = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_COLOR)
+    error = np.abs(back.astype(int) - img.astype(int)).max(axis=2)
+    assert error.max() <= 6 and (error >= 3).mean() < 1e-4, (error.max(), (error >= 3).sum())
+    for exact in [(0, 0, 0), (255, 255, 255), colour]:
+        where = (img == np.array(exact[::-1], dtype=np.uint8)).all(axis=2)
+        assert where.any() and (back[where] == img[where]).all(), exact
+
+
 def test_copies_of_one_paper_share_the_drawn_layer():
     """نسخ الشعبة من ورقة واحدة ترسم العلامات والدوائر والأرقام مرة، ورمز كل نسخة على نسخة من الطبقة لا عليها."""
     g._static_layer.cache_clear()

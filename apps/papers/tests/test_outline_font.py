@@ -6,13 +6,10 @@ import string
 import cv2
 import numpy as np
 import pytest
+from PIL import Image, ImageDraw, ImageFont  # تبعية تطوير (python-pptx)، لا تشغيل
 
 from apps.papers.domain import answer_grid as g
 from apps.papers.domain.outline_font import GlyphError, OutlineFont
-
-ImageFont = pytest.importorskip("PIL.ImageFont")
-Image = pytest.importorskip("PIL.Image")
-ImageDraw = pytest.importorskip("PIL.ImageDraw")
 
 EM = 640  # بكسل لكل em: فرق التقريب نصف بكسل لا يغلب على المقارنة
 MIN_IOU = 0.93  # المقيس 0.957 لأسوأ حرف في الخطين؛ الفرق إزاحة نصف بكسل ثابتة في النعومة
