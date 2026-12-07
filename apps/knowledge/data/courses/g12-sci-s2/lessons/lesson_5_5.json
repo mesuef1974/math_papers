@@ -42,6 +42,58 @@
    "exercises": [
     16
    ]
+  },
+  {
+   "example": 1,
+   "dok": 2,
+   "exercises": [
+    2,
+    3,
+    18,
+    19,
+    23,
+    24,
+    25,
+    31
+   ],
+   "kind": "practice"
+  },
+  {
+   "example": 2,
+   "dok": 2,
+   "exercises": [
+    4,
+    5
+   ],
+   "kind": "practice"
+  },
+  {
+   "example": 3,
+   "dok": 2,
+   "exercises": [
+    20
+   ],
+   "kind": "practice"
+  },
+  {
+   "example": 4,
+   "dok": 2,
+   "exercises": [
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    17,
+    21,
+    22,
+    26,
+    27,
+    28
+   ],
+   "kind": "practice"
   }
  ],
  "examples": [
