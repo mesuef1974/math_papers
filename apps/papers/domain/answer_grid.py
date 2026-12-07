@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import json
 import math
+import string
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from functools import lru_cache
+
+from . import outline_font
 
 GRID_VERSION = 1
 UNIT = "mm"
@@ -49,7 +52,9 @@ MAX_NUMBER = 99  # رقم السؤال المطبوع رقمان على الأك
 # الفارغة أنظف فيُفصل التظليل الباهت بهامش أوسع)، ويُراجع بصور الهاتف الحقيقية لبوابة القارئ.
 LABEL_STYLES = ("inside", "above")
 LABEL_STYLE = "above"
-LABEL_GRAY = 150  # رمادي حروف «inside» على مقياس 0 (أسود) إلى 255
+# رمادي حروف «inside» على مقياس 0 (أسود) إلى 255: أفتح رمادي بتباين 4.5:1 على الأبيض (مراجعة #341). محاكاة صور الهاتف
+# التي قارنت النمطين قيست بـ 150، فأرقامها لـ «inside» لا تصدق على هذا الأغمق، ويُعاد قياسه إن عاد النمط.
+LABEL_GRAY = 118
 HEADER_BOX = (10.5, 15.5)  # مدى حروف «above» رأسيًّا: تحت حافة الإطار وفوق الصف الأول
 # ارتفاع النص المرسوم بالمليمتر (أقصاه في صندوقه): رقم السؤال وحرف «above»، وحرف «inside» داخل الدائرة بعد إنقاصها
 NUMBER_HEIGHT = 3.2
@@ -64,7 +69,19 @@ CODE_TEXT_BOX = (
     142.0,
 )
 
-DEFAULT_DPI = 600
+DEFAULT_DPI = 300  # دقة صورة Word: فوق دقة صورة الهاتف للورقة، ونسخ الطلاب صورة لكل ورقة (مراجعة #341)
+# صورة Word بلوحة ألوان (PNG مفهرس، بايت للبكسل): الإطار حبر أسود ورمادي ولون الأرقام على الورق الأبيض وحدها، فتدرّجان
+# من الأبيض يسعان حوافه الناعمة بخطأ لا يتجاوز مستوى واحدًا. صورة RGB كانت ثلاثة أضعافها، ولا يضغطها ZIP ملف Word.
+RAMP_LEVELS = 128  # درجات كل تدرّج (والتدرّج الواحد 256 حين يكون لون الأرقام رماديًا)
+PNG_COMPRESSION = 6  # zlib
+
+# النص بخط الورقة المضمَّن (Noto Naskh Arabic، قرار المالك 2026-12-07): الرقم وحروف الأعمدة بالغامق، وحروف «inside»
+# ونص الرمز بالعادي. مقاييسها من ملف الخط نفسه في المواصفة، فتضع صفحة الطباعة النص حيث تضعه صورة Word.
+NUMBER_FONT = outline_font.BOLD
+LABEL_FONT = outline_font.REGULAR
+CODE_FONT = outline_font.REGULAR
+DIGITS = "0123456789"
+CODE_ALPHABET = string.ascii_letters + DIGITS + "_.-/:"  # محارف رمز الورقة (`sheet_code.CODE_PATTERN`)
 
 
 class GridCapacityError(ValueError):
@@ -211,6 +228,68 @@ def frame() -> Box:
     return Box(0.0, 0.0, WIDTH, HEIGHT)
 
 
+def _em(font: outline_font.OutlineFont, units: float) -> float:
+    return round(units / font.units_per_em, 4)
+
+
+@lru_cache(maxsize=1)
+def font_metrics() -> dict:
+    """مقاييس النص من ملفات الخط المضمَّن بنسبة إلى حجمه (em): أعلى الأرقام وحروف الخيارات فوق خط الأساس، وحبر نص الرمز
+    وتقدّم كل محرف فيه. يكتبها `spec()` لصفحة الطباعة، ويرسم بها `render`، فالموضع واحد في PDF وWord."""
+    number = outline_font.OutlineFont.load(NUMBER_FONT)
+    label = outline_font.OutlineFont.load(LABEL_FONT)
+    code = outline_font.OutlineFont.load(CODE_FONT)
+    glyphs = [code.glyph(c) for c in CODE_ALPHABET]
+    return {
+        "number": {
+            "digit_top": _em(number, max(number.glyph(c).box[3] for c in DIGITS)),
+            "letter_top": _em(number, max(number.glyph(c).box[3] for c in OPTIONS)),
+        },
+        "label": {"letter_top": _em(label, max(label.glyph(c).box[3] for c in OPTIONS))},
+        "code": {
+            "ink": [_em(code, min(g.box[1] for g in glyphs)), _em(code, max(g.box[3] for g in glyphs))],
+            "advances": {c: _em(code, g.advance) for c, g in zip(CODE_ALPHABET, glyphs, strict=True)},
+        },
+    }
+
+
+@dataclass(frozen=True)
+class TextPlace:
+    """موضع نص في الإطار بالمليمتر: حجم الخط (em)، ومركز تقدّمه أفقيًا، وخط أساسه."""
+
+    size: float
+    x: float
+    baseline: float
+
+
+def number_place(slot: Slot) -> TextPlace:
+    m = font_metrics()["number"]
+    box = slot.number
+    return TextPlace(NUMBER_HEIGHT / m["digit_top"], (box.x0 + box.x1) / 2, slot.cy + NUMBER_HEIGHT / 2)
+
+
+def header_place(header: Header) -> TextPlace:
+    m = font_metrics()["number"]
+    box = header.box
+    return TextPlace(NUMBER_HEIGHT / m["letter_top"], header.cx, (box.y0 + box.y1) / 2 + NUMBER_HEIGHT / 2)
+
+
+def label_place(bubble: Bubble) -> TextPlace:
+    height = min(LABEL_HEIGHT, 2 * (BUBBLE_RADIUS - LABEL_INSET))
+    return TextPlace(height / font_metrics()["label"]["letter_top"], bubble.cx, bubble.cy + height / 2)
+
+
+def code_text_place(text: str) -> TextPlace:
+    """نص الرمز بأكبر حجم يسع فيه حبره ارتفاع صندوقه وتقدّمه عرضه، في وسطه؛ عرضه المرسوم تقدّمه بالضبط
+    (`textLength` في صفحة الطباعة)."""
+    m = font_metrics()["code"]
+    bottom, top = m["ink"]
+    box = code_text_box()
+    width = sum(m["advances"][c] for c in text)
+    size = min((box.y1 - box.y0) / (top - bottom), (box.x1 - box.x0) / width)
+    return TextPlace(size, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2 + (top + bottom) / 2 * size)
+
+
 def spec() -> dict:
     """المواصفة الصريحة التي يكتبها أمر الإدارة ملفًا لصفحة الطباعة، ويطابقها حارس؛ أرقام بالمليمتر وحدها."""
     return {
@@ -257,6 +336,7 @@ def spec() -> dict:
         "header_box": list(HEADER_BOX),
         "code": {"x": CODE_BOX[0], "y": CODE_BOX[1], "size": CODE_BOX[2], "quiet_included": True},
         "code_text": asdict(code_text_box()),
+        "fonts": font_metrics(),
     }
 
 
@@ -272,64 +352,75 @@ _INK = 0
 _PAPER = 255
 
 
-def _check(
-    numbers: Sequence[int], answers: Sequence[int] | None, qr_rows: Sequence[str], code_text: str
-) -> None:
+def check_rows(numbers: Sequence[int], answers: Sequence[int] | None) -> None:
+    """ما تسعه الشبكة: يرفضه حارس حمولة الطباعة (422) بالرسالة نفسها قبل أن يرسمه Word أو PDF."""
     if len(numbers) > CAPACITY:
-        raise GridCapacityError(f"{len(numbers)} سؤالًا موضوعيًا أكثر من سعة ورقة التظليل {CAPACITY}")
+        raise GridCapacityError(
+            f"ورقة التظليل تسع {CAPACITY} سؤالًا موضوعيًا على الأكثر، وفي هذه الورقة {len(numbers)}"
+        )
     if any(not 1 <= n <= MAX_NUMBER for n in numbers):
-        raise ValueError(f"رقم سؤال خارج 1..{MAX_NUMBER}")
+        raise ValueError(f"رقم سؤال موضوعي خارج 1..{MAX_NUMBER} في ورقة التظليل")
     if answers is not None and len(answers) != len(numbers):
         raise ValueError("عدد الإجابات لا يساوي عدد الأسئلة")
     if answers is not None and any(not -1 <= a < len(OPTIONS) for a in answers):
-        raise ValueError("رقم خيار خارج الخيارات")
+        raise ValueError(f"رقم الخيار الصحيح خارج خيارات ورقة التظليل ({len(OPTIONS)})")
+
+
+def _check(
+    numbers: Sequence[int], answers: Sequence[int] | None, qr_rows: Sequence[str], code_text: str
+) -> None:
+    check_rows(numbers, answers)
     if bool(qr_rows) != bool(code_text):
         raise ValueError("الرمز ونصه معًا أو لا شيء")
 
 
-def _fit_text(cv2, text: str, box_w: float, box_h: float, thickness: int) -> tuple[float, int, int, int]:
-    """أكبر مقياس لخط Hershey يسع فيه النص الصندوق؛ يعيد المقياس والعرض والارتفاع وما تحت السطر بالبكسل."""
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    (w1, h1), _ = cv2.getTextSize(text, font, 1.0, thickness)
-    scale = min(box_w / max(w1, 1), box_h / max(h1, 1))
-    while True:
-        (w, h), base = cv2.getTextSize(text, font, scale, thickness)
-        if (w <= box_w and h + base <= box_h) or scale < 0.05:
-            return scale, w, h, base
-        scale *= 0.97
+Color = tuple[int, int, int]  # RGB
+INK_RGB: Color = (0, 0, 0)
 
 
-def _put_centered(
-    cv2, img, text: str, box: Box, s: float, *, color: int, height: float, thickness: int
-) -> None:
-    """نص بخط Hershey في وسط الصندوق، بارتفاع أقصاه `height` مم ولا يخرج عنه."""
-    w_px, h_px = (box.x1 - box.x0) * s, min(height, box.y1 - box.y0) * s
-    scale, w, h, base = _fit_text(cv2, text, w_px, h_px, thickness)
-    cx, cy = (box.x0 + box.x1) / 2 * s, (box.y0 + box.y1) / 2 * s
-    origin = (round(cx - w / 2), round(cy + (h - base) / 2))
-    cv2.putText(img, text, origin, cv2.FONT_HERSHEY_SIMPLEX, scale, color, thickness, cv2.LINE_AA)
+def _bgr(color: Color) -> tuple[int, int, int]:
+    return (color[2], color[1], color[0])
 
 
-def render(
-    numbers: Sequence[int],
-    answers: Sequence[int] | None = None,
-    *,
-    qr_rows: Sequence[str] = (),
-    code_text: str = "",
-    dpi: int = DEFAULT_DPI,
-    label_style: str = LABEL_STYLE,
-):
-    """الإطار صورة رمادية (numpy) بالدقة `dpi`. `numbers` رقم كل سؤال موضوعي بترتيبه (الخانة i للسؤال i)،
-    و`answers` رقم الخيار الصحيح لكل سؤال (-1 بلا خيار) للمفتاح، و`qr_rows` مصفوفة الرمز بمنطقتها الهادئة
-    («1» للداكنة) تملأ صندوقه، و`code_text` نصه تحته."""
+def _draw_text(img, text: str, path, place: TextPlace, s: float, color: Color) -> None:
+    """النص بحدود حروف الخط المضمَّن مملوءة (حافة ناعمة)، مركز تقدّمه وخط أساسه من `place`، كما يضعه SVG بـ
+    `text-anchor="middle"` على خط الأساس."""
     import cv2
     import numpy as np
 
-    _check(numbers, answers, qr_rows, code_text)
-    if label_style not in LABEL_STYLES:
-        raise ValueError(f"نمط حروف غير معروف: {label_style}")
+    font = outline_font.OutlineFont.load(path)
+    scale = place.size * s / font.units_per_em  # بكسل لكل وحدة خط
+    x = place.x * s - font.advance(text) * scale / 2
+    baseline = place.baseline * s
+    unit = 1 << _SHIFT
+    for char in text:
+        glyph = font.glyph(char)
+        polygons = [
+            np.array(
+                [
+                    [round((x + gx * scale) * unit), round((baseline - gy * scale) * unit)]
+                    for gx, gy in contour
+                ],
+                dtype=np.int32,
+            )
+            for contour in glyph.contours
+        ]
+        if polygons:  # حرفًا حرفًا: الكفاف الداخلي ثقب في حرفه، ولا يمحو تراكب حرفين أحدهما
+            cv2.fillPoly(img, polygons, _bgr(color), cv2.LINE_AA, _SHIFT)
+        x += glyph.advance * scale
+
+
+@lru_cache(maxsize=4)
+def _static_layer(
+    numbers: tuple[int, ...], answers: tuple[int, ...] | None, dpi: int, label_style: str, number_color: Color
+):
+    """ما لا يتغيّر بين نسخ الطلاب من ورقة واحدة: العلامات والدوائر والأرقام والحروف. نسخ الشعبة (حتى 40 ورقة
+    بنموذجين ومفتاحيهما) تأخذ هذه الطبقة نفسها ويُرسم رمز كل نسخة على نسخة منها. للقراءة وحدها."""
+    import cv2
+    import numpy as np
+
     s = dpi / 25.4
-    img = np.full((round(HEIGHT * s), round(WIDTH * s)), _PAPER, dtype=np.uint8)
+    img = np.full((round(HEIGHT * s), round(WIDTH * s), 3), _PAPER, dtype=np.uint8)
     unit = 1 << _SHIFT
 
     for marker in markers():
@@ -343,35 +434,49 @@ def render(
                     img[y0 + r * cell : y0 + (r + 1) * cell, x0 + c * cell : x0 + (c + 1) * cell] = _INK
 
     stroke = max(1, round(STROKE * s))
+    gray = (LABEL_GRAY, LABEL_GRAY, LABEL_GRAY)
     for index, slot in enumerate(slots()[: len(numbers)]):
-        _put_centered(
-            cv2, img, str(numbers[index]), slot.number, s, color=_INK, height=NUMBER_HEIGHT, thickness=stroke
-        )
+        _draw_text(img, str(numbers[index]), NUMBER_FONT, number_place(slot), s, number_color)
         for option, bubble in enumerate(slot.bubbles):
             center = (round(bubble.cx * s * unit), round(bubble.cy * s * unit))
             filled = answers is not None and answers[index] == option
             radius = BUBBLE_RADIUS * s - (0 if filled else stroke / 2)  # الحافة الخارجية عند نصف القطر
-            cv2.circle(img, center, round(radius * unit), _INK, -1 if filled else stroke, cv2.LINE_AA, _SHIFT)
+            ink = _bgr(INK_RGB)
+            cv2.circle(img, center, round(radius * unit), ink, -1 if filled else stroke, cv2.LINE_AA, _SHIFT)
             if label_style == "inside" and not filled:
-                _put_centered(
-                    cv2,
-                    img,
-                    bubble.option,
-                    bubble.box.grown(-LABEL_INSET),
-                    s,
-                    color=LABEL_GRAY,
-                    height=LABEL_HEIGHT,
-                    thickness=max(1, stroke // 2),
-                )
+                _draw_text(img, bubble.option, LABEL_FONT, label_place(bubble), s, gray)
     if label_style == "above" and numbers:
         used_columns = {slot.column for slot in slots()[: len(numbers)]}
         for header in headers():
             if header.column in used_columns:
-                _put_centered(
-                    cv2, img, header.option, header.box, s, color=_INK, height=NUMBER_HEIGHT, thickness=stroke
-                )
+                _draw_text(img, header.option, NUMBER_FONT, header_place(header), s, number_color)
+    img.flags.writeable = False
+    return img
 
+
+def render(
+    numbers: Sequence[int],
+    answers: Sequence[int] | None = None,
+    *,
+    qr_rows: Sequence[str] = (),
+    code_text: str = "",
+    dpi: int = DEFAULT_DPI,
+    label_style: str = LABEL_STYLE,
+    number_color: Color = INK_RGB,
+):
+    """الإطار صورة ملونة (numpy بترتيب BGR) بالدقة `dpi`. `numbers` رقم كل سؤال موضوعي بترتيبه (الخانة i للسؤال
+    i)، و`answers` رقم الخيار الصحيح لكل سؤال (-1 بلا خيار) للمفتاح، و`qr_rows` مصفوفة الرمز بمنطقتها الهادئة
+    («1» للداكنة) تملأ صندوقه، و`code_text` نصه تحته، و`number_color` لون الأرقام وحروف الأعمدة (RGB؛ عنابي الهوية
+    من باني Word). العلامات والدوائر والرمز بالحبر الأسود."""
+    _check(numbers, answers, qr_rows, code_text)
+    if label_style not in LABEL_STYLES:
+        raise ValueError(f"نمط حروف غير معروف: {label_style}")
+    base = _static_layer(
+        tuple(numbers), None if answers is None else tuple(answers), dpi, label_style, tuple(number_color)
+    )
+    img = base.copy()
     if qr_rows:
+        s = dpi / 25.4
         box = code_box()
         side = (box.x1 - box.x0) * s
         module = math.floor(side / len(qr_rows))
@@ -385,9 +490,7 @@ def render(
                     img[y0 + r * module : y0 + (r + 1) * module, x0 + c * module : x0 + (c + 1) * module] = (
                         _INK
                     )
-        text = code_text_box()
-        thin = max(1, stroke // 2)
-        _put_centered(cv2, img, code_text, text, s, color=_INK, height=text.y1 - text.y0, thickness=thin)
+        _draw_text(img, code_text, CODE_FONT, code_text_place(code_text), s, INK_RGB)
     return img
 
 
@@ -399,12 +502,75 @@ def answer_grid_png(
     code_text: str = "",
     dpi: int = DEFAULT_DPI,
     label_style: str = LABEL_STYLE,
+    number_color: Color = INK_RGB,
 ) -> bytes:
     """الإطار صورة PNG لملف Word، تُوضع بعرض `WIDTH` مم بالضبط."""
-    import cv2
 
-    img = render(numbers, answers, qr_rows=qr_rows, code_text=code_text, dpi=dpi, label_style=label_style)
-    ok, png = cv2.imencode(".png", img)
-    if not ok:
-        raise RuntimeError("تعذّر ترميز صورة ورقة التظليل")
-    return png.tobytes()
+    img = render(
+        numbers,
+        answers,
+        qr_rows=qr_rows,
+        code_text=code_text,
+        dpi=dpi,
+        label_style=label_style,
+        number_color=number_color,
+    )
+    return indexed_png(img, number_color)
+
+
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    import struct
+    import zlib
+
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def indexed_png(img, number_color: Color = INK_RGB) -> bytes:
+    """صورة BGR من `render` بلوحة ألوان من تدرّجين من الأبيض: إلى الأسود، وإلى `number_color`. البكسل الرمادي على
+    تدرّج الأسود، والملوّن (حواف الأرقام وحروف الأعمدة وحدها) إلى أقرب التدرّجين بتغطية لونه بالمربعات الصغرى. الأسود
+    والأبيض واللون نفسه مداخل مضبوطة في اللوحة."""
+    import struct
+    import zlib
+
+    import numpy as np
+
+    height, width = img.shape[:2]
+    color = np.array(number_color, dtype=np.float32)
+    neutral = bool(np.all(color == color[0]))
+    gray_levels = 2 * RAMP_LEVELS if neutral else RAMP_LEVELS
+    gray_top = gray_levels - 1
+    gray_palette = np.rint(np.arange(gray_levels) * 255 / gray_top)
+    palette = [np.repeat(gray_palette[:, None], 3, axis=1)]
+
+    # الرمادي (القنوات الثلاث متساوية) يكفيه قناة واحدة: جدول من 256 قيمة إلى درجة التدرّج
+    to_gray = np.rint(np.arange(256) * gray_top / 255).astype(np.uint8)
+    index = to_gray[img[..., 1]]
+    tinted = np.flatnonzero((img[..., 0] != img[..., 1]) | (img[..., 1] != img[..., 2]))  # أسرع من max/min
+    if len(tinted):
+        rgb = img.reshape(-1, 3)[tinted][:, ::-1].astype(np.float32)
+        gray_index = np.rint(rgb.mean(axis=1) * gray_top / 255).astype(np.int32)
+        error_gray = np.abs(rgb - gray_palette[gray_index][:, None]).max(axis=1)
+        best = gray_index
+        if not neutral:
+            span = 255 - color
+            top = RAMP_LEVELS - 1
+            cover = np.clip((255 - rgb) @ span / float(span @ span), 0, 1)
+            color_index = np.rint(cover * top).astype(np.int32)
+            color_palette = 255 - np.arange(RAMP_LEVELS)[:, None] / top * span[None, :]
+            error_color = np.abs(rgb - color_palette[color_index]).max(axis=1)
+            best = np.where(error_color < error_gray, gray_levels + color_index, gray_index)
+            palette.append(color_palette)
+        index.reshape(-1)[tinted] = best
+    elif not neutral:
+        palette.append(255 - np.arange(RAMP_LEVELS)[:, None] / (RAMP_LEVELS - 1) * (255 - color)[None, :])
+    plte = np.clip(np.rint(np.concatenate(palette)), 0, 255).astype(np.uint8)
+
+    rows = np.zeros((height, width + 1), dtype=np.uint8)  # بايت المرشّح 0 أول كل صف
+    rows[:, 1:] = index
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 3, 0, 0, 0))
+        + _png_chunk(b"PLTE", plte.tobytes())
+        + _png_chunk(b"IDAT", zlib.compress(rows.tobytes(), PNG_COMPRESSION))
+        + _png_chunk(b"IEND", b"")
+    )

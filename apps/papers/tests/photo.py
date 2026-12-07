@@ -33,8 +33,9 @@ def as_photo(page: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return photo, perspective @ rotation
 
 
-def docx_frames(data: bytes, width_cm: float) -> list[np.ndarray]:
-    """صور ملف Word التي عرضها `width_cm` بالضبط (إطار ورقة التظليل) بترتيبها في المتن، رمادية كما تقرؤها الكاميرا."""
+def docx_frames(data: bytes, width_cm: float, *, color: bool = False) -> list[np.ndarray]:
+    """صور ملف Word التي عرضها `width_cm` بالضبط (إطار ورقة التظليل) بترتيبها في المتن، رمادية كما تقرؤها الكاميرا
+    (أو بألوانها BGR مع `color`)."""
     import io
 
     from docx import Document
@@ -47,5 +48,6 @@ def docx_frames(data: bytes, width_cm: float) -> list[np.ndarray]:
             continue
         blip = shape._inline.graphic.graphicData.pic.blipFill.blip
         blob = doc.part.related_parts[blip.embed].blob
-        frames.append(cv2.imdecode(np.frombuffer(blob, dtype=np.uint8), cv2.IMREAD_GRAYSCALE))
+        flags = cv2.IMREAD_COLOR if color else cv2.IMREAD_GRAYSCALE
+        frames.append(cv2.imdecode(np.frombuffer(blob, dtype=np.uint8), flags))
     return frames

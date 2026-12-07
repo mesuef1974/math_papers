@@ -6,6 +6,7 @@
 
 import io
 import json
+import re
 
 import cv2
 import numpy as np
@@ -14,15 +15,18 @@ import pytest
 from apps.curriculum.models import BlueprintItem
 from apps.papers import services, sheet_code
 from apps.papers.domain import answer_grid as g
+from apps.papers.domain import outline_font
 from apps.papers.sheet_code import SavedCopy
 from apps.papers.tests.photo import as_photo
+from apps.papers.word import builder
 
-DPI = 300  # الافتراضي 600 لملف Word؛ الاختبار بنصفه أسرع ويبقى فوق دقة صورة الهاتف للورقة
+DPI = g.DEFAULT_DPI  # دقة ملف Word نفسها
 TOLERANCE = 0.15 * g.BUBBLE_RADIUS  # خطأ موضع مركز الدائرة بعد التصحيح، بالمليمتر
 GENERATOR = "a1b2c3d4e5f6"  # pragma: allowlist secret — بصمة مولّد مختلقة للاختبار لا سرّ
 DIGEST = "0f1e2d3c4b5a"  # pragma: allowlist secret — بصمة نسخة مختلقة للاختبار لا سرّ
 LONGEST = SavedCopy(sheet_code.EXAM, 9_999_999_999, "B", 9_999_999_999, GENERATOR, DIGEST)
 MIN_MODULE = 0.6  # مم لوحدة QR: رمز M7.1 نفسه (2.8 سم) الذي قرأه اختبار الاعتماديات بعد التشويه
+BRAND_STRONG = builder.GRID_NUMBER_RGB  # لون الأرقام في صورة Word
 
 
 def _code(copy: SavedCopy = LONGEST) -> tuple[tuple[str, ...], str]:
@@ -152,6 +156,78 @@ def test_longest_code_fits_its_box_with_readable_modules():
     assert g.CODE_BOX[2] / len(rows) >= MIN_MODULE
 
 
+def _ink_mm(path, text: str, place: g.TextPlace) -> g.Box:
+    """صندوق حبر النص في الإطار بالمليمتر كما يرسمه `render` ويضعه SVG (مركز التقدّم وخط الأساس)."""
+    font = outline_font.OutlineFont.load(path)
+    k = place.size / font.units_per_em
+    left = place.x - font.advance(text) * k / 2
+    x0, y0, x1, y1 = font.ink(text)
+    return g.Box(left + x0 * k, place.baseline - y1 * k, left + x1 * k, place.baseline - y0 * k)
+
+
+def test_every_question_number_and_column_letter_fits_its_box():
+    """كل رقم من 1 إلى أكبر رقم مقبول في صندوق خانته بارتفاع `NUMBER_HEIGHT` متمركزًا رأسيًا على صفّ دوائره، وكل حرف
+    عمود في صندوقه، وحرف «inside» داخل دائرته بعيدًا عن حدّها."""
+    for slot in g.slots():
+        place = g.number_place(slot)
+        for n in range(1, g.MAX_NUMBER + 1):
+            ink = _ink_mm(g.NUMBER_FONT, str(n), place)
+            assert slot.number.contains(ink), (slot.slot, n, ink)
+        digits = _ink_mm(g.NUMBER_FONT, "10", place)
+        assert digits.y1 - digits.y0 == pytest.approx(g.NUMBER_HEIGHT, abs=0.05)
+        assert (digits.y0 + digits.y1) / 2 == pytest.approx(slot.cy, abs=0.05)
+    for header in g.headers():
+        ink = _ink_mm(g.NUMBER_FONT, header.option, g.header_place(header))
+        assert header.box.contains(ink), (header, ink)
+    room = g.BUBBLE_RADIUS - g.STROKE
+    for bubble in g.slots()[0].bubbles:
+        ink = _ink_mm(g.LABEL_FONT, bubble.option, g.label_place(bubble))
+        corners = [(x, y) for x in (ink.x0, ink.x1) for y in (ink.y0, ink.y1)]
+        assert all(np.hypot(x - bubble.cx, y - bubble.cy) < room for x, y in corners), bubble.option
+
+
+def _class_chars(body: str) -> set[str]:
+    chars, i = set(), 0
+    while i < len(body):
+        if i + 2 < len(body) and body[i + 1] == "-":
+            chars |= {chr(c) for c in range(ord(body[i]), ord(body[i + 2]) + 1)}
+            i += 3
+        else:
+            chars.add(body[i])
+            i += 1
+    return chars
+
+
+def test_code_alphabet_covers_every_printed_code():
+    """كل محرف يقبله نمط الرمز له حرف في خط نص الرمز ومقياس في المواصفة: أصناف النمط ثم الفاصلان الحرفيان."""
+    pattern = sheet_code.CODE_PATTERN.pattern
+    allowed = set().union(*(_class_chars(c) for c in re.findall(r"\[([^\]]+)\]", pattern)))
+    assert "/" in pattern and ":" in pattern
+    assert allowed | {"/", ":"} <= set(g.CODE_ALPHABET) == set(g.font_metrics()["code"]["advances"])
+
+
+@pytest.mark.parametrize("copy", [LONGEST, SavedCopy(sheet_code.EXAM, 1, "A", 1, GENERATOR, DIGEST)])
+def test_code_text_fills_its_box_and_stays_inside(copy):
+    """نص الرمز بأكبر حجم يسعه صندوقه: حبره داخله، ويبلغ عرضه أو ارتفاعه حدّه (لا تقدير ثابت لعرض المحرف)."""
+    _, code = _code(copy)
+    place = g.code_text_place(code)
+    box = g.code_text_box()
+    assert box.contains(_ink_mm(g.CODE_FONT, code, place).grown(-1e-6))
+    font = outline_font.OutlineFont.load(g.CODE_FONT)
+    width = font.advance(code) * place.size / font.units_per_em
+    bottom, top = g.font_metrics()["code"]["ink"]
+    assert max(width / (box.x1 - box.x0), (top - bottom) * place.size / (box.y1 - box.y0)) == pytest.approx(
+        1, abs=1e-3
+    )
+
+
+def test_label_gray_reads_against_the_paper():
+    """رمادي الحروف داخل الدوائر بتباين 4.5:1 على الورق الأبيض (WCAG)."""
+    c = g.LABEL_GRAY / 255
+    lum = c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    assert 1.05 / (lum + 0.05) >= 4.5
+
+
 def test_spec_is_plain_numbers_matching_the_geometry():
     spec = g.spec()
     assert json.loads(json.dumps(spec)) == spec
@@ -162,6 +238,7 @@ def test_spec_is_plain_numbers_matching_the_geometry():
     slot = spec["slots"][0]
     assert slot["bubbles"][0] == {"option": "A", "cx": g.BUBBLE_X[0], "cy": g.ROW_TOP + g.ROW_PITCH / 2}
     assert spec["code"]["quiet_included"] is True
+    assert spec["fonts"] == g.font_metrics()
     # ارتفاعات النص التي يرسم بها `render` هي ما تقرؤه صفحة الطباعة
     assert (spec["number_height"], spec["label_height"], spec["label_inset"]) == (
         g.NUMBER_HEIGHT,
@@ -173,11 +250,24 @@ def test_spec_is_plain_numbers_matching_the_geometry():
 # ---------- الصورة ----------
 
 
-def _render(n=g.CAPACITY, *, answers=True, code=True, dpi=DPI, label_style=g.LABEL_STYLE):
+def _gray(img: np.ndarray) -> np.ndarray:
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+
+def _render(n=g.CAPACITY, *, answers=True, code=True, dpi=DPI, label_style=g.LABEL_STYLE, **kwargs):
+    """الصورة رمادية كما يراها القارئ (الأرقام بالعنابي في Word تصير رمادًا داكنًا)."""
     rows, text = _code() if code else ((), "")
     key = _key(n) if answers else None
-    return g.render(
-        list(range(1, n + 1)), key, qr_rows=rows, code_text=text, dpi=dpi, label_style=label_style
+    return _gray(
+        g.render(
+            list(range(1, n + 1)),
+            key,
+            qr_rows=rows,
+            code_text=text,
+            dpi=dpi,
+            label_style=label_style,
+            **kwargs,
+        )
     )
 
 
@@ -229,6 +319,76 @@ def test_key_fills_the_correct_bubble_only():
             )
 
 
+def test_numbers_and_letters_take_the_given_colour_and_the_rest_stays_ink():
+    """أرقام الأسئلة وحروف الأعمدة بلون `number_color` (عنابي الهوية في Word)، والعلامات والدوائر بالحبر الأسود."""
+    s = DPI / 25.4
+    img = g.render(list(range(1, g.CAPACITY + 1)), _key(g.CAPACITY), dpi=DPI, number_color=BRAND_STRONG)
+    brand = np.array(BRAND_STRONG[::-1], dtype=np.uint8)
+
+    def region(box: g.Box) -> np.ndarray:
+        return img[int(box.y0 * s) : int(np.ceil(box.y1 * s)), int(box.x0 * s) : int(np.ceil(box.x1 * s))]
+
+    for box in [g.slots()[0].number, g.slots()[-1].number, *(h.box for h in g.headers())]:
+        assert (region(box) == brand).all(axis=2).any(), box
+    for box in [m.box for m in g.markers()] + [b.box for slot in g.slots() for b in slot.bubbles]:
+        pixels = region(box).astype(int)
+        assert (pixels.max(axis=2) - pixels.min(axis=2)).max() == 0, box
+
+
+@pytest.mark.parametrize("colour", [BRAND_STRONG, g.INK_RGB], ids=["brand", "ink"])
+def test_word_png_is_indexed_and_keeps_the_drawing(colour):
+    """صورة Word بلوحة ألوان (بايت للبكسل، لا يضغطها ZIP ملف Word ثانية): الأسود والأبيض ولون الأرقام كما رُسمت
+    بالضبط، وحواف الأرقام الناعمة على تدرّجها بفرق مستويات قليلة."""
+    rows, code = _code()
+    img = g.render(
+        list(range(1, g.CAPACITY + 1)),
+        _key(g.CAPACITY),
+        qr_rows=rows,
+        code_text=code,
+        dpi=DPI,
+        number_color=colour,
+    )
+    png = g.answer_grid_png(
+        list(range(1, g.CAPACITY + 1)),
+        _key(g.CAPACITY),
+        qr_rows=rows,
+        code_text=code,
+        dpi=DPI,
+        number_color=colour,
+    )
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and png[12:16] == b"IHDR" and (png[24], png[25]) == (8, 3)
+    back = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_COLOR)
+    error = np.abs(back.astype(int) - img.astype(int)).max(axis=2)
+    assert error.max() <= 6 and (error >= 3).mean() < 1e-4, (error.max(), (error >= 3).sum())
+    for exact in [(0, 0, 0), (255, 255, 255), colour]:
+        where = (img == np.array(exact[::-1], dtype=np.uint8)).all(axis=2)
+        assert where.any() and (back[where] == img[where]).all(), exact
+
+
+def test_copies_of_one_paper_share_the_drawn_layer():
+    """نسخ الشعبة من ورقة واحدة ترسم العلامات والدوائر والأرقام مرة، ورمز كل نسخة على نسخة من الطبقة لا عليها."""
+    g._static_layer.cache_clear()
+    numbers = list(range(1, g.CAPACITY + 1))
+    images = []
+    for student in (1, 2, 3):
+        rows, code = _code(SavedCopy(sheet_code.EXAM, 7, "A", student, GENERATOR, DIGEST))
+        images.append(g.render(numbers, qr_rows=rows, code_text=code, dpi=DPI))
+    info = g._static_layer.cache_info()
+    assert (info.misses, info.hits) == (1, 2)
+    images[0][:] = 0
+    assert g.render(numbers, dpi=DPI).min() < 255 == g.render(numbers, dpi=DPI).max()
+    s = DPI / 25.4
+    box = g.code_box().grown(0.5)
+    outside = np.ones(images[1].shape[:2], dtype=bool)
+    outside[int(box.y0 * s) : int(np.ceil(box.y1 * s)), int(box.x0 * s) : int(np.ceil(box.x1 * s))] = False
+    text = g.code_text_box().grown(0.5)
+    outside[int(text.y0 * s) : int(np.ceil(text.y1 * s)), int(text.x0 * s) : int(np.ceil(text.x1 * s))] = (
+        False
+    )
+    assert np.array_equal(images[1][outside], images[2][outside])
+    assert not np.array_equal(images[1], images[2])
+
+
 def _detect(image: np.ndarray) -> dict[int, np.ndarray]:
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     params = cv2.aruco.DetectorParameters()
@@ -273,7 +433,7 @@ def test_bubbles_are_located_after_a_phone_photo(label_style):
     0.15 من نصف قطرها؛ والمرجع موضع الدائرة الحقيقي بعد التشويه نفسه لا ما يقدّره القارئ."""
     s = DPI / 25.4
     pad = round(20 * s)
-    frame = _render(label_style=label_style)
+    frame = _render(label_style=label_style, number_color=BRAND_STRONG)
     page = np.pad(frame, pad, constant_values=255)
     photo, transform = as_photo(page)
 
@@ -294,7 +454,7 @@ def _read_qr(image: np.ndarray) -> str:
 def test_longest_code_is_read_from_the_clean_frame():
     rows, code = _code()
     img = g.render([1, 2, 3], qr_rows=rows, code_text=code, dpi=DPI)
-    assert _read_qr(img) == code
+    assert _read_qr(_gray(img)) == code
 
 
 @pytest.mark.parametrize("label_style", g.LABEL_STYLES)
@@ -303,14 +463,7 @@ def test_longest_code_is_read_from_its_box_in_the_rectified_photo(label_style):
     rows, code = _code()
     s = DPI / 25.4
     pad = round(20 * s)
-    frame = g.render(
-        list(range(1, g.CAPACITY + 1)),
-        _key(g.CAPACITY),
-        qr_rows=rows,
-        code_text=code,
-        dpi=DPI,
-        label_style=label_style,
-    )
+    frame = _render(label_style=label_style, number_color=BRAND_STRONG)
     photo, _ = as_photo(np.pad(frame, pad, constant_values=255))
     gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
     to_mm = _homography(_detect(gray))
@@ -362,6 +515,13 @@ def test_word_answer_sheet_is_one_frame_picture_of_exact_width(client):
     assert "○" not in text and "●" not in text
     frames = docx_frames(data, ANSWER_GRID_CM)
     assert len(frames) == 2  # ورقة الطالب ثم مفتاحها
+    colour = docx_frames(data, ANSWER_GRID_CM, color=True)[0]
+    s = colour.shape[1] / g.WIDTH
+    number = g.slots()[0].number
+    region = colour[
+        int(number.y0 * s) : int(np.ceil(number.y1 * s)), int(number.x0 * s) : int(np.ceil(number.x1 * s))
+    ]
+    assert (region == np.array(BRAND_STRONG[::-1], dtype=np.uint8)).all(axis=2).any()  # الرقم بعنابي الهوية
     mcq = [q for q in payload["papers"][0]["questions"] if q["kind"] == "mcq"]
     for frame, is_key in zip(frames, (False, True), strict=True):
         assert abs(frame.shape[0] / frame.shape[1] - g.HEIGHT / g.WIDTH) < 1e-3
