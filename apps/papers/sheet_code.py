@@ -179,9 +179,12 @@ def _qr(code: str) -> segno.QRCode:
     return segno.make(code, error=QR_ERROR, micro=False)
 
 
-def qr_rows(code: str) -> tuple[str, ...]:
-    """مصفوفة QR من segno بلا منطقة هادئة: صف لكل سطر وحدات، «1» للداكنة. ترسمها صفحة الطباعة مسارًا واحدًا."""
-    return tuple("".join("1" if module else "0" for module in row) for row in _qr(code).matrix_iter(border=0))
+def qr_rows(code: str, border: int = 0) -> tuple[str, ...]:
+    """مصفوفة QR من segno: صف لكل سطر وحدات، «1» للداكنة. ترسمها صفحة الطباعة مسارًا واحدًا بلا منطقة هادئة،
+    وورقة التظليل (`answer_grid`) بمنطقتها `border=QR_QUIET` فتملأ صندوقها الثابت."""
+    return tuple(
+        "".join("1" if module else "0" for module in row) for row in _qr(code).matrix_iter(border=border)
+    )
 
 
 def qr_png(code: str, scale: int = 8) -> bytes:

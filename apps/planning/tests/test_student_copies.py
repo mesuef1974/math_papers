@@ -5,6 +5,7 @@
 import io
 import json
 
+import cv2
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -21,7 +22,8 @@ from apps.papers.api import PaperOut, PrintPayload
 from apps.papers.domain.generators import generator_version
 from apps.papers.models import SavedPaper
 from apps.papers.sheet_code import InvalidSheetCodeError, SavedCopy
-from apps.papers.word.builder import build_docx
+from apps.papers.tests.photo import docx_frames
+from apps.papers.word.builder import ANSWER_GRID_CM, build_docx
 from apps.planning import selectors, services, student_copies
 from apps.planning.models import SectionStudent
 
@@ -477,9 +479,13 @@ def test_exam_copies_rotate_form_b_and_carry_named_bubble_sheets(teacher, roster
     for card in payload["codes"]:
         assert card["code"].startswith(f"3/E/{pk}/")
         assert selectors.read_sheet_code(teacher, card["code"]).kind == "exam"
-    text = docx_text(build_docx(payload))
+    data = build_docx(payload)
+    text = docx_text(data)
     codes = [card["code"] for card in payload["codes"]]
-    assert sheet_code.find_codes(text) == [code for code in codes for _ in range(2)]  # الورقة ثم ورقة تظليلها
+    assert sheet_code.find_codes(text) == codes  # نص الرمز بعد ختام الورقة
+    # وورقة تظليلها (M7.2 ب) رمزها ونصه داخل صورة إطارها؛ والمفاتيح بعد النسخ بلا رمز
+    frames = docx_frames(data, ANSWER_GRID_CM)
+    assert [cv2.QRCodeDetector().detectAndDecode(frame)[0] for frame in frames] == [*codes, "", ""]
     lines = text.splitlines()
     # الاسم على غلاف الكراسة وفي ترويسة ورقة التظليل مع الشعبة، بلا خانة فارغة
     named = [line.split("  ")[0] for line in lines if line.startswith("اسم الطالب")]

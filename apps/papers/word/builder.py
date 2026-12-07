@@ -19,6 +19,7 @@ from docx.oxml.ns import nsdecls
 from docx.shared import Cm, Pt
 
 from .. import sheet_code
+from ..domain import answer_grid
 from ..domain.bidi import arabic_prose, isolate_number_ranges
 from ..domain.book_source import source_cells
 from ..domain.generators import ERROR_KINDS
@@ -58,6 +59,7 @@ PATTERN_BAND = (Path(__file__).parent / "assets" / "pattern_band.png").read_byte
 HEADER_CM = [3.0, 10.6, 4.2]  # الشعار، العنوان، المدرسة والمعلم
 SHEET_CODE_QR_CM = 2.8  # رمز الورقة (M7.1) بعرض `.sheet-code` في SheetCode.vue
 SHEET_CODE_PT = 6.5
+ANSWER_GRID_CM = answer_grid.WIDTH / 10  # إطار ورقة التظليل بعرضه بالمليمتر بالضبط (M7.2 ب)
 SIDE_GRAPH_CM = 5.4
 LINE_CM = 0.8
 FORECAST_NOTE = "هذا الاختبار للتدريب ولا يغطي جميع موضوعات الفصل."
@@ -905,8 +907,9 @@ def score_page(doc, paper: dict) -> None:
 
 def answer_sheet(doc, paper: dict, header: dict, *, answers: bool, code: str = "") -> None:
     """ورقة تظليل أسئلة الاختيار من متعدد. نسخة الطالب المسمّاة (M7.1 ب3) اسمه وشعبته في ترويستها المختصرة
-    (`paper_header`) بلا خانات فارغة ولا رقم قيد، ورمز ورقته `code` بعد الشبكة كما في `AnswerSheet.vue`؛ وبلا اسم
-    تبقى خانات الاسم والشعبة والرقم فارغة كما كانت."""
+    (`paper_header`) بلا خانات فارغة ولا رقم قيد؛ وبلا اسم تبقى خانات الاسم والشعبة والرقم فارغة كما كانت.
+    الشبكة (M7.2 ب) صورة واحدة يرسمها `answer_grid` بعرض إطارها بالمليمتر بالضبط: علاماتها ودوائرها ورمز الورقة
+    `code` ونصه في مواضعها الثابتة التي تقرؤها الكاميرا، كما يرسمها `AnswerSheet.vue` من المواصفة نفسها."""
     rows = [
         (q["number"], q["parts"][0].get("answer_index", -1)) for q in paper["questions"] if q["kind"] == "mcq"
     ]
@@ -930,48 +933,19 @@ def answer_sheet(doc, paper: dict, header: dict, *, answers: bool, code: str = "
         else "ظلّل دائرة واحدة فقط لكل سؤال بقلم أزرق أو أسود. التظليل في أكثر من دائرة يُلغي الإجابة."
     )
     x.add_text(x.new_paragraph(doc, before=6, after=6), note, size=10.5, color=x.SOFT)
-    columns = 2 if len(rows) > 12 else 1
-    per = -(-len(rows) // columns)
-    block = 5  # رقم + أربعة خيارات
-    widths: list[float] = []
-    for c in range(columns):
-        widths += [1.2] + [1.35] * 4
-        if c < columns - 1:
-            widths.append(1.6)
-    table = x.make_table(doc, per, widths, rtl=False, borders=None)
-    for r in range(per):
-        x.set_row(table.rows[r], height_cm=0.9)
-        for c in range(columns):
-            base = c * (block + 1)
-            row = c * per + r
-            for k in range(block):
-                cell = table.cell(r, base + k)
-                x.set_cell(cell, widths[base + k])
-                if row >= len(rows):
-                    x.new_paragraph(cell, after=0)
-                    continue
-                number, correct = rows[row]
-                if k == 0:
-                    x.add_text(
-                        x.new_paragraph(cell, align="center", after=0, rtl=False),
-                        str(number),
-                        color=x.BRAND_STRONG,
-                        size=11,
-                        bold=True,
-                    )
-                    continue
-                filled = answers and k - 1 == correct
-                par = x.new_paragraph(cell, align="center", after=0, rtl=False)
-                x.add_text(par, "●" if filled else "○", size=17, font=x.SYMBOL_FONT)
-                x.add_text(par, f" {OPTION_LABELS[k - 1]}", size=9, bold=True)
+    png = answer_grid.answer_grid_png(
+        [number for number, _ in rows],
+        [correct for _, correct in rows] if answers else None,
+        qr_rows=sheet_code.qr_rows(code, border=sheet_code.QR_QUIET) if code else (),
+        code_text=code,
+    )
+    x.add_picture(x.new_paragraph(doc, rtl=False, align="center", after=4, line=None), png, ANSWER_GRID_CM)
     x.add_text(
-        x.new_paragraph(doc, before=10),
+        x.new_paragraph(doc, before=4),
         f"{len(rows)} سؤالًا موضوعيًا    ·    رقم النموذج {paper['seed']}",
         size=9,
         color=x.SOFT,
     )
-    if code:
-        sheet_code_figure(doc, code, align="left")
 
 
 # أعمدة مصدر الجزء في كتاب الطالب: المفتاح وعنوانه وعرضه بالسنتيمتر؛ العناوين نفسها في AnswerKey.vue
