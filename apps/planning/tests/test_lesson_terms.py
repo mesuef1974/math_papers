@@ -2,6 +2,7 @@
 
 import pytest
 
+from apps.knowledge.domain.contract import COURSES_DIR, TERM_PLAN
 from apps.knowledge.selectors import lesson_terms
 from apps.planning.domain.deck import build_period_deck
 from apps.planning.domain.deck_checks import s3_order
@@ -10,8 +11,15 @@ from apps.planning.selectors import lesson_preps
 
 from .test_period_deck import fake_clips
 
+# كل مقرر له خطة فصلية؛ مصدر واحد مشتق من المجلدات لا قائمة حرفية
+TERM_PLAN_COURSES = sorted(p.name for p in COURSES_DIR.iterdir() if (p / TERM_PLAN).is_file())
 
-@pytest.mark.parametrize("course", ["g10-s1", "g12-sci-s1", "g12-sci-s2"])
+
+def test_term_plan_courses_are_derived_not_empty():
+    assert {"g10-s1", "g12-sci-s1", "g12-sci-s2"} <= set(TERM_PLAN_COURSES)
+
+
+@pytest.mark.parametrize("course", TERM_PLAN_COURSES)
 def test_lesson_terms_reach_every_period_deck(course, loaded_courses):
     terms = lesson_terms(course)
     assert terms
@@ -26,7 +34,8 @@ def test_lesson_terms_reach_every_period_deck(course, loaded_courses):
         assert all(ar in bullet for (ar, _), bullet in zip(prep.terms, shown, strict=True))
 
 
-@pytest.mark.parametrize("course", ["g10-s1", "g12-sci-s1"])
+@pytest.mark.parametrize("course", TERM_PLAN_COURSES)
 def test_every_lesson_has_terms(course, loaded_courses):
     terms = lesson_terms(course)
-    assert {row.prep.lesson for row in lesson_preps(course)} <= set(terms)
+    missing = sorted({row.prep.lesson for row in lesson_preps(course)} - set(terms))
+    assert not missing, missing

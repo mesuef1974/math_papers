@@ -158,5 +158,27 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "المساحة بين منحنيين",
+   "en": "area between two curves"
+  },
+  {
+   "ar": "المنحنى الأعلى",
+   "en": "upper curve"
+  },
+  {
+   "ar": "المنحنى الأدنى",
+   "en": "lower curve"
+  },
+  {
+   "ar": "نقطتا التقاطع",
+   "en": "points of intersection"
+  },
+  {
+   "ar": "تجزئة الفترة",
+   "en": "partitioning the interval"
+  }
  ]
 }
