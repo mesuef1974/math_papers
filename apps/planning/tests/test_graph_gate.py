@@ -49,8 +49,9 @@ from apps.planning.tests.test_period_pptx import CLEAR
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses")]
 
-G10, G12 = "g10-s1", "g12-sci-s1"
-COURSES = (G10, G12)
+G10, G12, G12S2 = "g10-s1", "g12-sci-s1", "g12-sci-s2"
+# g12-sci-s2 دخل الحارس بإيداع بصماته الأول (قيست على origin/main 871acd3 قبل أي صيغة رسم له)  # pragma: allowlist secret
+COURSES = (G10, G12, G12S2)
 _X = sp.Symbol("x", real=True)
 # منحنى ومنطقة مظلّلة تحته ومحور دوران (واحد في الرسم)، كما يبنيها `Graph` للوحدة 5 من الثاني عشر ف2
 SHADED = Graph(Window(-5, 5, -5, 5)).add_curve(_X, -4, 4).add_region(_X, 0, 1, 4).add_axis("y", -2).as_dict()
