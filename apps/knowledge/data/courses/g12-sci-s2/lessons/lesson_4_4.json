@@ -156,5 +156,15 @@
     "جدول"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "التكامل بالأجزاء",
+   "en": "integration by parts"
+  },
+  {
+   "ar": "التكامل بالجدول",
+   "en": "tabular integration"
+  }
  ]
 }

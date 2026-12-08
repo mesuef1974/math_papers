@@ -172,5 +172,23 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "المساحة تحت المنحنى",
+   "en": "area under a curve"
+  },
+  {
+   "ar": "المساحة المحصورة",
+   "en": "enclosed area"
+  },
+  {
+   "ar": "القيمة المطلقة للتكامل",
+   "en": "absolute value of an integral"
+  },
+  {
+   "ar": "نقطة التقاطع",
+   "en": "point of intersection"
+  }
  ]
 }

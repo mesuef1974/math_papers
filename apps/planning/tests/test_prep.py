@@ -330,8 +330,10 @@ def test_t7_fails_without_formative_check_or_valid_exit(middle):
 
 
 def test_t8_fails_on_empty_or_off_guide_lists(middle):
-    _fails(t8_differentiation(replace(middle, basic=())))
-    _fails(t8_differentiation(replace(middle, advanced=(*middle.advanced, 99))))
+    """والرسالة باسم القائمة كما يقرؤه المعلم (`LIST_LABELS`) لا باسمها في الشيفرة."""
+    assert _fails(t8_differentiation(replace(middle, basic=()))).details == ("المسار الأساسي: فارغ",)
+    off = _fails(t8_differentiation(replace(middle, advanced=(*middle.advanced, 99)))).details
+    assert off == ("المسار المتقدم: خارج دليل المهام أو أمثلة الحصة [99]",)
 
 
 def test_t9_wants_one_exercise_per_objective(middle):

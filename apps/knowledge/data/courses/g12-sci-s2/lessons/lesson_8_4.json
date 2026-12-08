@@ -156,5 +156,31 @@
     "سياق"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "دالة الكثافة الاحتمالية",
+   "en": "probability density function"
+  },
+  {
+   "ar": "التوزيع الطبيعي",
+   "en": "normal distribution"
+  },
+  {
+   "ar": "القاعدة التجريبية",
+   "en": "empirical rule"
+  },
+  {
+   "ar": "التوزيع الطبيعي المعياري",
+   "en": "standard normal distribution"
+  },
+  {
+   "ar": "معكوس التوزيع الطبيعي",
+   "en": "inverse normal distribution"
+  },
+  {
+   "ar": "الدرجة المعيارية z",
+   "en": "z-score"
+  }
  ]
 }

@@ -175,5 +175,43 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "قطعة مستقيمة متجهة",
+   "en": "directed line segment"
+  },
+  {
+   "ar": "متجه الموضع",
+   "en": "position vector"
+  },
+  {
+   "ar": "الصورة التركيبية",
+   "en": "component form"
+  },
+  {
+   "ar": "مركبتا المتجه",
+   "en": "components of vector"
+  },
+  {
+   "ar": "مقدار المتجه",
+   "en": "magnitude"
+  },
+  {
+   "ar": "اتجاه المتجه",
+   "en": "direction"
+  },
+  {
+   "ar": "المتجه الصفري",
+   "en": "zero vector"
+  },
+  {
+   "ar": "متجه ثاني البعد",
+   "en": "two-dimensional vector"
+  },
+  {
+   "ar": "التمثيل القياسي",
+   "en": "standard representation"
+  }
  ]
 }

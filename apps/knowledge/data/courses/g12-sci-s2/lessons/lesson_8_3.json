@@ -144,5 +144,15 @@
     "سياق"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "التوزيع ذو الحدين",
+   "en": "binomial distribution"
+  },
+  {
+   "ar": "التجربة ذات الحدين",
+   "en": "binomial experiment"
+  }
  ]
 }

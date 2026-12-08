@@ -179,5 +179,23 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "الفضاء الثلاثي الأبعاد",
+   "en": "three-dimensional space"
+  },
+  {
+   "ar": "ثلاثي مرتب",
+   "en": "ordered triple"
+  },
+  {
+   "ar": "زوايا الاتجاه",
+   "en": "direction angles"
+  },
+  {
+   "ar": "جيوب التمام للاتجاه",
+   "en": "direction cosines"
+  }
  ]
 }

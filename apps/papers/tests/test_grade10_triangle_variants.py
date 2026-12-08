@@ -63,7 +63,8 @@ PINNED = {
     "triangle_similarity_criterion": 6667787916216983593,
     "missing_side_in_similar_triangles": 7209129127007788403,
     "perimeter_of_similar_triangle": 14557771271790276186,
-    "side_from_similar_triangles_algebraic": 15538436992141243620,
+    # أُعيد قياسها بعد قرار معامل الواحد (2026-12-07): «$x=3$» بدل «$1x=3$» في خطوة الحل لست بذور، والباقي كما هو
+    "side_from_similar_triangles_algebraic": 12086258205290405254,
     "height_from_shadows": 5951369037985700645,
     "similarity_statement_with_altitude": 13004567357929391971,
     "leg_from_projection": 7768208833900036463,

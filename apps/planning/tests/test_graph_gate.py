@@ -200,6 +200,16 @@ TICKETS_CHANGED_BY_BANK_DECISIONS = {
     (G12, "3.3", 4),
 }
 
+# نصوص تغيّرت بقرار معامل الواحد (2026-12-07، `generators.coefficient` و`signed_coefficient`) بلا تغيّر صيغة ولا مثال
+# ولا بذرة ولا خيار ولا موضع الصحيح (مقيس على main 1e5245e): «$\left[-f(x)+2g(x)\right]$» بدل «$-1f(x)$» في سؤال
+# المثال 1.2/1، في بند الخروج بلا صيغة لثلاث بذور وفي السؤال المفتوح لحصته الأولى.
+CHANGED_BY_UNIT_COEFFICIENT = {
+    (G12, "1.2", 1): ("open",),
+}
+TICKETS_CHANGED_BY_UNIT_COEFFICIENT = {
+    (G12, "1.2", 1),
+}
+
 
 def merged(*changes: dict) -> dict:
     """الحصص المتغيرة من كل سبب، وحقول الحصة الواحدة اتحاد حقول أسبابها بترتيب `FIELDS`."""
@@ -415,7 +425,7 @@ def test_row_without_a_variant_rebuilds_the_variant_zero_item_byte_for_byte():
     """الصف القديم (بلا صيغة) يعيد بند الصيغة 0 نفسه بايتًا ببايت: البصمات المثبتة قبل البوابة وتطابق `exit_ticket`،
     إلا ما غيّرت قرارات البنك نصوص خياراته وحده."""
     changed = {key for key in TICKETS if ticket_digest(*key) != TICKETS[key]}
-    assert changed == TICKETS_CHANGED_BY_BANK_DECISIONS
+    assert changed == TICKETS_CHANGED_BY_BANK_DECISIONS | TICKETS_CHANGED_BY_UNIT_COEFFICIENT
     for course, lesson, example in TICKETS:
         for seed in range(0, 20, 7):
             old = exit_ticket(course, lesson, example, seed=seed)
@@ -436,7 +446,9 @@ def test_only_the_listed_periods_changed():
             found[key] = changed
     assert len(list(rows())) == len(PERIODS)
     assert not CHANGED.keys() & CHANGED_WITHOUT_GRAPH.keys()
-    assert found == merged(CHANGED, CHANGED_WITHOUT_GRAPH, CHANGED_BY_BANK_DECISIONS)
+    assert found == merged(
+        CHANGED, CHANGED_WITHOUT_GRAPH, CHANGED_BY_BANK_DECISIONS, CHANGED_BY_UNIT_COEFFICIENT
+    )
 
 
 # (المقرر، الدرس، المثال، البذرة، رقم الصحيح، أنواع أخطاء الخيارات): قيست على main (3a50016) قبل فتح البوابة
