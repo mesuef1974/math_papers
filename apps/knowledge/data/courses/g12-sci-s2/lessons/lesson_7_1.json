@@ -196,5 +196,39 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "الوحدة التخيلية",
+   "en": "imaginary unit"
+  },
+  {
+   "ar": "عدد مركب",
+   "en": "complex number"
+  },
+  {
+   "ar": "عدد تخيلي",
+   "en": "imaginary number"
+  },
+  {
+   "ar": "المحايد الجمعي",
+   "en": "additive identity"
+  },
+  {
+   "ar": "النظير الجمعي",
+   "en": "additive inverse"
+  },
+  {
+   "ar": "مرافق عدد مركب",
+   "en": "complex conjugate"
+  },
+  {
+   "ar": "المحايد الضربي",
+   "en": "multiplicative Identity"
+  },
+  {
+   "ar": "النظير الضربي",
+   "en": "multiplicative inverse"
+  }
  ]
 }

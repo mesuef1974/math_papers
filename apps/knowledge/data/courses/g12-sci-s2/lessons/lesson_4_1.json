@@ -158,5 +158,23 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "معكوس الاشتقاق",
+   "en": "antidifferentiation"
+  },
+  {
+   "ar": "دالة اصلية",
+   "en": "antiderivative"
+  },
+  {
+   "ar": "دالة مكاملة",
+   "en": "integrand"
+  },
+  {
+   "ar": "التكامل غير المحدود",
+   "en": "indefinite integration"
+  }
  ]
 }

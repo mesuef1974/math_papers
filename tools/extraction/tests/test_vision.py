@@ -87,6 +87,75 @@ def test_vocab_falls_back_to_flat_question_on_empty_reply(tmp_path):
     assert vision.run_vocab(book, ask, [3]) == {"pages": 0, "terms": 0}
 
 
+def test_vocab_card_box_derived_per_page_from_heading_and_skips_pages_without_card(tmp_path):
+    pytest.importorskip("PIL")
+    vocab = {"head": "المصطلحات", "end": "الهدف", "width": 100}
+    book = toy(tmp_path, vision={"vocab": vocab})
+    boxes = tmp_path / "boxes"
+    boxes.mkdir()
+    lines = [
+        ["المصطلحات", [150, 120, 190, 140]],
+        ["الهدف", [170, 300, 200, 320]],
+        ["الهدف", [170, 60, 200, 70]],
+    ]
+    (boxes / "0003.json").write_text(json.dumps(lines), encoding="utf-8")
+    (boxes / "0007.json").write_text(json.dumps([["الهدف", [170, 300, 200, 320]]]), encoding="utf-8")
+    png(tmp_path, 3, size=(300, 400))
+    png(tmp_path, 7, size=(300, 400))
+    assert vision.card_region(book, 3) == (140, 110, 240, 290)  # الهدف فوق العنوان لا يحدّ القص
+    assert vision.card_region(book, 7) is None  # صفحة قُرئت صناديقها بلا عنوان: درس بلا بطاقة
+    pair = {"ar": "دالة", "en": "function"}
+    asked = []
+
+    def ask(image, question, fmt):
+        asked.append(image.stem)
+        return {"review": [], "new": [pair]}
+
+    assert vision.run_vocab(book, ask) == {"pages": 2, "terms": 1}
+    assert asked == ["0003"]
+    assert read(tmp_path / "vocab" / "0007.json") == {"review": [], "new": [], "flat": []}
+    from PIL import Image
+
+    assert Image.open(tmp_path / "vocab" / "crops" / "0003.png").size == (100, 180)
+
+
+def test_vocab_page_without_ocr_boxes_fails_and_leaves_no_record_to_skip(tmp_path):
+    """صفحة بلا ملف صناديق لم تُقرأ بعد، لا صفحة بلا بطاقة: سجل فارغ لها يتخطاه الاستئناف أبدًا فتضيع بطاقتها بصمت."""
+    book = toy(tmp_path, vision={"vocab": {"head": "المصطلحات"}})
+    (tmp_path / "boxes").mkdir()
+    with pytest.raises(FileNotFoundError, match="9"):
+        vision.card_region(book, 9)
+
+    def ask(image, question, fmt):
+        raise AssertionError("لا سؤال لصفحة بلا صناديق")
+
+    with pytest.raises(FileNotFoundError):
+        vision.run_vocab(book, ask, [9])
+    assert not (tmp_path / "vocab" / "0009.json").exists()
+
+
+def test_vocab_card_box_without_end_heading_uses_fallback_height(tmp_path):
+    book = toy(tmp_path, vision={"vocab": {"head": "المصطلحات", "fallback_height": 50}})
+    (tmp_path / "boxes").mkdir()
+    (tmp_path / "boxes" / "0003.json").write_text(
+        json.dumps([["المصطلحات", [150, 120, 190, 140]]]), encoding="utf-8"
+    )
+    assert vision.card_region(book, 3) == (240 - vision.CARD_WIDTH, 110, 240, 190)
+
+
+def test_vocab_card_box_stops_at_first_listed_end_heading_and_caps_height(tmp_path):
+    vocab = {"head": "المصطلحات", "end": ["الهدف", "تنبيه"], "width": 100, "fallback_height": 400}
+    book = toy(tmp_path, vision={"vocab": vocab})
+    (tmp_path / "boxes").mkdir()
+    head = ["المصطلحات", [150, 120, 190, 140]]
+    for page, extra, bottom in (
+        (3, [["تنبيه", [160, 250, 200, 270]], ["الهدف", [170, 300, 200, 320]]], 240),  # أقرب عنوان يحدّ
+        (7, [["الهدف", [170, 900, 200, 920]]], 540),  # العنوان بعيد فالارتفاع الأقصى
+    ):
+        (tmp_path / "boxes" / f"{page:04d}.json").write_text(json.dumps([head, *extra]), encoding="utf-8")
+        assert vision.card_region(book, page) == (140, 110, 240, bottom)
+
+
 def test_examples_crops_each_badge_and_asks_reps_on_thumbnail(tmp_path):
     np = pytest.importorskip("numpy")
     Image = pytest.importorskip("PIL.Image")

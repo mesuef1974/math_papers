@@ -7,7 +7,7 @@ import pytest
 from django.core.management import CommandError, call_command
 
 from apps.knowledge.domain.contract import read_course_dir
-from apps.knowledge.management.commands.init_course_lessons import _dump
+from apps.knowledge.management.course_files import dump_json
 from apps.knowledge.services import load_contract
 
 from .fabricated_course import FAKE, write_fake_course
@@ -152,7 +152,7 @@ def test_unchanged_lesson_keeps_its_bytes_on_the_first_run(courses, tmp_path):
         {**data["examples"][0], "skill": "يحسب مساحة", "representations": ["جبري", "بياني"]},
         {**data["examples"][1], "skill": "يجد قيمة", "representations": []},
     ]
-    path.write_bytes(_dump(data, 1))
+    path.write_bytes(dump_json(data, 1))
     before = snapshot(courses)
     out, _ = run(courses, tmp_path, document())
     assert snapshot(courses) == before

@@ -18,8 +18,7 @@ from apps.knowledge.domain.contract import COURSES_DIR, MANIFEST, read_course_di
 from apps.knowledge.domain.example_skills import merge_skills, validate_skills
 from apps.knowledge.domain.init_lessons import lesson_file_name
 from apps.knowledge.domain.schemas import LessonData
-
-from .init_course_lessons import _dump, _json, _reason, _write_atomic
+from apps.knowledge.management.course_files import dump_json, error_reason, read_json, write_atomic
 
 
 class Command(BaseCommand):
@@ -38,17 +37,17 @@ class Command(BaseCommand):
             raise CommandError(f"لا مجلد مقرر فيه {MANIFEST}: {course}")
         old: dict[str, dict[str, Any]] = {}
         for path in sorted((target / "lessons").glob("lesson_*.json")):
-            lesson = _json(path, f"ملف الدرس {path.name}")
+            lesson = read_json(path, f"ملف الدرس {path.name}")
             try:
                 LessonData.model_validate(lesson)  # رمز الدرس وأرقام أمثلته مضمونة قبل استعمالها
             except ValidationError as error:
-                raise CommandError(f"ملف الدرس {path.name}: {_reason(error)}") from None
+                raise CommandError(f"ملف الدرس {path.name}: {error_reason(error)}") from None
             old[lesson["lesson"]] = lesson
         known = {code: {e["number"] for e in lesson.get("examples", [])} for code, lesson in old.items()}
         try:
-            approved = validate_skills(_json(Path(skills_file), "ملف المهارات"), course, known)
+            approved = validate_skills(read_json(Path(skills_file), "ملف المهارات"), course, known)
         except ValueError as error:
-            raise CommandError(_reason(error)) from None
+            raise CommandError(error_reason(error)) from None
 
         built = {code: merge_skills(old[code], entries) for code, entries in approved.items()}
         files = {Path("lessons") / lesson_file_name(code): lesson for code, lesson in built.items()}
@@ -56,16 +55,16 @@ class Command(BaseCommand):
             trial = Path(scratch) / course
             shutil.copytree(target, trial)
             for relative, data in files.items():
-                (trial / relative).write_bytes(_dump(data, 1))
+                (trial / relative).write_bytes(dump_json(data, 1))
             try:
                 read_course_dir(trial)  # العقد كاملًا يصحّ قبل أي كتابة في المجلد الحقيقي
             except (ValidationError, ValueError) as error:
-                raise CommandError(_reason(error)) from None
+                raise CommandError(error_reason(error)) from None
 
         updated = [code for code in built if built[code] != old[code]]
         for code in updated:
             relative = Path("lessons") / lesson_file_name(code)
-            _write_atomic(target / relative, _dump(built[code], 1))
+            write_atomic(target / relative, dump_json(built[code], 1))
 
         written = same = 0
         for code, entries in approved.items():

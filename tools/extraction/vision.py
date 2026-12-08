@@ -183,13 +183,49 @@ def run_examples(book: Book, ask: Ask, tags: list[str] | None = None) -> dict[st
     return done
 
 
-def crop_card(book: Book, page: int) -> Path:
+CARD_MARGIN = 10  # هامش فوق عنوان البطاقة وتحت ما يليها (بكسل التصيير)
+CARD_WIDTH = 565  # عرض الصندوق المشتق: يغطي العمودين العربي والإنجليزي دون حافة نص المتن (مقيس)
+CARD_RIGHT_PAD = 50  # وما يمين نهاية العنوان (نقاط القائمة)
+CARD_FALLBACK_HEIGHT = 520  # أقصى ارتفاع تحت العنوان (ولا عنوان يحدّ القائمة قبله)
+
+
+def card_region(book: Book, page: int) -> tuple[int, int, int, int] | None:
+    """صندوق القص. `vision.vocab.card_box` ثابت (الافتراضي كالعاشر)؛ ومع `vision.vocab.head` (نص عنوان البطاقة كما يقرؤه
+    OCR في dirs.boxes) يُشتق لكل صفحة من موضع العنوان إلى عنوان `end` الذي بعده، لأن موضع البطاقة في العمود الجانبي يتغير
+    بعدد المعايير وأسطر «ولماذا». None: صفحة قُرئت صناديقها بلا عنوان (درس بلا بطاقة مصطلحات) فلا تُسأل الرؤية عنها؛
+    وصفحة بلا ملف صناديق FileNotFoundError."""
+    cfg = settings(book).get("vocab", {})
+    if "head" not in cfg:
+        return tuple(cfg.get("card_box", CARD_BOX))  # type: ignore[return-value]
+    path = book.dir("boxes") / f"{page:04d}.json"
+    if (
+        not path.exists()
+    ):  # صفحة لم تُقرأ بـ OCR ليست صفحة بلا بطاقة: سجل فارغ هنا يضيّعها بصمت ولا يعيدها الاستئناف
+        raise FileNotFoundError(
+            f"لا صناديق OCR للصفحة {page} في {book.dir('boxes').name}: شغّل مرحلة OCR أولًا"
+        )
+    lines = [(str(t).strip(), b) for t, b in json.loads(path.read_text(encoding="utf-8"))]
+    head = next((b for t, b in lines if t == cfg["head"]), None)
+    if head is None:
+        return None
+    ends = cfg.get("end", [])
+    ends = [ends] if isinstance(ends, str) else ends
+    stops = [b[1] - CARD_MARGIN for t, b in lines if t in ends and b[1] > head[3]]
+    # أول عنوان يلي القائمة يحدّها، والارتفاع الأقصى يحمي من شكل أو نص يسبق ذلك العنوان
+    bottom = min([*stops, head[3] + cfg.get("fallback_height", CARD_FALLBACK_HEIGHT)])
+    right = head[2] + CARD_RIGHT_PAD
+    return (right - cfg.get("width", CARD_WIDTH), head[1] - CARD_MARGIN, right, bottom)
+
+
+def crop_card(book: Book, page: int) -> Path | None:
     from PIL import Image
 
+    box = card_region(book, page)
+    if box is None:
+        return None
     crops = book.dir("vocab") / "crops"
     crops.mkdir(parents=True, exist_ok=True)
     target = crops / f"{page:04d}.png"
-    box = tuple(settings(book).get("vocab", {}).get("card_box", CARD_BOX))
     with Image.open(book.dir("render") / f"{page:04d}.png") as im:
         im.crop(box).save(target)
     return target
@@ -209,6 +245,10 @@ def run_vocab(book: Book, ask: Ask, pages: list[int] | None = None) -> dict[str,
         if (out / f"{n:04d}.json").exists():
             continue
         img = crop_card(book, n)
+        if img is None:  # صفحة بلا بطاقة: سجل فارغ يحفظ الاستئناف ولا يسأل الرؤية عن شيء
+            _write(out / f"{n:04d}.json", {"review": [], "new": [], "flat": []})
+            done["pages"] += 1
+            continue
         data = ask(img, text(book, "card"), CARD)
         rec = {"review": data.get("review", []), "new": data.get("new", []), "flat": []}
         if not rec["review"] and not rec["new"]:
