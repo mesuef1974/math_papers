@@ -39,6 +39,8 @@ BLOCKING = frozenset(
 )
 NON_LESSON_BLOCKING = frozenset({"N1", "N2", "N3"})  # معايير حصص غير الدروس (`non_lesson.py`)
 WARNING = frozenset({"T9"})
+# أسماء قوائم التمارين في رسائل المعايير كما يقرؤها المعلم
+LIST_LABELS = {"basic": "المسار الأساسي", "advanced": "المسار المتقدم", "homework": "الواجب"}
 # معايير العرض (`deck_checks.py`، «معايير العرض»): S7 وS8 وS12 وS15 وS16 على ملف PPTX الناتج
 DECK_BLOCKING = frozenset(
     {"S1", "S2", "S3b", "S3", "S4", "S6", "S7", "S8", "S9", "S10", "S12", "S13", "S15", "S16"}
@@ -156,7 +158,7 @@ def t4_classwork(prep: PeriodPrep) -> CheckResult:
     for name, numbers in (("basic", prep.basic), ("advanced", prep.advanced), ("homework", prep.homework)):
         stray = [x for x in numbers if x not in allowed]
         if stray:
-            problems.append(f"{name}: تمارين من أمثلة ليست في الحصة {stray}")
+            problems.append(f"{LIST_LABELS[name]}: تمارين من أمثلة ليست في الحصة {stray}")
     return _result("T4", problems)
 
 
@@ -241,10 +243,10 @@ def t8_differentiation(prep: PeriodPrep) -> CheckResult:
         ("advanced", prep.advanced, advanced_path),
     ):
         if not numbers and not prep.generated_practice:
-            problems.append(f"{name}: فارغة")
+            problems.append(f"{LIST_LABELS[name]}: فارغ")
         stray = [x for x in numbers if x not in path or x not in allowed]
         if stray:
-            problems.append(f"{name}: خارج دليل المهام أو أمثلة الحصة {stray}")
+            problems.append(f"{LIST_LABELS[name]}: خارج دليل المهام أو أمثلة الحصة {stray}")
     return _result("T8", problems)
 
 

@@ -18,7 +18,7 @@ from sympy.printing.latex import LatexPrinter
 
 from apps.curriculum.courses import GRADE12_S2_SLUG
 
-from .generators import MAX_ATTEMPTS, Problem, m, nz, tagged_wrongs, variant, x
+from .generators import MAX_ATTEMPTS, Problem, m, nz, signed_coefficient, tagged_wrongs, variant, x
 
 t = sp.Symbol("t", real=True)
 unit4 = partial(variant, course=GRADE12_S2_SLUG)
@@ -177,7 +177,7 @@ def power_rule_roots_and_reciprocals(rng: random.Random) -> Problem:
         ("concept", sp.diff(integrand, x)),
     )
     steps = (
-        f"نكتب الدالة قوى: ${a}x^{{{tx(sp.Rational(1, root))}}}{b:+d}x^{{-2}}$",
+        f"نكتب الدالة قوى: ${a}x^{{{tx(sp.Rational(1, root))}}}{signed_coefficient(b)}x^{{-2}}$",
         f"${integral(integrand)}={tx(prim)}+C$",
     )
     return integral_problem("4.1", integrand, prim, pairs, steps, "A")
@@ -620,7 +620,7 @@ def substitution_with_back_substitution(rng: random.Random) -> Problem:
     )
     steps = (
         f"$u={tx(u)}$ فإن $x=u{-a:+d}$ و$du=dx$",
-        f"${integral(integrand)}={coef(k)}\\int (u{-a:+d})u^{{1/2}}\\,du={coef(k)}\\int (u^{{3/2}}{-a:+d}u^{{1/2}})\\,du$",
+        f"${integral(integrand)}={coef(k)}\\int (u{-a:+d})u^{{1/2}}\\,du={coef(k)}\\int (u^{{3/2}}{signed_coefficient(-a)}u^{{1/2}})\\,du$",
         f"$={tx(prim)}+C$",
     )
     return integral_problem("4.3", sp.expand(integrand), prim, pairs, steps, "R", integrand)
@@ -645,7 +645,7 @@ def back_substitution_given_u(rng: random.Random) -> Problem:
     steps = (
         f"$u={tx(u)}$ فإن $x=u{-a:+d}$ و$du=dx$",
         f"${integral(integrand)}={coef(k)}\\int (u{-a:+d})u^{{{p}}}\\,du"
-        f"={coef(k)}\\int (u^{{{p + 1}}}{'+' if a < 0 else '-'}{coef(abs(a))}u^{{{p}}})\\,du$",
+        f"={coef(k)}\\int (u^{{{p + 1}}}{signed_coefficient(-a)}u^{{{p}}})\\,du$",
         f"$={tx(prim)}+C$",
     )
     return Problem(

@@ -13,11 +13,13 @@ from .generators import (
     Problem,
     cases,
     choose,
+    coefficient,
     cubic_with_critical_points,
     frac,
     lim,
     m,
     nz,
+    signed_coefficient,
     tagged_wrongs,
     tex,
     variant,
@@ -59,8 +61,8 @@ def limit_exists_parameter(rng: random.Random) -> Problem:
         wrong,
         (
             f"${lim(f'{c}^+', 'f(x)')}={tex(c)}^2{k:+d}={target}$",
-            f"${lim(f'{c}^-', 'f(x)')}={c}a{constant:+d}$",
-            f"تتساويان: ${c}a{constant:+d}={target}$ فإن $a={a}$",
+            f"${lim(f'{c}^-', 'f(x)')}={coefficient(c)}a{constant:+d}$",
+            f"تتساويان: ${coefficient(c)}a{constant:+d}={target}$ فإن $a={a}$",
         ),
         "R",
         {"type": "one_sided", "left": left, "right": x**2 + k, "at": c, "value": sp.Integer(target)},
@@ -77,7 +79,7 @@ def limit_properties(rng: random.Random) -> Problem:
     f_real, g_real = lf + 2 * (x - c), lg - (x - c)
     form = rng.choice(["linear", "product", "square"])
     if form == "linear":
-        expr, real = rf"\left[{p}f(x){q:+d}g(x)\right]", p * f_real + q * g_real
+        expr, real = rf"\left[{coefficient(p)}f(x){signed_coefficient(q)}g(x)\right]", p * f_real + q * g_real
         value = p * lf + q * lg
         wrong_pool = [("sign", p * lf - q * lg), ("formula", lf + lg), ("formula", p + q)]
     elif form == "product":
@@ -85,7 +87,7 @@ def limit_properties(rng: random.Random) -> Problem:
         value = lf * lg
         wrong_pool = [("formula", lf + lg), ("formula", lf - lg), ("nearby", lf * lg + 1)]
     else:
-        expr, real = rf"\left[f(x)\right]^2{p:+d}g(x)", f_real**2 + p * g_real
+        expr, real = rf"\left[f(x)\right]^2{signed_coefficient(p)}g(x)", f_real**2 + p * g_real
         value = lf**2 + p * lg
         wrong_pool = [("square", 2 * lf + p * lg), ("sign", lf**2 - p * lg), ("square", lf + p * lg)]
     wrong, kinds = tagged_wrongs(sp.Integer(value), *((kind, sp.Integer(v)) for kind, v in wrong_pool))
@@ -125,8 +127,8 @@ def limit_parameter_factoring(rng: random.Random) -> Problem:
         answer,
         wrong,
         (
-            f"المقام ينعدم عند $x={c}$، فلكي توجد النهاية يجب أن ينعدم البسط: ${c * c}{c:+d}k{c * r:+d}=0$ فإن $k={k}$.",
-            f"$x^2{k:+d}x{c * r:+d}=(x{-c:+d})(x{-r:+d})$",
+            f"المقام ينعدم عند $x={c}$، فلكي توجد النهاية يجب أن ينعدم البسط: ${c * c}{signed_coefficient(c)}k{c * r:+d}=0$ فإن $k={k}$.",
+            f"$x^2{signed_coefficient(k) + 'x' if k else ''}{c * r:+d}=(x{-c:+d})(x{-r:+d})$",
             f"${lim(c, f'(x{-r:+d})')}={value}$",
         ),
         "R",
@@ -228,6 +230,7 @@ def continuity_yes_no(rng: random.Random) -> Problem:
 def continuity_two_constants(rng: random.Random) -> Problem:
     p = rng.choice([-2, -1, 1])
     q = p + rng.choice([2, 3])
+    q += q == 0  # عند الصفر يتحقق الاتصال لأي b فلا يتحدد؛ وعدد السحوب كما هو فلا تتغير مسائل البذور الأخرى
     a, b = nz(rng, -3, 4), nz(rng, -3, 4)
     c1, c2 = p**2 - a * p, q**2 - b * q
     a_sym, b_sym = sp.symbols("a b")
@@ -250,8 +253,8 @@ def continuity_two_constants(rng: random.Random) -> Problem:
         answer,
         wrong,
         (
-            f"عند $x={p}$: ${p}a{c1:+d}={p**2}$ فإن $a={a}$.",
-            f"عند $x={q}$: ${q}b{c2:+d}={q**2}$ فإن $b={b}$.",
+            f"عند $x={p}$: ${coefficient(p)}a{c1:+d}={p**2}$ فإن $a={a}$.",
+            f"عند $x={q}$: ${coefficient(q)}b{c2:+d}={q**2}$ فإن $b={b}$.",
         ),
         "R",
         {"type": "continuity2", "left": a * x + c1, "mid": x**2, "right": b * x + c2, "p": p, "q": q},
@@ -438,7 +441,7 @@ def tangent_line_equation(rng: random.Random) -> Problem:
         wrong,
         (
             f"النقطة $({a},{point})$، والميل $f'({a})={slope}$.",
-            f"$y-({point})={slope}(x-({a}))$ أي $y={tex(line)}$",
+            f"$y-({point})={coefficient(slope)}(x-({a}))$ أي $y={tex(line)}$",
         ),
         "A",
         {"type": "tangent", "f": f, "at": a, "slope": slope, "intercept": intercept},
