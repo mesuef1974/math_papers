@@ -142,5 +142,27 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "قاعدة القوة للتكامل",
+   "en": "power rule for integration"
+  },
+  {
+   "ar": "تكامل الدالة الأسية",
+   "en": "integral of an exponential function"
+  },
+  {
+   "ar": "اللوغاريتم الطبيعي",
+   "en": "natural logarithm"
+  },
+  {
+   "ar": "التكامل الخطي",
+   "en": "linearity of integration"
+  },
+  {
+   "ar": "ثابت التكامل",
+   "en": "constant of integration"
+  }
  ]
 }

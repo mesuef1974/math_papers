@@ -204,6 +204,14 @@
   {
    "ar": "المتجه الصفري",
    "en": "zero vector"
+  },
+  {
+   "ar": "متجه ثاني البعد",
+   "en": "two-dimensional vector"
+  },
+  {
+   "ar": "التمثيل القياسي",
+   "en": "standard representation"
   }
  ]
 }

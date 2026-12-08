@@ -134,6 +134,10 @@
   {
    "ar": "المتغير العشوائي المتصل",
    "en": "continuous random variable"
+  },
+  {
+   "ar": "التوظيع الاحتمالي",
+   "en": "probability distribution"
   }
  ]
 }

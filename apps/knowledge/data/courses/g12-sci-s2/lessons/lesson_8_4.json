@@ -177,6 +177,10 @@
   {
    "ar": "معكوس التوزيع الطبيعي",
    "en": "inverse normal distribution"
+  },
+  {
+   "ar": "الدرجة المعيارية z",
+   "en": "z-score"
   }
  ]
 }

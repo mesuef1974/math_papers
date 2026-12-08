@@ -189,5 +189,19 @@
     "جبري"
    ]
   }
+ ],
+ "terms": [
+  {
+   "ar": "المحدد المتكامل",
+   "en": "definite integral"
+  },
+  {
+   "ar": "الحد الأعلى للتكمال",
+   "en": "upper limit of integral"
+  },
+  {
+   "ar": "الحد الأدنى للتكمال",
+   "en": "lower limit of integral"
+  }
  ]
 }

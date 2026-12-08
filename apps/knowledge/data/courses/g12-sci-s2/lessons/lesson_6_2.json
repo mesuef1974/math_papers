@@ -163,6 +163,10 @@
   {
    "ar": "كمية قياسية",
    "en": "scalar quantity"
+  },
+  {
+   "ar": "طريقة الرأس للذيل",
+   "en": "head to tail method"
   }
  ]
 }
