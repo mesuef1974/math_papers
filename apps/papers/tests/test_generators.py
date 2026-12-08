@@ -528,23 +528,25 @@ def assert_drawn_parabola_area(c):
 
 
 def assert_drawn_below_axis(c):
-    """منطقة كلها تحت المحور: حدّها العلوي المحور والتكامل سالب، فالمساحة قيمته المطلقة."""
+    """منطقة كلها تحت المحور: حدّها العلوي المحور والتكامل سالب، فالمساحة قيمته المطلقة. النقطتان المعلَّمتان حافتا
+    التظليل على المحور، فمن يكامل بينهما يكامل على المنطقة نفسها."""
     area = assert_drawn_area(c)
     ((top, bottom, lo, hi),) = c["regions"]
     signed = integral(mp_fn(bottom), lo, hi)
     assert top == 0 and signed < 0 and abs(signed + area) < 1e-9
+    assert sorted(tuple(d) for d in c["dots"]) == [(lo, 0), (hi, 0)]
 
 
 def assert_drawn_crossing_axis(c):
-    """المنحنى يقطع المحور عند النقطة المرسومة داخل الفترة: منطقتان متجاورتان على جانبيها، والمساحة تكامل المطلق."""
+    """المنحنى يقطع المحور عند النقطة المرسومة داخل الفترة: منطقتان متجاورتان على جانبيها، والمساحة تكامل المطلق.
+    النقاط المعلَّمة على المحور حافتا التظليل وصفر المنحنى بينهما."""
     area = assert_drawn_area(c)
     adjoining(c)
     ((curve, lo, hi),) = c["curves"]
-    (
-        f,
-        (zx, zy),
-    ) = mp_fn(curve), c["dots"][0]
-    assert zy == 0 and abs(f(zx)) < 1e-9 and c["regions"][0][3] == zx
+    f = mp_fn(curve)
+    (left, ly), (zx, zy), (right, ry) = sorted(tuple(d) for d in c["dots"])
+    assert (left, right) == (lo, hi) and ly == zy == ry == 0
+    assert abs(f(zx)) < 1e-9 and c["regions"][0][3] == zx
     assert lo < zx < hi
     assert abs(area - absolute_area(f, lo, hi)) < 1e-9
 
@@ -618,6 +620,7 @@ def assert_drawn_volume(c):
     area, volume = drawn_scene(c)
     assert c["axis"] == ("y", 0) and volume > 0
     assert_numeric(volume, c)
+    return volume
 
 
 def assert_drawn_volume_root(c):
@@ -641,11 +644,12 @@ def assert_drawn_volume_parabola(c):
 
 
 def assert_drawn_cone(c):
-    """رأسا المثلث المرسومان على خط التماس: الارتفاع والنصف قطر من النقطتين، والحجم $\\frac13\\pi r^2h$."""
-    assert_drawn_volume(c)
+    """رأسا المثلث المرسومان على خط التماس: الارتفاع والنصف قطر من النقطتين، والحجم $\\frac13\\pi r^2h$ يساوي حجم
+    الأقراص المحسوب من الرسم (لا قيمة المولّد)."""
+    volume = assert_drawn_volume(c)
     (hx, _), (_, radius) = c["dots"][0], c["dots"][1]
     assert c["dots"][0][0] == c["dots"][1][0] and c["dots"][0][1] == 0
-    assert abs(mpmath.pi * radius**2 * hx / 3 - mpv(c["value"])) < 1e-9
+    assert abs(mpmath.pi * radius**2 * hx / 3 - volume) < 1e-9
 
 
 def assert_drawn_rates_meet(c):
@@ -2800,9 +2804,10 @@ DRAWN_UNIT5 = [
 
 
 def stem_curves(stem):
-    """المعادلات $y=...$ و$I(t)=...$ و$C(t)=...$ المكتوبة في نص السؤال تعابير في $x$."""
+    """المعادلات $y=...$ و$I(t)=...$ و$C(t)=...$ المكتوبة في نص السؤال: (تعابير في $x$، وأسماء ثوابت تُرسم مستقيمًا
+    كـ $y=M$). ما سواهما خطأ صريح لا يُسقط بصمت."""
     rules = (*standard_transformations, implicit_multiplication_application)
-    found = []
+    found, named = [], []
     for text in re.findall(r"\$(?:y|I\(t\)|C\(t\))=([^$]*)\$", stem):
         s = text.replace(r"\left", "").replace(r"\right", "").replace(r"\,", " ")
         s = re.sub(r"\^\{([^{}]*)\}", r"**(\1)", s)
@@ -2812,25 +2817,48 @@ def stem_curves(stem):
         expr = parse_expr(s, local_dict={"x": x, "t": x, "sqrt": sp.sqrt}, transformations=rules)
         if expr.free_symbols <= {x}:
             found.append(expr)
-    return found
+        else:
+            assert isinstance(expr, sp.Symbol), f"معادلة في السؤال لا تُقرأ تعبيرًا في x ولا ثابتًا مسمّى: {text}"
+            named.append(str(expr))
+    return found, named
+
+
+# صيغ يُقرأ منحناها من الرسم وحده ولا يُكتب في السؤال، بسببها
+READ_FROM_DRAWING = {
+    "cone_volume_from_graph": "الوتر يُقرأ من رأسي المثلث المرسومين، والسؤال يصف المثلث لا معادلته",
+}
+
+
+def same_curve(first, second, lo, hi):
+    return all(
+        abs(first(lo + (hi - lo) * i / 6) - second(lo + (hi - lo) * i / 6)) < 1e-9 for i in range(1, 6)
+    )
 
 
 @pytest.mark.parametrize(("lesson", "generator"), DRAWN_UNIT5, ids=[fn.__name__ for _, fn in DRAWN_UNIT5])
 def test_drawn_unit5_stem_and_check_describe_the_same_drawing(lesson, generator):
-    """الرسم في المسألة هو الرسم في check، والمعادلات المكتوبة في السؤال هي المنحنيات المرسومة لا غيرها."""
+    """الرسم في المسألة هو الرسم في check، والمعادلات المكتوبة في السؤال هي المنحنيات المرسومة في الاتجاهين: كل معادلة
+    في السؤال مرسومة، وكل منحنى في check مكتوب في السؤال إلا ما يُقرأ من الرسم بسببه (`READ_FROM_DRAWING`). ومعطيات
+    النمو المحدود (المعامل والحد الأقصى) تُقرأ من السؤال والرسم وتطابق check."""
     for seed in range(30):
         problem = generator(random.Random(seed))
-        assert problem.graph is not None and problem.graph == problem.check["graph"]
-        for expr in stem_curves(problem.stem):
+        c = problem.check
+        assert problem.graph is not None and problem.graph == c["graph"]
+        written, named = stem_curves(problem.stem)
+        drawn = [(mp_fn(sp.sympify(e)), float(lo), float(hi)) for e, lo, hi in c.get("curves", ())]
+        for expr in written:
             f = mp_fn(expr)
-            assert any(
-                all(
-                    abs(f(lo + (hi - lo) * i / 6) - mp_fn(sp.sympify(drawn))(lo + (hi - lo) * i / 6)) < 1e-9
-                    for i in range(1, 6)
-                )
-                for drawn, lo, hi in problem.check.get("curves", ())
-                for lo, hi in [(float(lo), float(hi))]
-            ), (seed, problem.stem)
+            assert any(same_curve(f, g, lo, hi) for g, lo, hi in drawn), (seed, problem.stem)
+        if generator.__name__ not in READ_FROM_DRAWING:
+            for g, lo, hi in drawn:
+                assert any(same_curve(mp_fn(e), g, lo, hi) for e in written), (seed, problem.stem)
+        if c["type"] == "drawn_limited_growth":
+            rate = re.search(r"\\dfrac\{dy\}\{dt\}=([\d.]+)\\left\(M-y\\right\)", problem.stem)
+            assert rate and sp.Rational(rate.group(1)) == c["k"], (seed, problem.stem)
+            ((start, end),) = c["graph"]["lines"]
+            assert named == ["M"] and start[1] == end[1] == c["M"], (seed, problem.stem)
+        else:
+            assert not named and drawn, (seed, problem.stem)
 
 
 @pytest.mark.parametrize(("lesson", "generator"), ALL, ids=IDS)

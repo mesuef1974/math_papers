@@ -229,7 +229,7 @@ def area_below_axis_from_graph(rng: random.Random) -> Problem:
             ("coefficient", -(careless.subs(x, q) - careless.subs(x, p))),
         )
         made = choices(-signed_value, pairs)
-        dots = ((r, 0), (s, 0))
+        dots = ((p, 0), (q, 0))  # حافتا التظليل لا صفرا المنحنى: النقطتان المعلَّمتان حدّا التكامل
         graph = scene([(f, r, s)], [(0, f, p, q)], dots)
         return (f, p, q, signed_value, pairs, made, graph, dots, r, s) if made and graph else None
 
@@ -256,7 +256,7 @@ def area_crossing_axis_from_graph(rng: random.Random) -> Problem:
         f = sp.expand(rng.choice([-2, -1, 1, 2]) * (x - z) * (x - w))
         first, second, value, pairs = split_area_pairs(f, p, z, q)
         made = choices(value, pairs)
-        dots = ((z, 0),)
+        dots = ((p, 0), (z, 0), (q, 0))  # حافتا التظليل وصفر المنحنى بينهما
         regions = [band(f, 0, p, z), band(f, 0, z, q)]
         graph = scene([(f, p, q)], regions, dots)
         return (

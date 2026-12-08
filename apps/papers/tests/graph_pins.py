@@ -51,8 +51,9 @@ PINS = {
     # صيغ رسم الوحدة 5 من الثاني عشر ف2 (قرار المالك 2026-12-07): صيغ جديدة، بصماتها عند إضافتها
     "g12-sci-s2/5.2/semicircle_from_graph": "54f3887d8f3e31d3",  # pragma: allowlist secret
     "g12-sci-s2/5.2/area_under_parabola_from_graph": "1df03daea82a8455",  # pragma: allowlist secret
-    "g12-sci-s2/5.2/area_below_axis_from_graph": "c8f32814c40e314f",  # pragma: allowlist secret
-    "g12-sci-s2/5.2/area_crossing_axis_from_graph": "3d9905b177dd5132",  # pragma: allowlist secret
+    # 5.2/3 و5.2/4 أُعيد قياسهما بعد مراجعة #353: النقاط المعلَّمة حافتا التظليل لا صفرا المنحنى
+    "g12-sci-s2/5.2/area_below_axis_from_graph": "d4e8538351f42fe4",  # pragma: allowlist secret
+    "g12-sci-s2/5.2/area_crossing_axis_from_graph": "fb06710fb77a09dc",  # pragma: allowlist secret
     "g12-sci-s2/5.2/area_under_two_functions_from_graph": "6dcf078626f86b09",  # pragma: allowlist secret
     "g12-sci-s2/5.3/area_between_separate_curves_from_graph": "50e66a9b62c675a1",  # pragma: allowlist secret
     "g12-sci-s2/5.3/area_enclosed_by_two_curves_from_graph": "3348daece027c583",  # pragma: allowlist secret
