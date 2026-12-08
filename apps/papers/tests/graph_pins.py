@@ -48,4 +48,21 @@ PINS = {
     "g12-sci-s1/3.2/extremum_from_derivative_graph": "a61359bcc53cf175",  # pragma: allowlist secret
     "g12-sci-s1/3.3/concavity_from_derivative_graph": "99e096951c61caa9",  # pragma: allowlist secret
     "g12-sci-s1/3.4/shape_interval_from_derivative_graph": "6afa2d346ab152d3",  # pragma: allowlist secret
+    # صيغ رسم الوحدة 5 من الثاني عشر ف2 (قرار المالك 2026-12-07): صيغ جديدة، بصماتها عند إضافتها
+    "g12-sci-s2/5.2/semicircle_from_graph": "54f3887d8f3e31d3",  # pragma: allowlist secret
+    "g12-sci-s2/5.2/area_under_parabola_from_graph": "1df03daea82a8455",  # pragma: allowlist secret
+    "g12-sci-s2/5.2/area_below_axis_from_graph": "c8f32814c40e314f",  # pragma: allowlist secret
+    "g12-sci-s2/5.2/area_crossing_axis_from_graph": "3d9905b177dd5132",  # pragma: allowlist secret
+    "g12-sci-s2/5.2/area_under_two_functions_from_graph": "6dcf078626f86b09",  # pragma: allowlist secret
+    "g12-sci-s2/5.3/area_between_separate_curves_from_graph": "50e66a9b62c675a1",  # pragma: allowlist secret
+    "g12-sci-s2/5.3/area_enclosed_by_two_curves_from_graph": "3348daece027c583",  # pragma: allowlist secret
+    "g12-sci-s2/5.3/area_between_switching_curves_from_graph": "286f2c3b4282b4d3",  # pragma: allowlist secret
+    "g12-sci-s2/5.3/composite_area_curve_line_axis_from_graph": "05e709522ec09bf0",  # pragma: allowlist secret
+    "g12-sci-s2/5.3/area_by_subtracting_triangle_from_graph": "dbbd296d4acb5fef",  # pragma: allowlist secret
+    "g12-sci-s2/5.4/volume_under_root_from_graph": "a6afd49c149a906f",  # pragma: allowlist secret
+    "g12-sci-s2/5.4/volume_under_line_from_graph": "4cc73ab2aa14aa14",  # pragma: allowlist secret
+    "g12-sci-s2/5.4/volume_parabola_between_roots_from_graph": "7731f10ba38149a6",  # pragma: allowlist secret
+    "g12-sci-s2/5.4/cone_volume_from_graph": "99d249afe69afe14",  # pragma: allowlist secret
+    "g12-sci-s2/5.5/net_gain_until_rates_meet_from_graph": "6e9d39fb07c0c8d6",  # pragma: allowlist secret
+    "g12-sci-s2/5.6/limited_growth_from_graph": "dccf974c28b0c747",  # pragma: allowlist secret
 }
