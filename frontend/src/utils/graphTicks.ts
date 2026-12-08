@@ -12,3 +12,11 @@ export const TICKS: { normal: TickLayout; compact: TickLayout } = {
   normal: { size: 12, below: 15, beside: 6 },
   compact: { size: 10, below: 11.5, beside: 3.5 },
 };
+
+// محور الدوران (قرار المالك 2026-12-08): شرطة ونقطة بالحبر في كل المخرجات، بسماكة ونمط (شرطة، فجوة، نقطة، فجوة)
+// ببكسل CSS كـ ROTATION_AXIS وROTATION_DASH في apps/papers/word/graph_png.py (يحرس تطابقهما GraphPlot.test.ts).
+// يُعطيان خاصيتين على الخط في GraphPlot.vue، فلا قاعدة CSS تغلبهما.
+export const ROTATION_AXIS: { width: number; dash: readonly number[] } = {
+  width: 1.8,
+  dash: [12, 4.5, 1, 4.5],
+};

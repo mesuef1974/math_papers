@@ -34,7 +34,6 @@ const TEXT: [string, string][] = [
   ["--color-ink", "--color-surface"],
   ["--color-ink", "--color-surface-sunken"],
   ["--color-ink", "--color-sheet"],
-  ["--color-brand-strong", "--color-sheet"], // تسمية محور الدوران في الرسم
   ["--color-ink", "--color-field"],
   ["--color-ink-soft", "--color-paper"],
   ["--color-ink-soft", "--color-surface"],
@@ -75,9 +74,7 @@ const NON_TEXT: [string, string][] = [
   ["--color-focus", "--color-paper"],
   ["--color-focus", "--color-surface"],
   ["--color-brand", "--color-paper"],
-  ["--color-brand-strong", "--color-sheet"], // محور الدوران على الورقة
-  ["--color-brand-strong", "--color-brand-soft"], // ومحور الدوران فوق التظليل
-  ["--color-ink", "--color-brand-soft"], // حد المنطقة المظلّلة فوق التظليل
+  ["--color-ink", "--color-brand-soft"], // حد المنطقة المظلّلة ومحور الدوران فوق التظليل
 ];
 
 describe.each([

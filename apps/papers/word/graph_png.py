@@ -31,7 +31,11 @@ LINE_AXIS = 18  # موضع الخط من أعلى الرسم؛ الأعداد ت
 INK = 0  # أسود
 SHADE = 217  # رمادي المنطقة المظللة؛ النص الأسود فوقه مقروء في الطباعة
 GRID = 153  # رمادي الشبكة
-ROTATION_AXIS = 2.2  # سماكة محور الدوران ببكسل CSS (المحوران الإحداثيان 1.3)
+# محور الدوران (قرار المالك 2026-12-08): شرطة ونقطة بالحبر في كل المخرجات، فلا يُخلط بمنحنى مصمت (2.2) ولا بالمستقيم
+# المساعد المتقطع (6 و5)؛ السماكة والنمط ببكسل CSS (شرطة، فجوة، نقطة، فجوة)، ويطابقهما ROTATION_AXIS في
+# frontend/src/utils/graphTicks.ts (يحرس تطابقهما GraphPlot.test.ts). الغطاء الدائري يزيد كل قطعة سماكتها.
+ROTATION_AXIS = 1.8
+ROTATION_DASH = (12, 4.5, 1, 4.5)
 SOFT = 85  # رمادي أرقام المحاور
 # أرقام المحورين ببكسل CSS: (ارتفاع الرقم، بُعد سطر أرقام x تحت المحور، بُعد أرقام y يسار المحور). المصغّر أصغر
 # وأقرب إلى المحورين (قرار المالك 2026-12-05): هالة −1 على محور y لا تقص −1 على محور x ولا تقطع خط الشبكة عند
@@ -140,8 +144,9 @@ class Canvas:
         p1: tuple[float, float],
         width: float,
         level: int = INK,
-        dash: tuple[float, float] | None = None,
+        dash: tuple[float, ...] | None = None,
     ) -> None:
+        """dash أطوال متناوبة (مرسوم، فارغ، ...) تتكرر من أول الخط؛ طرف القطعة المرسومة منها."""
         length = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
         if length == 0:
             return
@@ -150,7 +155,7 @@ class Canvas:
         radius = width / 2
         for i in range(count + 1):
             d = min(i * step, length)
-            if dash and (d % (dash[0] + dash[1])) > dash[0]:
+            if dash and not dash_on(d % sum(dash), dash):
                 continue
             t = d / length
             self.disc(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, radius, level)
@@ -160,7 +165,7 @@ class Canvas:
         points: list[tuple[float, float]],
         width: float,
         level: int = INK,
-        dash: tuple[float, float] | None = None,
+        dash: tuple[float, ...] | None = None,
     ) -> None:
         for a, b in zip(points, points[1:], strict=False):
             self.line(a, b, width, level, dash)
@@ -191,17 +196,10 @@ class Canvas:
     ) -> None:
         """size = ارتفاع الرقم بالبكسل؛ anchor: start | middle | end (من اليسار)."""
         unit = size / 6
-        width = len(value) * GLYPH_ADVANCE * unit - (GLYPH_ADVANCE - 4) * unit
-        left = x - (width / 2 if anchor == "middle" else width if anchor == "end" else 0)
+        left, _ = text_span(value, x, size, anchor)
         top = baseline - size
         if halo:
-            self.rect(
-                left - unit,
-                top - unit,
-                left + width + unit,
-                baseline + unit * (3 if DESCENDERS & set(value) else 1),
-                None,
-            )
+            self.rect(*text_box(value, x, baseline, size, anchor), None)
         for index, char in enumerate(value):
             ox = left + index * GLYPH_ADVANCE * unit
             for stroke in GLYPHS.get(char, []):
@@ -224,6 +222,37 @@ class Canvas:
             + chunk(b"IDAT", zlib.compress(raw, 9))
             + chunk(b"IEND", b"")
         )
+
+
+def dash_on(offset: float, dash: tuple[float, ...]) -> bool:
+    """هل الموضع offset (داخل دورة النمط) في قطعة مرسومة؟ القطع المرسومة في المواضع الزوجية، وطرفها منها."""
+    end = 0.0
+    for index, part in enumerate(dash):
+        end += part
+        if offset <= end:
+            return index % 2 == 0
+    return False
+
+
+def text_span(value: str, x: float, size: float, anchor: str = "start") -> tuple[float, float]:
+    """(يسار النص، عرضه) بالبكسل؛ size ارتفاع الرقم وanchor: start | middle | end."""
+    unit = size / 6
+    width = len(value) * GLYPH_ADVANCE * unit - (GLYPH_ADVANCE - 4) * unit
+    return x - (width / 2 if anchor == "middle" else width if anchor == "end" else 0), width
+
+
+def text_box(
+    value: str, x: float, baseline: float, size: float, anchor: str = "start"
+) -> tuple[float, float, float, float]:
+    """صندوق هالة النص البيضاء (يسار، أعلى، يمين، أسفل) بالبكسل: ما يمحوه `Canvas.text` تحت حروفه."""
+    unit = size / 6
+    left, width = text_span(value, x, size, anchor)
+    return (
+        left - unit,
+        baseline - size - unit,
+        left + width + unit,
+        baseline + unit * (3 if DESCENDERS & set(value) else 1),
+    )
 
 
 def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, float, float]:
@@ -268,6 +297,17 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
     for v in graph.get("asymptotes", []):
         canvas.line((sx(v), sy(y_min)), (sx(v), sy(y_max)), 1.3 * K, INK, dash)
 
+    # محور الدوران قبل الأرقام: هالاتها البيضاء فوقه فلا يشطب الرقم الذي يمر به، والمنحنى فوقه
+    rotation = graph.get("axes", [])
+    pattern = tuple(part * K for part in ROTATION_DASH)
+    for kind, at, _ in rotation:
+        ends = (
+            ((sx(x_min), sy(at)), (sx(x_max), sy(at)))
+            if kind == "y"
+            else ((sx(at), sy(y_min)), (sx(at), sy(y_max)))
+        )
+        canvas.line(*ends, ROTATION_AXIS * K, INK, pattern)
+
     digit, below, beside = TICK_LAYOUT[compact]
     size = digit * K
     step = 2 if max(x_max - x_min, y_max - y_min) > 12 else 1
@@ -294,13 +334,11 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
         else:
             canvas.ring(sx(px), sy(py), 4.2 * K, 1.8 * K)
 
-    # محور الدوران: خط مصمت أسمك من المحورين، وتسميته عند طرفه (أفقي: فوقه عند اليمين؛ رأسي: بجانبه عند الأعلى)
-    for kind, at, text in graph.get("axes", []):
+    # تسمية محور الدوران في المقدمة عند طرفه (أفقي: فوقه عند اليمين؛ رأسي: بجانبه عند الأعلى)
+    for kind, at, text in rotation:
         if kind == "y":
-            canvas.line((sx(x_min), sy(at)), (sx(x_max), sy(at)), ROTATION_AXIS * K)
             canvas.text(text, sx(x_max) - 4 * K, sy(at) - 5 * K, size, INK, "end")
         else:
-            canvas.line((sx(at), sy(y_min)), (sx(at), sy(y_max)), ROTATION_AXIS * K)
             canvas.text(text, sx(at) + 5 * K, sy(y_max) + size + 3 * K, size, INK)
     return canvas.png(), width, height
 

@@ -1433,9 +1433,9 @@ def test_word_png_draws_the_rotation_axis_at_its_value_with_its_label(compact):
     with_axis = Graph(WINDOW, label="").add_axis("y", -2.5).add_axis("x", 2.5).as_dict()
     png = render_graph(with_axis, compact)[0]
     base = render_graph(plain, compact)[0]
-    # على الخط الأفقي y = −2.5 (بين خطي الشبكة) وعلى الرأسي x = 2.5 بحبر داكن، وبلا محور بياض
-    assert _level(png, compact, -3.5, -2.5) < 60 and _level(base, compact, -3.5, -2.5) == 255
-    assert _level(png, compact, 2.5, 3.5) < 60 and _level(base, compact, 2.5, 3.5) == 255
+    # على الخط الأفقي y = −2.5 (بين خطي الشبكة) وعلى الرأسي x = 2.5 حبر داكن، وبلا محور لا شيء
+    assert _dark_runs(png, compact, "y", -2.5) and not _dark_runs(base, compact, "y", -2.5)
+    assert _dark_runs(png, compact, "x", 2.5) and not _dark_runs(base, compact, "x", 2.5)
     assert _level(png, compact, -3.5, -2.2) == 255  # لا يتعدى سمكه
 
     # التسمية حاضرة: بالمحور نفسه وتسمية فارغة يختلف جوار الخط الأفقي من طرفه الأيمن
@@ -1460,3 +1460,68 @@ def test_region_and_axis_pass_through_the_graph_schema_only_when_present():
     assert "regions" not in out_plain and "axes" not in out_plain
     out = GraphOut.model_validate(drawn).model_dump(mode="json")
     assert out["regions"] == drawn["regions"] and out["axes"] == drawn["axes"]
+
+
+def _dark_runs(png: bytes, compact: bool, kind: str, at: float) -> list[float]:
+    """أطوال القطع الداكنة (ببكسل CSS) على خط محور الدوران بين 0.5 و4.5 من الآخر: بعيدًا عن المحورين الإحداثيين."""
+    raw, stride = pixels(png)
+    start, end = (
+        (_px(compact, 0.5, at), _px(compact, 4.5, at))
+        if kind == "y"
+        else (_px(compact, at, 0.5), _px(compact, at, 4.5))
+    )
+    steps = round(max(abs(end[0] - start[0]), abs(end[1] - start[1])))
+    dark = []
+    for i in range(steps + 1):
+        cx = start[0] + (end[0] - start[0]) * i / steps
+        cy = start[1] + (end[1] - start[1]) * i / steps
+        dark.append(raw[round(cy) * stride + 1 + round(cx)] < 128)
+    runs, length = [], 0
+    for on in [*dark, False]:
+        if on:
+            length += 1
+        elif length:
+            runs.append(length / K)
+            length = 0
+    return runs
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize(("kind", "at"), [("y", -2.5), ("x", 2.5)])
+def test_word_png_rotation_axis_is_dash_dot_unlike_a_curve(compact, kind, at):
+    """قرار المالك 2026-12-08: شرطة ونقطة بنمط `ROTATION_DASH`، فلا يُخلط بمنحنى مصمت ولا بالمساعد المتقطع."""
+    png = render_graph(Graph(WINDOW, label="").add_axis(kind, at).as_dict(), compact)[0]
+    runs = _dark_runs(png, compact, kind, at)
+    long, dot, gap = graph_png.ROTATION_DASH[0], graph_png.ROTATION_DASH[2], graph_png.ROTATION_DASH[1]
+    width = graph_png.ROTATION_AXIS
+    dashes = [r for r in runs if abs(r - (long + width)) <= 1.5]
+    dots = [r for r in runs if abs(r - (dot + width)) <= 1.5]
+    assert len(dashes) >= 2 and len(dots) >= 2, runs
+    assert len(dashes) + len(dots) >= len(runs) - 2, runs  # الطرفان وحدهما قد يُقصّان
+    assert max(runs) <= long + width + 1.5 and gap > width  # لا قطعة مصمتة أطول من الشرطة، والفجوة ظاهرة
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_rotation_axis_passes_under_the_axis_numbers(compact):
+    """المحور عند قيمة صحيحة يمر تحت رقمها على المحور الإحداثي (هالة الرقم فوقه) فلا يشطبه."""
+    plain = render_graph(Graph(WINDOW, label="").as_dict(), compact)[0]
+    drawn = render_graph(
+        {**Graph(WINDOW, label="").as_dict(), "axes": [["y", -2.0, ""], ["x", 3.0, ""]]}, compact
+    )[0]
+    before, stride = pixels(plain)
+    after, _ = pixels(drawn)
+    digit, below, beside = graph_png.TICK_LAYOUT[compact]
+    size = digit * K
+    origin = _px(compact, 0, 0)
+    for value, x0, baseline, anchor in (
+        ("-2", origin[0] - beside * K, _px(compact, 0, -2)[1] + 4 * K, "end"),
+        ("3", _px(compact, 3, 0)[0], origin[1] + below * K, "middle"),
+    ):
+        left, top, right, bottom = graph_png.text_box(value, x0, baseline, size, anchor)
+        changed = [
+            (row, col)
+            for row in range(round(top) + 1, round(bottom) - 1)
+            for col in range(round(left) + 1, round(right) - 1)
+            if before[row * stride + 1 + col] != after[row * stride + 1 + col]
+        ]
+        assert not changed, (value, len(changed))
