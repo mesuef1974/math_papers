@@ -6,7 +6,8 @@
 التهيئة والمشروع تحضير بلا ورقة يكمله المعلم. التحضير وWord الآن، والعرض لاحقًا بقرار مستقل.
 
 النطاق: «دروس النطاق» هي الدروس التي دُرّست بعد آخر اختبار قبل الحصة؛ فإن لم يُدرَّس بعده درس (الدعم والمشروع بعد الاختبار
-مباشرة) فهي دروس نطاق ذلك الاختبار. المراجعة والدعم يوزّعان دروسهما على حصصهما متصلة بالترتيب.
+مباشرة) فهي دروس نطاق ذلك الاختبار. المراجعة توزّع دروسها على حصصها متصلة بالترتيب، والدعم ما دُرّس بعد آخر تقييم قبله
+موزّعًا على حصص الدعم المتتالية (`support_scope`).
 """
 
 from __future__ import annotations
@@ -152,21 +153,43 @@ def chunk(items: Sequence[str], n: int, k: int) -> tuple[str, ...]:
     return tuple(items[start : start + base + (1 if k - 1 < extra else 0)])
 
 
+def _lessons(rows: Sequence[PlanPeriod]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(p.lesson for p in rows if p.kind == "lesson" and p.lesson))
+
+
 def scope_lessons(periods: Sequence[PlanPeriod], period: PlanPeriod) -> tuple[str, ...]:
     """دروس نطاق الحصة: ما دُرّس بعد آخر اختبار قبلها، أو نطاق ذلك الاختبار إن لم يُدرَّس بعده درس."""
     before = [p for p in periods if p.number < period.number]
     exams = [i for i, p in enumerate(before) if p.kind == "exam"]
-
-    def lessons(rows: Sequence[PlanPeriod]) -> tuple[str, ...]:
-        return tuple(dict.fromkeys(p.lesson for p in rows if p.kind == "lesson" and p.lesson))
-
     if not exams:
-        return lessons(before)
-    since = lessons(before[exams[-1] + 1 :])
+        return _lessons(before)
+    since = _lessons(before[exams[-1] + 1 :])
     if since:
         return since
     earlier = [i for i in exams if before[i].key != before[exams[-1]].key]
-    return lessons(before[earlier[-1] + 1 if earlier else 0 : exams[-1] + 1])
+    return _lessons(before[earlier[-1] + 1 if earlier else 0 : exams[-1] + 1])
+
+
+SUPPORT_AFTER = frozenset({"exam", "quiz", "support"})  # ما بعده يعالجه الدعم التالي
+
+
+def support_scope(periods: Sequence[PlanPeriod], period: PlanPeriod) -> tuple[str, ...]:
+    """نصيب حصة الدعم (قرار المالك 2026-12-07): ما دُرّس بعد آخر تقييم قبل مجموعتها (اختبار أو اختبار قصير أو دعم سابق)،
+    وإن لم يُدرَّس بعده درس (الدعم بعد الاختبار مباشرة) فنطاق الاختبار (`scope_lessons`)؛ موزّعًا متصلًا على حصص مجموعتها،
+    وهي حصص الدعم المتتالية بلا درس بينها. فالدعم المفرَّق بين الدروس يعالج ما دُرّس قبله منذ التقييم السابق، ولا يسقط درس."""
+    ordered = sorted(periods, key=lambda p: p.number)
+    at = ordered.index(period)
+    first = at
+    while first > 0 and ordered[first - 1].kind != "lesson":
+        first -= 1
+    last = at
+    while last + 1 < len(ordered) and ordered[last + 1].kind != "lesson":
+        last += 1
+    group = [p for p in ordered[first : last + 1] if p.kind == "support"]
+    before = [p for p in ordered if p.number < group[0].number]
+    marks = [i for i, p in enumerate(before) if p.kind in SUPPORT_AFTER]
+    taught = _lessons(before[marks[-1] + 1 :] if marks else before) or scope_lessons(periods, group[0])
+    return chunk(taught, len(group), group.index(period) + 1)
 
 
 def _split(total: int, parts: int) -> list[int]:
@@ -263,7 +286,7 @@ def build_non_lesson(
         )
         closing, closing_minutes = "مناقشة الحل وتحديد الأخطاء الشائعة", 10
     elif kind in ("review", "support"):
-        scope = chunk(taught, period.n, period.k)
+        scope = support_scope(periods, period) if kind == "support" else chunk(taught, period.n, period.k)
         unit = unit_of.get(scope[0], 0) if scope else 0
         level = SUPPORT_LEVEL if kind == "support" else ""
         for code in scope:

@@ -1147,7 +1147,7 @@ def power_rule_with_root(rng: random.Random) -> Problem:
         m(value),
         wrong,
         (
-            f"نكتب $y={a}x^3{b:+d}x^{{-1}}{c:+d}x^{{1/2}}$",
+            f"نكتب $y={coefficient(a)}x^3{signed_coefficient(b)}x^{{-1}}{signed_coefficient(c)}x^{{1/2}}$",
             f"${DYDX}={tex(d)}$",
             f"عند $x={x0}$ القيمة ${tex(value)}$",
         ),
@@ -1174,7 +1174,11 @@ def power_rule_negative_exponent(rng: random.Random) -> Problem:
         f"إذا كانت $y={tex(f)}$ فأوجد ${DYDX}$ ثم احسب قيمتها عند $x={x0}$.",
         m(value),
         wrong,
-        (f"نكتب الحد الكسري بالصورة ${b}x^{{-2}}$", f"${DYDX}={tex(d)}$", f"القيمة ${tex(value)}$"),
+        (
+            f"نكتب الحد الكسري بالصورة ${coefficient(b)}x^{{-2}}$",
+            f"${DYDX}={tex(d)}$",
+            f"القيمة ${tex(value)}$",
+        ),
         "A",
         {"type": "derivative", "f": f, "at": x0, "value": value},
         wrong_kinds=kinds,
@@ -1259,7 +1263,7 @@ def chain_power(rng: random.Random) -> Problem:
         m(value),
         wrong,
         (
-            rf"${DYDX}={n}({tex(inner)})^{{{n - 1}}}\cdot({tex(sp.diff(inner, x))})$",
+            rf"${DYDX}={n}{raised(f'({tex(inner)})', n - 1)}\cdot({tex(sp.diff(inner, x))})$",
             f"عند $x={x0}$ القيمة ${tex(value)}$",
         ),
         "A",
@@ -1586,7 +1590,7 @@ def tangent_problem(lesson: str, stem: str, f: sp.Expr, at: int, first: str, lev
         (
             first,
             f"النقطة $({at},{tex(point)})$ والميل ${tex(slope)}$.",
-            f"$y-{tex(point) if point >= 0 else f'({tex(point)})'}={tex(slope)}({tex(x - at)})$ أي $y={tex(line)}$",
+            f"$y-{tex(point) if point >= 0 else f'({tex(point)})'}={coefficient(slope)}({tex(x - at)})$ أي $y={tex(line)}$",
         ),
         level,
         {"type": "tangent", "f": f, "at": at, "slope": slope, "intercept": line.subs(x, 0)},
@@ -1614,7 +1618,7 @@ def derivative_rational_definition(rng: random.Random) -> Problem:
         wrong,
         (
             rf"$f'(x)=\lim\limits_{{h \to 0}}\dfrac{{1}}{{h}}\left({frac(k, shifted)}-{tex(f)}\right)$",
-            rf"بتوحيد المقامين: $\dfrac{{{-k}h}}{{h({shifted})({tex(x - c)})}}$، ونختصر $h$.",
+            rf"بتوحيد المقامين: $\dfrac{{{coefficient(-k)}h}}{{h({shifted})({tex(x - c)})}}$، ونختصر $h$.",
             f"$f'(x)={tex(d)}$",
         ),
         "A",
@@ -1771,7 +1775,7 @@ def product_with_chain(rng: random.Random) -> Problem:
         m(value),
         wrong,
         (
-            rf"${DYDX}=({tex(inner)})^{n}+({tex(x + a)})\cdot {n}({tex(inner)})^{{{n - 1}}}\cdot 2x$",
+            rf"${DYDX}=({tex(inner)})^{n}+({tex(x + a)})\cdot {n}{raised(f'({tex(inner)})', n - 1)}\cdot 2x$",
             rf"$={tex(sp.factor(sp.diff(f, x)))}$",
             f"عند $x={x0}$ القيمة ${tex(value)}$",
         ),
@@ -1858,7 +1862,10 @@ def derivative_cosine_forms(rng: random.Random) -> Problem:
         f = k * sp.cos(a * x) ** n
         d = -k * n * a * sp.cos(a * x) ** (n - 1) * sp.sin(a * x)
         others = (-d, -k * n * sp.cos(a * x) ** (n - 1) * sp.sin(a * x), k * n * a * sp.sin(a * x) ** (n - 1))
-        step = rf"قاعدة السلسلة للقوة: ${n}\cos^{{{n - 1}}}({tex(a * x)})\cdot(-{a}\sin({tex(a * x)}))$"
+        step = (
+            rf"قاعدة السلسلة للقوة: ${n}{raised(r'\cos', n - 1)}({tex(a * x)})"
+            rf"\cdot(-{coefficient(a)}\sin({tex(a * x)}))$"
+        )
     wrong, kinds = tagged_wrongs(d, *zip(("sign", "partial", "concept"), others, strict=True))
     return Problem(
         "2.7",
@@ -2203,8 +2210,19 @@ def cube_root_text(inner: sp.Expr, power: int = 1) -> str:
     return rf"\sqrt[3]{{{body}}}"
 
 
-def coefficient(k: int) -> str:
-    return {1: "", -1: "-"}.get(k, str(k))
+def coefficient(k: Any) -> str:
+    """معامل يسبق رمزًا في أول العبارة: الواحد لا يُكتب، وسالب الواحد إشارته وحدها."""
+    return {1: "", -1: "-"}.get(k, tex(k))
+
+
+def signed_coefficient(k: int) -> str:
+    """معامل حدٍّ تالٍ في مجموع بإشارته («$u^{3/2}-2u^{1/2}$»): لا «$+1u$» ولا «$-1x$» (`test_generators` يمسحها)."""
+    return ("+" if k > 0 else "-") + coefficient(abs(k))
+
+
+def raised(base: str, power: int) -> str:
+    """أساس مرفوع إلى أس، والأس الواحد لا يُكتب («$\\cos(5x)$» لا «$\\cos^{1}(5x)$»)."""
+    return base if power == 1 else f"{base}^{{{power}}}"
 
 
 @variant("3.1", example=3)

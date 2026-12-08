@@ -1113,9 +1113,15 @@ def assert_continuity_bool(c):
 
 
 def assert_continuity2(c):
+    """والثابتان يحددهما شرطا الاتصال تحديدًا وحيدًا: معامل $x$ في الطرفين مجهول، فلا تكون نقطة اتصال عند الصفر
+    (حيث يتحقق الاتصال لأي معامل)."""
     p, q = c["p"], c["q"]
     assert c["left"].subs(x, p) == c["mid"].subs(x, p)
     assert c["mid"].subs(x, q) == c["right"].subs(x, q)
+    unknown = sp.Symbol("unknown")
+    for at, side in ((p, c["left"]), (q, c["right"])):
+        condition = sp.Eq(unknown * at + side.subs(x, 0), c["mid"].subs(x, at))
+        assert sp.solve(condition, unknown) == [sp.diff(side, x)], (at, side)
 
 
 def assert_differentiable(c):
@@ -2523,6 +2529,58 @@ def test_answers_are_correct(lesson, generator):
     for seed in SEEDS:
         problem = generator(random.Random(seed))
         CHECKS[problem.check["type"]](problem.check)
+
+
+# معامل الواحد مكتوبًا قبل رمز («$+1u$» و«$-1x$» و«$=1a$» و«$-1\sin$» و«$-1(x+1)$») أو أس الواحد («$\cos^{1}$»)؛ والواحد
+# عددًا في جداء أعداد («$1(0.2)$» و«$1(\frac{1}{4})$») أو قبل علاقة أو فاصل مقبول (قرار المالك 2026-12-07)
+_KEEPS_ONE = (
+    r"frac|dfrac|tfrac|cdot|times|leq?|geq?|neq?|approx|quad|qquad|pm|mp|right|left|text|circ|end|rangle|ldots|cdots"
+    r"|dots|div|to|in|lt|gt|mathrm|[,;:!%|\\\s{}()\[\]]"
+)
+UNIT_COEFFICIENT = re.compile(
+    r"(?<![\d.\w{^_])1(?=[a-zA-Z]|\\(?!" + _KEEPS_ONE + r")|\((?:\\[a-zA-Z]++|[^()a-zA-Z\\])*[a-zA-Z])"
+    # أس الواحد على رمز أو دالة أو قوس فيه رمز؛ لا على عدد في تعويض قاعدة («$(0.75)^{1}$» و«$e^{1}$») ولا حدّ تكامل
+    r"|(?:\\[a-zA-Z]+|(?<![\\a-zA-Z])[a-df-zA-Z]|\([^()]*[a-zA-Z][^()]*\))\^(?:\{1\}|1(?![\d./]))"
+)
+
+
+def test_unit_coefficient_pattern():
+    for bad in (
+        "u^{3/2}+1u^{1/2}",
+        "y=-1x^3",
+        "=1a-3",
+        r"(-1\sin(x))",
+        "-1(x + 1)",
+        r"2\cos^{1}(x)",
+        "+1t",
+        r"2(x^{2} + 3)^{1}\cdot 2x",
+    ):
+        assert UNIT_COEFFICIENT.search(bad), bad
+    for good in (
+        "0(0.2)+1(0.2)",
+        r"1(\frac{1}{4})",
+        r"x=-1\pm\sqrt{3}",
+        "x^{-1}",
+        "x^{1/2}",
+        "a_1x",
+        "0.1x",
+        "21x",
+        "x=1",
+        r"\int_{-1}^{1} f(x)\,dx",
+        r"{}_{5}C_{4}(0.25)^{4}(0.75)^{1}",
+        "200-10e^{1}",
+    ):
+        assert not UNIT_COEFFICIENT.search(good), good
+
+
+@pytest.mark.parametrize(("lesson", "generator"), ALL, ids=IDS)
+def test_no_unit_coefficient_is_written(lesson, generator):
+    """المعامل ±1 قبل رمز يُكتب إشارته وحدها في السؤال والبدائل والخطوات (`signed_coefficient` و`coefficient`)."""
+    for seed in SEEDS:
+        problem = generator(random.Random(seed))
+        texts = [problem.stem, problem.mcq_stem, problem.answer, *problem.wrong, *problem.steps]
+        found = [f for t in texts for f in re.findall(r"\$[^$]*\$", t) if UNIT_COEFFICIENT.search(f)]
+        assert not found, (seed, found[0])
 
 
 @pytest.mark.parametrize(("lesson", "generator"), ALL, ids=IDS)
