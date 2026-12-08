@@ -36,6 +36,14 @@ GRID = 153  # رمادي الشبكة
 # frontend/src/utils/graphTicks.ts (يحرس تطابقهما GraphPlot.test.ts). الغطاء الدائري يزيد كل قطعة سماكتها.
 ROTATION_AXIS = 1.8
 ROTATION_DASH = (12, 4.5, 1, 4.5)
+# تسمية محور الدوران (قرار المالك 2026-12-08، متابعة #348): خارج الشبكة عند طرف خطها، والصورة تتسع لها فلا تغطي منحنى
+# ولا منطقة ولا نقطة ولا رقمًا. فجوة الصندوق عن الشبكة وعن سهمي المحورين واسميهما، وهامش ثابت عند كل حافة تتسع، وصندوق
+# اسم المحور الإحداثي (عرضه وما فوق خطه الأساسي وما تحته) ببكسل CSS؛ يطابقها ROTATION_LABEL في graphTicks.ts.
+ROTATION_LABEL_GAP = 4
+ROTATION_LABEL_MARGIN = 4
+AXIS_NAME_WIDTH = 12
+AXIS_NAME_ABOVE = 12
+AXIS_NAME_BELOW = 4
 SOFT = 85  # رمادي أرقام المحاور
 # أرقام المحورين ببكسل CSS: (ارتفاع الرقم، بُعد سطر أرقام x تحت المحور، بُعد أرقام y يسار المحور). المصغّر أصغر
 # وأقرب إلى المحورين (قرار المالك 2026-12-05): هالة −1 على محور y لا تقص −1 على محور x ولا تقطع خط الشبكة عند
@@ -255,6 +263,102 @@ def text_box(
     )
 
 
+Box = tuple[float, float, float, float]
+
+
+def _meets(a: Box, b: Box, gap: float) -> bool:
+    """هل يتقاطع الصندوقان أو يقربان أقل من gap؟"""
+    return a[0] < b[2] + gap and b[0] < a[2] + gap and a[1] < b[3] + gap and b[1] < a[3] + gap
+
+
+def rotation_layout(graph: dict[str, Any], compact: bool = False) -> dict[str, Any]:
+    """تخطيط تسميات محور الدوران، المصدر الواحد لصورة Word (توأمه rotationLayout في graphTicks.ts) ببكسل CSS.
+
+    الأفقي y = c تسميته يمين نهاية الشبكة بفجوة ثابتة ومنتصفها الرأسي على الخط، والرأسي x = c فوق أعلى الشبكة
+    ومنتصفها الأفقي على الخط؛ وإن قاربت سهم المحور الإحداثي أو اسمه أُزيحت إلى الخارج (يمينًا للأفقي وأعلى للرأسي).
+    عرض الصندوق من أقصى تقدّم للحروف (`GLYPH_ADVANCE`) وارتفاعه من ارتفاع الرقم، فهو حدٌّ أعلى لنص Word والشاشة معًا.
+    تتسع الصورة من كل جهة يخرج منها صندوق، والإحداثيات المعادة بعد الإزاحة `shift` (يسار، أعلى).
+    يعيد width وheight (بعد الاتساع) وshift وlabels: كل تسمية text وx وbaseline وanchor وbox وsize.
+    """
+    x_min, x_max, y_min, y_max = graph["window"]
+    unit = COMPACT_UNIT if compact else 26
+    width, height = (x_max - x_min) * unit + PAD * 2, (y_max - y_min) * unit + PAD * 2
+
+    def ox(v: float) -> float:
+        return PAD + (v - x_min) * unit
+
+    def oy(v: float) -> float:
+        return PAD + (y_max - v) * unit
+
+    digit = TICK_LAYOUT[compact][0]
+    cell = digit / 6
+    gap = ROTATION_LABEL_GAP
+    name_top, name_bottom = AXIS_NAME_ABOVE, AXIS_NAME_BELOW
+    obstacles: list[Box] = [
+        (ox(x_max), oy(0) - 4.5, ox(x_max) + 10, oy(0) + 4.5),  # رأس سهم x
+        (
+            ox(x_max) + 6,
+            oy(0) - 8 - name_top,
+            ox(x_max) + 6 + AXIS_NAME_WIDTH,
+            oy(0) - 8 + name_bottom,
+        ),  # اسم x
+        (ox(0) - 4.5, oy(y_max) - 10, ox(0) + 4.5, oy(y_max)),  # رأس سهم y
+        (
+            ox(0) + 8,
+            oy(y_max) - 4 - name_top,
+            ox(0) + 8 + AXIS_NAME_WIDTH,
+            oy(y_max) - 4 + name_bottom,
+        ),  # اسم y
+    ]
+    labels: list[dict[str, Any]] = []
+    for kind, at, text in graph.get("axes", []):
+        if not text:
+            continue
+        w, h = len(text) * GLYPH_ADVANCE * cell + 2 * cell, digit + 6 * cell
+        if kind == "y":
+            box = (ox(x_max) + gap, oy(at) - h / 2, ox(x_max) + gap + w, oy(at) + h / 2)
+            for _ in obstacles:  # الإزاحة تُعاد حتى لا يبقى تقاطع (كل إزاحة تتجاوز سهمًا أو اسمًا)
+                for obstacle in obstacles:
+                    if _meets(box, obstacle, gap):
+                        box = (obstacle[2] + gap, box[1], obstacle[2] + gap + w, box[3])
+            anchor, x = "start", box[0] + cell
+        else:
+            box = (ox(at) - w / 2, oy(y_max) - gap - h, ox(at) + w / 2, oy(y_max) - gap)
+            for _ in obstacles:
+                for obstacle in obstacles:
+                    if _meets(box, obstacle, gap):
+                        box = (box[0], obstacle[1] - gap - h, box[2], obstacle[1] - gap)
+            anchor, x = "middle", (box[0] + box[2]) / 2
+        labels.append(
+            {
+                "text": text,
+                "x": x,
+                "baseline": box[1] + digit + 3 * cell,
+                "anchor": anchor,
+                "box": box,
+                "size": digit,
+            }
+        )
+    margin = ROTATION_LABEL_MARGIN
+    left = max((math.ceil(margin - b["box"][0]) for b in labels if b["box"][0] < 0), default=0)
+    top = max((math.ceil(margin - b["box"][1]) for b in labels if b["box"][1] < 0), default=0)
+    right = max((math.ceil(b["box"][2] - width + margin) for b in labels if b["box"][2] > width), default=0)
+    bottom = max(
+        (math.ceil(b["box"][3] - height + margin) for b in labels if b["box"][3] > height), default=0
+    )
+    for item in labels:
+        a, b, c, d = item["box"]
+        item["box"] = (a + left, b + top, c + left, d + top)
+        item["x"] += left
+        item["baseline"] += top
+    return {
+        "width": width + left + right,
+        "height": height + top + bottom,
+        "shift": (left, top),
+        "labels": labels,
+    }
+
+
 def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, float, float]:
     """يعيد (PNG، العرض، الارتفاع) بوحدة بكسل CSS، أي 96 بكسلًا للبوصة عند الحجم الطبيعي."""
     x_min, x_max, y_min, y_max = graph["window"]
@@ -263,14 +367,16 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
         return render_number_line(graph, unit)
     if is_triangle(graph):
         return render_triangle(graph, compact)
-    width, height = (x_max - x_min) * unit + PAD * 2, (y_max - y_min) * unit + PAD * 2
+    layout = rotation_layout(graph, compact)
+    width, height = layout["width"], layout["height"]
+    dx, dy = layout["shift"]
     canvas = Canvas(round(width * K), round(height * K))
 
     def sx(v: float) -> float:
-        return (PAD + (v - x_min) * unit) * K
+        return (PAD + dx + (v - x_min) * unit) * K
 
     def sy(v: float) -> float:
-        return (PAD + (y_max - v) * unit) * K
+        return (PAD + dy + (y_max - v) * unit) * K
 
     regions = [[(sx(px), sy(py)) for px, py in region] for region in graph.get("regions", [])]
     for region in regions:  # التظليل أولًا: الشبكة والمحاوران والأرقام والمنحنى كلها فوقه
@@ -334,12 +440,9 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
         else:
             canvas.ring(sx(px), sy(py), 4.2 * K, 1.8 * K)
 
-    # تسمية محور الدوران في المقدمة عند طرفه (أفقي: فوقه عند اليمين؛ رأسي: بجانبه عند الأعلى)
-    for kind, at, text in rotation:
-        if kind == "y":
-            canvas.text(text, sx(x_max) - 4 * K, sy(at) - 5 * K, size, INK, "end")
-        else:
-            canvas.text(text, sx(at) + 5 * K, sy(y_max) + size + 3 * K, size, INK)
+    # تسمية محور الدوران في المقدمة خارج الشبكة عند طرف خطها (rotation_layout)
+    for item in layout["labels"]:
+        canvas.text(item["text"], item["x"] * K, item["baseline"] * K, size, INK, item["anchor"])
     return canvas.png(), width, height
 
 

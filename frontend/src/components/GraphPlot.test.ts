@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import { CUT_FIGURES, type CutName } from "@/utils/cutShapes.fixture";
-import { ROTATION_AXIS, TICKS } from "@/utils/graphTicks";
+import { ROTATION_AXIS, ROTATION_LABEL, TICKS } from "@/utils/graphTicks";
 import { PAIRS } from "@/utils/trianglePairs.fixture";
 import GraphPlot from "./GraphPlot.vue";
 
@@ -57,11 +57,9 @@ describe("GraphPlot منطقة مظلّلة ومحور دوران", () => {
         [1, 2],
       ],
     ],
-    axes: [
-      ["y", 2, "y = 2"],
-      ["x", -1, "x = −1"],
-    ] as [string, number, string][],
+    axes: [["y", 2, "y = 2"]] as [string, number, string][],
   };
+  const vertical = { ...shaded, axes: [["x", -3, "x = −3"]] as [string, number, string][] };
 
   it("يرسم المضلع بإحداثياته مغلقًا وتحت الشبكة والمحورين والمنحنى", () => {
     const wrapper = mount(GraphPlot, { props: { graph: shaded } });
@@ -75,18 +73,21 @@ describe("GraphPlot منطقة مظلّلة ومحور دوران", () => {
     expect(order.indexOf("region-shade")).toBeLessThan(order.indexOf("curve"));
   });
 
-  it("يرسم المحورين الأفقي والرأسي عند قيمتيهما شرطة ونقطة بتسميتيهما", () => {
+  it("يرسم المحور الأفقي والرأسي عند قيمتيهما شرطة ونقطة بتسميتيهما (كل في رسم)", () => {
     const wrapper = mount(GraphPlot, { props: { graph: shaded } });
-    const [h, v] = wrapper.findAll("g.rotation-axes line");
+    const [h] = wrapper.findAll("g.rotation-axes line");
     expect([h.attributes("y1"), h.attributes("y2")]).toEqual([String(sy(2)), String(sy(2))]);
     expect([h.attributes("x1"), h.attributes("x2")]).toEqual([String(sx(-5)), String(sx(5))]);
-    expect([v.attributes("x1"), v.attributes("x2")]).toEqual([String(sx(-1)), String(sx(-1))]);
+    const other = mount(GraphPlot, { props: { graph: vertical } });
+    const [v] = other.findAll("g.rotation-axes line");
+    expect([v.attributes("x1"), v.attributes("x2")]).toEqual([String(sx(-3)), String(sx(-3))]);
     expect([v.attributes("y1"), v.attributes("y2")]).toEqual([String(sy(-4)), String(sy(4))]);
     for (const line of [h, v]) {
       expect(line.attributes("stroke-dasharray")).toBe(ROTATION_AXIS.dash.join(" "));
       expect(line.attributes("stroke-width")).toBe(String(ROTATION_AXIS.width));
     }
-    expect(wrapper.findAll("g.rotation-labels text").map((t) => t.text())).toEqual(["y = 2", "x = −1"]);
+    expect(wrapper.findAll("g.rotation-labels text").map((t) => t.text())).toEqual(["y = 2"]);
+    expect(other.findAll("g.rotation-labels text").map((t) => t.text())).toEqual(["x = −3"]);
     // المتقطع المساعد غير محور الدوران
     expect(wrapper.findAll("line.asymptote")).toHaveLength(1);
   });
@@ -125,6 +126,118 @@ describe("GraphPlot منطقة مظلّلة ومحور دوران", () => {
     const empty = mount(GraphPlot, { props: { graph: { ...graph, regions: [], axes: [] } } });
     expect(empty.html()).toBe(wrapper.html());
   });
+});
+
+describe("GraphPlot تسمية محور الدوران خارج الشبكة", () => {
+  const read = (name: string) => readFileSync(join(process.cwd(), "..", "apps", "papers", ...name.split("/")), "utf-8");
+  const number = (source: string, name: string) => {
+    const found = source.match(new RegExp(`^${name} = ([\\d.]+)`, "m"));
+    expect(found, name).not.toBeNull();
+    return Number(found![1]);
+  };
+
+  it("ثوابت التسمية تطابق graph_png.py وgraphs.py", () => {
+    const python = read("word/graph_png.py");
+    expect(ROTATION_LABEL.gap).toBe(number(python, "ROTATION_LABEL_GAP"));
+    expect(ROTATION_LABEL.margin).toBe(number(python, "ROTATION_LABEL_MARGIN"));
+    expect(ROTATION_LABEL.nameWidth).toBe(number(python, "AXIS_NAME_WIDTH"));
+    expect(ROTATION_LABEL.nameAbove).toBe(number(python, "AXIS_NAME_ABOVE"));
+    expect(ROTATION_LABEL.nameBelow).toBe(number(python, "AXIS_NAME_BELOW"));
+    expect(ROTATION_LABEL.advance).toBe(number(read("domain/graphs.py"), "GLYPH_ADVANCE"));
+    const layout = python.match(/^TICK_LAYOUT = \{False: \(([\d.]+),.*True: \(([\d.]+),/m);
+    expect(layout).not.toBeNull();
+    expect(ROTATION_LABEL.digit.normal).toBe(Number(layout![1]));
+    expect(ROTATION_LABEL.digit.compact).toBe(Number(layout![2]));
+  });
+
+  // أبعاد صورة Word (render_graph) لرسوم ثابتة بنافذة [-5,5,-4,4] بلا منحنى: مقيسة من بايثون
+  const base = { window: [-5, 5, -4, 4] as [number, number, number, number], label: "", curves: [], dots: [], asymptotes: [], lines: [] };
+  it.each([
+    ["y", 2, "y = 2", false, 333, 252],
+    ["x", -5, "x = −5", false, 312, 252],
+    ["y", 0, "y = 0", true, 254, 180],
+  ] as [string, number, string, boolean, number, number][])(
+    "أبعاد SVG تساوي صورة Word: %s = %s",
+    (kind, at, text, compact, width, height) => {
+      const wrapper = mount(GraphPlot, { props: { graph: { ...base, axes: [[kind, at, text]] }, compact } });
+      const svg = wrapper.find("svg");
+      expect([svg.attributes("width"), svg.attributes("height")]).toEqual([String(width), String(height)]);
+      expect(svg.attributes("viewBox")).toBe(`0 0 ${width} ${height}`);
+    },
+  );
+
+  it("بلا محور دوران الأبعاد كما كانت", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: base } });
+    expect([wrapper.find("svg").attributes("width"), wrapper.find("svg").attributes("height")]).toEqual(["304", "252"]);
+  });
+
+  const CASES: [string, number][] = [
+    ["y", 2],
+    ["x", 2],
+    ["y", 4], // y = y_max
+    ["x", 5], // x = x_max
+    ["y", -4], // y = y_min
+    ["x", -5], // x = x_min
+    ["y", 0],
+    ["x", 0],
+    ["y", 1],
+    ["x", -1],
+  ];
+  const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+  const apart = (a: ReturnType<typeof box>, b: ReturnType<typeof box>, gap: number) =>
+    a.right + gap <= b.left + 1e-9 || b.right + gap <= a.left + 1e-9 || a.bottom + gap <= b.top + 1e-9 || b.bottom + gap <= a.top + 1e-9;
+
+  it.each(CASES.flatMap(([kind, at]) => [false, true].map((compact) => [kind, at, compact] as [string, number, boolean])))(
+    "صندوق التسمية %s = %s (مصغّر: %s) داخل الصورة وخارج الشبكة وبعيد عن سهمي المحورين واسميهما",
+    (kind, at, compact) => {
+      const text = `${kind} = ${at}`.replace("-", "−");
+      const wrapper = mount(GraphPlot, { props: { graph: { ...base, axes: [[kind, at, text]] }, compact } });
+      const svg = wrapper.find("svg");
+      const [width, height] = [Number(svg.attributes("width")), Number(svg.attributes("height"))];
+      // الشبكة وأصل المحورين من خطوط الشبكة نفسها (فيها إزاحة الاتساع)
+      const gx = wrapper.findAll("g.grid line").slice(0, 11);
+      const gy = wrapper.findAll("g.grid line").slice(11);
+      const sx0 = Number(gx[5].attributes("x1"));
+      const sy0 = Number(gy[4].attributes("y1"));
+      const grid = box(Number(gx[0].attributes("x1")), Number(gx[0].attributes("y2")), Number(gx[10].attributes("x1")), Number(gx[0].attributes("y1")));
+      const gap = ROTATION_LABEL.gap;
+      const { nameWidth, nameAbove, nameBelow } = ROTATION_LABEL;
+      const obstacles = [
+        box(grid.right, sy0 - 4.5, grid.right + 10, sy0 + 4.5),
+        box(grid.right + 6, sy0 - 8 - nameAbove, grid.right + 6 + nameWidth, sy0 - 8 + nameBelow),
+        box(sx0 - 4.5, grid.top - 10, sx0 + 4.5, grid.top),
+        box(sx0 + 8, grid.top - 4 - nameAbove, sx0 + 8 + nameWidth, grid.top - 4 + nameBelow),
+      ];
+      const [label] = wrapper.findAll("g.rotation-labels text");
+      expect(label.text()).toBe(text);
+      const digit = compact ? ROTATION_LABEL.digit.compact : ROTATION_LABEL.digit.normal;
+      const cell = digit / 6;
+      const w = text.length * ROTATION_LABEL.advance * cell + 2 * cell;
+      const x = Number(label.attributes("x"));
+      const y = Number(label.attributes("y"));
+      const anchor = label.attributes("text-anchor");
+      expect(anchor).toBe(kind === "y" ? "start" : "middle");
+      const left = anchor === "start" ? x - cell : x - w / 2;
+      const top = y - digit - 3 * cell;
+      const mine = box(left, top, left + w, top + digit + 6 * cell);
+      expect(mine.left).toBeGreaterThanOrEqual(0);
+      expect(mine.top).toBeGreaterThanOrEqual(0);
+      expect(mine.right).toBeLessThanOrEqual(width);
+      expect(mine.bottom).toBeLessThanOrEqual(height);
+      expect(apart(mine, grid, gap)).toBe(true);
+      for (const obstacle of obstacles) expect(apart(mine, obstacle, gap), JSON.stringify([mine, obstacle])).toBe(true);
+      // القاعدة قبل أي إزاحة: الأفقي يمين الشبكة بمنتصفه على الخط، والرأسي فوقها بمنتصفه على الخط
+      const unit = compact ? 17 : 26;
+      if (kind === "y" && at === 2) {
+        expect(mine.left).toBeCloseTo(grid.right + gap);
+        expect((mine.top + mine.bottom) / 2).toBeCloseTo(sy0 - at * unit);
+      }
+      if (kind === "x" && at === 2 && !compact) {
+        expect(mine.bottom).toBeCloseTo(grid.top - gap);
+        expect((mine.left + mine.right) / 2).toBeCloseTo(sx0 + at * unit);
+      }
+    },
+  );
 });
 
 describe("GraphPlot بلا اسم دالة", () => {

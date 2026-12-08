@@ -52,15 +52,8 @@ pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses")]
 G10, G12 = "g10-s1", "g12-sci-s1"
 COURSES = (G10, G12)
 _X = sp.Symbol("x", real=True)
-# منحنى ومنطقة مظلّلة تحته ومحور دوران أفقي ورأسي، كما يبنيها `Graph` للوحدة 5 من الثاني عشر ف2
-SHADED = (
-    Graph(Window(-5, 5, -5, 5))
-    .add_curve(_X, -4, 4)
-    .add_region(_X, 0, 1, 4)
-    .add_axis("y", -2)
-    .add_axis("x", 1)
-    .as_dict()
-)
+# منحنى ومنطقة مظلّلة تحته ومحور دوران (واحد في الرسم)، كما يبنيها `Graph` للوحدة 5 من الثاني عشر ف2
+SHADED = Graph(Window(-5, 5, -5, 5)).add_curve(_X, -4, 4).add_region(_X, 0, 1, 4).add_axis("y", -2).as_dict()
 
 SLIDE = "slide"  # في البنك ويتسع للشريحة، فيدخل الحصة والباقة
 SEEDED = "seeded"  # يتسع ببعض البذور وحدها: تجرّب الحصة بذورها المتتالية فيدخل ما اتسع منها
