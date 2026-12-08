@@ -333,12 +333,13 @@ def _period_example_notes(example: PrepExample) -> tuple[str, ...]:
 
 
 def _generated_notes(prep: PeriodPrep, *, homework: bool) -> tuple[str, ...]:
-    """عمق مسائل الأمثلة المعلنة المولّدة ومستواها في ملاحظات الشريحة (S11): عمق مثالها."""
+    """عمق المسائل المولّدة ومستواها في ملاحظات الشريحة (S11): عمق مثالها؛ للمسارين أمثلة الحصة المعلنة، وللواجب
+    كل مثال واجبه مولّد."""
     by_n = {e.n: e for e in prep.practice_examples}
     name = "generated_homework_note" if homework else "generated_tiers_note"
     return tuple(
         _t(name, ref=book_ref("المثال", n, by_n[n].page), dok=by_n[n].max_dok or 1)
-        for n in prep.generated_practice
+        for n in (prep.homework_generated if homework else prep.generated_practice)
     )
 
 
@@ -544,7 +545,7 @@ def _draft_slides(
         work = []
         if prep.homework:
             work.append(_t("exercises", numbers=numbers_with_pages(list(prep.homework), prep.exercise_pages)))
-        if prep.generated_practice:
+        if prep.homework_generated:
             work.append(generated_text(prep, homework=True))
         slides.append(
             _slide(

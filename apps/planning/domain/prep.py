@@ -12,7 +12,7 @@ import hashlib
 import itertools
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import MISSING, Field, dataclass, field, fields, is_dataclass
 
 from apps.knowledge.domain.course_index import LessonIndex
@@ -208,6 +208,9 @@ class PeriodPrep:
     # أمثلة الحصة المعلنة في `GENERATED_PRACTICE` (ولها صيغة): مسارا تمايزها وواجبها مسائل مولّدة في الباقة بجانب
     # `basic`/`advanced`/`homework` التي تبقى أرقام الكتاب؛ الفارغ خارج التجزئة
     generated_practice: tuple[int, ...] = field(default=(), metadata=DIGEST_OMITS_DEFAULT)
+    # أمثلة الحصة التي بقيت بلا تمرين واجب من الكتاب (`homework_gaps`) ولها صيغة، غير المعلنة (قرار المالك 2026-12-08):
+    # واجبها مسألة مولّدة بأدنى مستوى في ورقة الواجب بالباقة، وتمارينها للتمايز كما هي؛ الفارغ خارج التجزئة
+    generated_homework: tuple[int, ...] = field(default=(), metadata=DIGEST_OMITS_DEFAULT)
 
     @property
     def pages(self) -> dict[int, int | None]:
@@ -225,16 +228,28 @@ class PeriodPrep:
 
     @property
     def has_homework(self) -> bool:
-        """للحصة واجب: تمارين الكتاب أو مسألة مولّدة لمثال معلن."""
-        return bool(self.homework or self.generated_practice)
+        """للحصة واجب: تمارين الكتاب أو مسألة مولّدة لمثال معلن أو لمثال بقي بلا تمرين واجب."""
+        return bool(self.homework or self.generated_practice or self.generated_homework)
+
+    @property
+    def homework_generated(self) -> tuple[int, ...]:
+        """أمثلة الحصة التي واجبها مسألة مولّدة في الباقة: المعلنة والتي بقيت بلا تمرين واجب، بترتيبها."""
+        return tuple(sorted({*self.generated_practice, *self.generated_homework}))
+
+
+def homework_gaps(examples: Sequence[PrepExample], homework: Collection[int]) -> tuple[int, ...]:
+    """أمثلة لا تمرين واجب لها من صفوفها (T9 «بلا واجب»): المصدر الواحد للاشتقاق والمعيار."""
+    given = set(homework)
+    return tuple(e.n for e in examples if not given & {x for _, exercises in e.all_rows for x in exercises})
 
 
 def generated_text(prep: PeriodPrep, *, homework: bool = False) -> str:
-    """السطر الذي يحيل إلى المسائل المولّدة في الباقة (`GENERATED_TIERS_TEXT` أو `GENERATED_HOMEWORK_TEXT`)؛ "" بلا مثال
-    معلن في الحصة."""
-    if not prep.generated_practice:
+    """السطر الذي يحيل إلى المسائل المولّدة في الباقة (`GENERATED_TIERS_TEXT` لأمثلة الحصة المعلنة، أو
+    `GENERATED_HOMEWORK_TEXT` لأمثلة واجبها مولّد)؛ "" بلا مثال منها في الحصة."""
+    numbers = prep.homework_generated if homework else prep.generated_practice
+    if not numbers:
         return ""
-    refs = "، ".join(book_ref("المثال", n, prep.pages.get(n)) for n in prep.generated_practice)
+    refs = "، ".join(book_ref("المثال", n, prep.pages.get(n)) for n in numbers)
     return (GENERATED_HOMEWORK_TEXT if homework else GENERATED_TIERS_TEXT).format(refs=refs)
 
 
@@ -586,6 +601,8 @@ def build_prep(
 
     measurable = tuple(e.n for e in practice if e.has_generator and not e.conceptual)
     declared = GENERATED_PRACTICE.get(course, {}).get(lesson.lesson, frozenset())
+    generated = tuple(n for n in measurable if n in declared)
+    no_homework = set(homework_gaps(practice, homework))
     exit_ticket = None
     if not last:
         for c in reversed(classwork):
@@ -639,7 +656,8 @@ def build_prep(
         exercise_pages=_period_pages(
             lesson, (*(x for c in classwork for x in c.exercises), *basic, *advanced, *homework)
         ),
-        generated_practice=tuple(n for n in measurable if n in declared),
+        generated_practice=generated,
+        generated_homework=tuple(n for n in measurable if n in no_homework and n not in generated),
     )
 
 
