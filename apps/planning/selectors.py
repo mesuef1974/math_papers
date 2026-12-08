@@ -193,20 +193,27 @@ def read_sheet_code(owner: AbstractBaseUser, code: str) -> Recipe:
 
     ونسخة الورقة المحفوظة (M7.1 ب2) تُقرأ ما دامت ورقتها للمعلم نفسه بنوعها، والنسخة التي تُبنى منها الآن (`copy_paper`
     نفسه الذي طبعها) ببصمة الرمز: الورقة المحذوفة أو المعدَّلة بعد الطباعة، أو النموذج ب الذي غيّر المولّد نسخته، تُرفض."""
+    return read_sheet(owner, code)[0]
+
+
+def read_sheet(owner: AbstractBaseUser, code: str) -> tuple[Recipe, dict | None]:
+    """الوصفة كـ `read_sheet_code` ومعها النسخة المطبوعة التي طابقت بصمتها (لنسخ الأوراق المحفوظة، وإلا None): مصدر
+    واحد لما يتحقق منه الرمز ولما يُصحَّح به (قارئ الكاميرا M7.2 ج)، فلا تُبنى النسخة مرتين."""
     recipe = decode(code)
     if not SectionStudent.objects.filter(pk=recipe.student, owner=owner).exists():
         raise InvalidSheetCodeError
-    if isinstance(recipe, SavedCopy):
-        row = saved_paper(owner, recipe.paper)
-        if row is None or row.kind != recipe.kind:
-            raise InvalidSheetCodeError
-        try:
-            printed = copy_paper(row, recipe.form)
-        except CopyError as error:
-            raise InvalidSheetCodeError from error
-        if copy_digest(printed) != recipe.digest:
-            raise InvalidSheetCodeError
-    return recipe
+    if not isinstance(recipe, SavedCopy):
+        return recipe, None
+    row = saved_paper(owner, recipe.paper)
+    if row is None or row.kind != recipe.kind:
+        raise InvalidSheetCodeError
+    try:
+        printed = copy_paper(row, recipe.form)
+    except CopyError as error:
+        raise InvalidSheetCodeError from error
+    if copy_digest(printed) != recipe.digest:
+        raise InvalidSheetCodeError
+    return recipe, printed
 
 
 def _owned_lesson(
