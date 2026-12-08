@@ -28,8 +28,10 @@ DRAWN_LESSONS = sorted(
 
 
 def test_drawn_lessons_cover_both_courses():
-    assert {course for course, _ in DRAWN_LESSONS} == {"g10-s1", "g12-sci-s1"}
+    assert {course for course, _ in DRAWN_LESSONS} == {"g10-s1", "g12-sci-s1", "g12-sci-s2"}
     assert {("g10-s1", "3.3"), ("g10-s1", "3.4"), ("g12-sci-s1", "3.4")} <= set(DRAWN_LESSONS)
+    # الوحدة 5 من الثاني عشر ف2: كل درس له صيغة رسم لأمثلته البيانية (قرار المالك 2026-12-07)
+    assert {("g12-sci-s2", f"5.{n}") for n in range(2, 7)} <= set(DRAWN_LESSONS)
 
 
 @pytest.mark.parametrize(("course", "lesson"), DRAWN_LESSONS)
