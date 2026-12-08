@@ -74,6 +74,7 @@ const NON_TEXT: [string, string][] = [
   ["--color-focus", "--color-paper"],
   ["--color-focus", "--color-surface"],
   ["--color-brand", "--color-paper"],
+  ["--color-ink", "--color-brand-soft"], // حد المنطقة المظلّلة ومحور الدوران فوق التظليل
 ];
 
 describe.each([

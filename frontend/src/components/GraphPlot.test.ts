@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import { CUT_FIGURES, type CutName } from "@/utils/cutShapes.fixture";
-import { TICKS } from "@/utils/graphTicks";
+import { ROTATION_AXIS, TICKS } from "@/utils/graphTicks";
 import { PAIRS } from "@/utils/trianglePairs.fixture";
 import GraphPlot from "./GraphPlot.vue";
 
@@ -39,6 +39,91 @@ describe("GraphPlot", () => {
     const [open, closed] = wrapper.findAll("circle");
     expect(Number(open.attributes("cy"))).toBeLessThan(Number(closed.attributes("cy")));
     expect(open.attributes("cx")).toBe(closed.attributes("cx"));
+  });
+});
+
+describe("GraphPlot منطقة مظلّلة ومحور دوران", () => {
+  // x من 1 إلى 3 تحت y = 2 وفوق المحور السيني؛ النافذة [-5,5]×[-4,4]: sx = 22 + (x+5)·26 و sy = 22 + (4−y)·26
+  const sx = (v: number) => 22 + (v + 5) * 26;
+  const sy = (v: number) => 22 + (4 - v) * 26;
+  const shaded = {
+    ...graph,
+    regions: [
+      [
+        [1, 2],
+        [3, 2],
+        [3, 0],
+        [1, 0],
+        [1, 2],
+      ],
+    ],
+    axes: [
+      ["y", 2, "y = 2"],
+      ["x", -1, "x = −1"],
+    ] as [string, number, string][],
+  };
+
+  it("يرسم المضلع بإحداثياته مغلقًا وتحت الشبكة والمحورين والمنحنى", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: shaded } });
+    const [shade] = wrapper.findAll("path.region-shade");
+    expect(shade.attributes("d")).toBe(
+      `M${sx(1).toFixed(1)},${sy(2).toFixed(1)}L${sx(3).toFixed(1)},${sy(2).toFixed(1)}L${sx(3).toFixed(1)},${sy(0).toFixed(1)}L${sx(1).toFixed(1)},${sy(0).toFixed(1)}L${sx(1).toFixed(1)},${sy(2).toFixed(1)}z`,
+    );
+    expect(wrapper.findAll("path.region-edge")).toHaveLength(1);
+    const order = [...wrapper.find("svg").element.children].map((el) => el.getAttribute("class") ?? el.tagName);
+    expect(order.indexOf("region-shade")).toBeLessThan(order.indexOf("grid"));
+    expect(order.indexOf("region-shade")).toBeLessThan(order.indexOf("curve"));
+  });
+
+  it("يرسم المحورين الأفقي والرأسي عند قيمتيهما شرطة ونقطة بتسميتيهما", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: shaded } });
+    const [h, v] = wrapper.findAll("g.rotation-axes line");
+    expect([h.attributes("y1"), h.attributes("y2")]).toEqual([String(sy(2)), String(sy(2))]);
+    expect([h.attributes("x1"), h.attributes("x2")]).toEqual([String(sx(-5)), String(sx(5))]);
+    expect([v.attributes("x1"), v.attributes("x2")]).toEqual([String(sx(-1)), String(sx(-1))]);
+    expect([v.attributes("y1"), v.attributes("y2")]).toEqual([String(sy(-4)), String(sy(4))]);
+    for (const line of [h, v]) {
+      expect(line.attributes("stroke-dasharray")).toBe(ROTATION_AXIS.dash.join(" "));
+      expect(line.attributes("stroke-width")).toBe(String(ROTATION_AXIS.width));
+    }
+    expect(wrapper.findAll("g.rotation-labels text").map((t) => t.text())).toEqual(["y = 2", "x = −1"]);
+    // المتقطع المساعد غير محور الدوران
+    expect(wrapper.findAll("line.asymptote")).toHaveLength(1);
+  });
+
+  it("الخط تحت أرقام المحورين والتسمية في المقدمة فوق المنحنى", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: shaded } });
+    const order = [...wrapper.find("svg").element.children].map((el) => el.getAttribute("class") ?? el.tagName);
+    expect(order.indexOf("rotation-axes")).toBeLessThan(order.indexOf("ticks"));
+    expect(order.indexOf("rotation-axes")).toBeGreaterThan(order.indexOf("axes"));
+    expect(order.indexOf("rotation-labels")).toBeGreaterThan(order.indexOf("curve"));
+  });
+
+  it("السماكة والنمط من ROTATION_AXIS وحده: لا قاعدة CSS تغلب الخاصيتين", () => {
+    const source = readFileSync(join(process.cwd(), "src", "components", "GraphPlot.vue"), "utf-8");
+    const start = source.indexOf(".rotation-axes line {");
+    expect(start).toBeGreaterThan(0);
+    const rule = source.slice(start, source.indexOf("}", start));
+    expect(rule).not.toContain("stroke-width");
+    expect(rule).not.toContain("stroke-dasharray");
+    expect(source).not.toContain("color-brand-strong");
+  });
+
+  it("نمط محور الدوران يطابق ROTATION_AXIS وROTATION_DASH في صورة Word", () => {
+    const python = readFileSync(join(process.cwd(), "..", "apps", "papers", "word", "graph_png.py"), "utf-8");
+    const width = python.match(/^ROTATION_AXIS = ([\d.]+)$/m);
+    const dash = python.match(/^ROTATION_DASH = \(([\d., ]+)\)$/m);
+    expect(width).not.toBeNull();
+    expect(dash).not.toBeNull();
+    expect(ROTATION_AXIS.width).toBe(Number(width![1]));
+    expect([...ROTATION_AXIS.dash]).toEqual(dash![1].split(",").map(Number));
+  });
+
+  it("الرسم بلا المفتاحين كما كان: لا مضلع ولا محور", () => {
+    const wrapper = mount(GraphPlot, { props: { graph } });
+    expect(wrapper.findAll("path.region-shade, path.region-edge, g.rotation-axes line, g.rotation-labels text")).toHaveLength(0);
+    const empty = mount(GraphPlot, { props: { graph: { ...graph, regions: [], axes: [] } } });
+    expect(empty.html()).toBe(wrapper.html());
   });
 });
 

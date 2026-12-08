@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import type { Graph } from "@/stores/papers";
-import { TICKS } from "@/utils/graphTicks";
+import { ROTATION_AXIS, TICKS } from "@/utils/graphTicks";
 import { TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "@/utils/triangleLayout";
 
 // رسم متجه بأسلوب الكتاب: شبكة على الأعداد الصحيحة، محوران بسهمين، نقاط مفتوحة ومغلقة.
@@ -46,6 +46,14 @@ const view = computed(() => {
     yMax,
     curves: props.graph.curves.map(path),
     lines: props.graph.lines.map(path),
+    // مضلع مغلق: آخر نقطة هي الأولى، فيُغلق المسار بـ z
+    regions: (props.graph.regions ?? []).map((region) => `${path(region)}z`),
+    // محور الدوران: خط شرطة ونقطة على عرض النافذة أو ارتفاعها، وتسميته عند طرفه (كما في graph_png.py)
+    axes: (props.graph.axes ?? []).map(([kind, at, text]) =>
+      kind === "y"
+        ? { text, x1: sx(xMin), x2: sx(xMax), y1: sy(at), y2: sy(at), lx: sx(xMax) - 4, ly: sy(at) - 5, anchor: "end" }
+        : { text, x1: sx(at), x2: sx(at), y1: sy(yMin), y2: sy(yMax), lx: sx(at) + 5, ly: sy(yMax) + (props.compact ? TICKS.compact : TICKS.normal).size + 3, anchor: "start" },
+    ),
   };
 });
 
@@ -196,6 +204,8 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
           <path d="M0,0 L10,5 L0,10 z" class="axis-head" />
         </marker>
       </defs>
+      <!-- التظليل أولًا: الشبكة والمحوران والأرقام والمنحنى كلها فوقه -->
+      <path v-for="(d, i) in view.regions" :key="`rs${i}`" :d="d" class="region-shade" />
       <g class="grid">
         <line v-for="v in view.xs" :key="`gx${v}`" :x1="view.sx(v)" :x2="view.sx(v)" :y1="view.sy(view.yMin)" :y2="view.sy(view.yMax)" />
         <line v-for="v in view.ys" :key="`gy${v}`" :x1="view.sx(view.xMin)" :x2="view.sx(view.xMax)" :y1="view.sy(v)" :y2="view.sy(v)" />
@@ -215,11 +225,25 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
         :y1="view.sy(view.yMin)"
         :y2="view.sy(view.yMax)"
       />
+      <!-- محور الدوران قبل الأرقام: هالاتها فوقه فلا يشطب الرقم الذي يمر به. السماكة والنمط خاصيتان من ROTATION_AXIS -->
+      <g class="rotation-axes">
+        <line
+          v-for="(axis, i) in view.axes"
+          :key="`ra${i}`"
+          :x1="axis.x1"
+          :x2="axis.x2"
+          :y1="axis.y1"
+          :y2="axis.y2"
+          :stroke-width="ROTATION_AXIS.width"
+          :stroke-dasharray="ROTATION_AXIS.dash.join(' ')"
+        />
+      </g>
       <!-- الأرقام بهالة بلون الخلفية تحت المنحنى؛ المنحنى في المقدمة فوق الشبكة والمحاور والأرقام -->
       <g class="ticks" :font-size="view.tick.size">
         <text v-for="v in view.xTicks" :key="`tx${v}`" :x="view.sx(v)" :y="view.sy(0) + view.tick.below" text-anchor="middle">{{ v }}</text>
         <text v-for="v in view.yTicks" :key="`ty${v}`" :x="view.sx(0) - view.tick.beside" :y="view.sy(v) + 4" text-anchor="end">{{ v }}</text>
       </g>
+      <path v-for="(d, i) in view.regions" :key="`re${i}`" :d="d" class="region-edge" />
       <path v-for="(d, i) in view.lines" :key="`l${i}`" :d="d" class="helper" />
       <path v-for="(d, i) in view.curves" :key="`c${i}`" :d="d" class="curve" />
       <circle
@@ -230,6 +254,9 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
         r="4.2"
         :class="closed ? 'dot closed' : 'dot open'"
       />
+      <g class="rotation-labels" :font-size="view.tick.size">
+        <text v-for="(axis, i) in view.axes" :key="`rl${i}`" :x="axis.lx" :y="axis.ly" :text-anchor="axis.anchor">{{ axis.text }}</text>
+      </g>
     </svg>
     <figcaption v-if="!compact && graph.label" class="caption">
       <i>y</i> = <i>{{ label.name }}</i>{{ label.primes }}(<i>x</i>)
@@ -298,6 +325,31 @@ svg {
 }
 .region {
   fill: var(--color-brand-soft);
+}
+/* المنطقة المظلّلة بين منحنى والمحور أو بين منحنيين: شفافة تحت الشبكة وحدها بالحبر */
+.region-shade {
+  fill: var(--color-brand-soft);
+  fill-opacity: 0.85;
+  stroke: none;
+}
+.region-edge {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+/* محور الدوران بالحبر شرطة ونقطة (قرار المالك 2026-12-08)؛ السماكة والنمط خاصيتان من ROTATION_AXIS فلا تُكتبان هنا */
+.rotation-axes line {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+.rotation-labels text {
+  fill: currentColor;
+  stroke: var(--color-sheet);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 /* بلا هالة: الهندسة تضمن ألا يقطع نص خطًّا */
 .vertex-name,
