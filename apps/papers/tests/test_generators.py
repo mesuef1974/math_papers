@@ -425,6 +425,258 @@ def assert_implicit_ode(c):
         assert any(abs(flow(wrong)(px, py)) > 1e-6 for px, py in grid), wrong
 
 
+# صيغ الوحدة 5 برسم معطى (5.2 إلى 5.6، قرار المالك 2026-12-07): المعطيات من السؤال ومن الرسم نفسه (`graph` كما في
+# `as_dict`: مضلعات المناطق المظلّلة بعيّنات حديها، والمنحنيات، والنقاط، ومحور الدوران)، فيتحقق الفحص أن الرسم يطابق
+# المعطيات (حدّا كل منطقة وحداها العلوي والسفلي على تعابير السؤال، والنقاط على المنحنيات، والمحور عند قيمته)، ثم
+# يحسب المطلوب بالتربيع العددي من التعابير ويقارنه بمساحة المضلع المرسوم (المساحة) أو بمجموع أقراص عيّناته (الحجم).
+DRAWN_RELATIVE = 5e-3  # فرق المضلع المرسوم (240 عيّنة لكل حد) عن التكامل الدقيق
+ON_CURVE = 0.02  # بعد النقطة عن المنحنى المرسوم المقبول
+
+
+def region_sides(poly):
+    """حدّا المنطقة المرسومة: عيّنات العلوي من اليسار، والسفلي بالترتيب نفسه."""
+    half = (len(poly) - 1) // 2
+    return poly[:half], poly[half : 2 * half][::-1]
+
+
+def polygon_area(poly):
+    return abs(sum(xa * yb - xb * ya for (xa, ya), (xb, yb) in itertools.pairwise(poly))) / 2
+
+
+def curves_at(graph, px, py):
+    """عدد المنحنيات المرسومة التي تمر بالنقطة."""
+    return sum(abs(v - py) < ON_CURVE for v in value_at(graph, px))
+
+
+def drawn_scene(c):
+    """يتحقق أن الرسم يطابق معطيات check، ويعيد (مجموع المساحات، مجموع الأحجام) محسوبتين من التعابير بالتربيع العددي."""
+    graph, axis = c["graph"], c["axis"]
+    assert len(graph["regions"]) == len(c["regions"])
+    assert [(a[0], a[1]) for a in graph.get("axes", [])] == ([(axis[0], float(axis[1]))] if axis else [])
+    area = volume = mpmath.mpf(0)
+    for poly, (top, bottom, lo, hi) in zip(graph["regions"], c["regions"], strict=True):
+        tops, bottoms = region_sides(poly)
+        assert tops[0][0] == pytest.approx(float(lo)) and tops[-1][0] == pytest.approx(float(hi))
+        ft, fb = mp_fn(sp.sympify(top)), mp_fn(sp.sympify(bottom))
+        for (px, py), (qx, qy) in zip(tops, bottoms, strict=True):
+            assert px == qx
+            # الجذر شديد الميل قرب الصفر، فالفاصلة المقرّبة لأربع منازل تُزيح القيمة قليلًا
+            assert py == pytest.approx(float(mpmath.re(ft(px))), abs=5e-3)
+            assert qy == pytest.approx(float(mpmath.re(fb(px))), abs=5e-3)
+        part = integral(lambda v, ft=ft, fb=fb: ft(v) - fb(v), lo, hi)
+        assert part > 0
+        assert polygon_area(poly) == pytest.approx(float(part), rel=DRAWN_RELATIVE, abs=2e-3)
+        area += part
+        if axis:
+            level = float(axis[1])
+            discs = [
+                math.pi * abs((ty - level) ** 2 - (by - level) ** 2)
+                for (_, ty), (_, by) in zip(tops, bottoms, strict=True)
+            ]
+            sampled = sum(
+                (a + b) / 2 * (tops[i + 1][0] - tops[i][0])
+                for i, (a, b) in enumerate(itertools.pairwise(discs))
+            )
+            exact = mpmath.pi * integral(
+                lambda v, ft=ft, fb=fb: abs((ft(v) - level) ** 2 - (fb(v) - level) ** 2), lo, hi
+            )
+            assert sampled == pytest.approx(float(exact), rel=DRAWN_RELATIVE)
+            volume += exact
+    for expr, lo, hi in c["curves"]:
+        f, seen = mp_fn(sp.sympify(expr)), 0
+        for i in range(1, 9):
+            px = float(lo) + (float(hi) - float(lo)) * i / 9
+            want = float(mpmath.re(f(px)))
+            seen += any(abs(v - want) < ON_CURVE for v in value_at(graph, px))
+        assert seen >= 6, (expr, seen)
+    shown = {(round(px, 6), round(py, 6)) for px, py, _ in graph["dots"]}
+    assert shown == {(round(float(px), 6), round(float(py), 6)) for px, py in c["dots"]}
+    for px, py in c["dots"]:
+        assert py == 0 or curves_at(graph, float(px), float(py)) >= 1, (px, py)
+    return area, volume
+
+
+def assert_drawn_area(c):
+    area, _ = drawn_scene(c)
+    assert_numeric(area, c)
+    return area
+
+
+def adjoining(c):
+    """مناطق متجاورة: نهاية كل منطقة بداية التالية."""
+    assert all(a[3] == b[2] for a, b in itertools.pairwise(c["regions"]))
+
+
+def assert_drawn_semicircle(c):
+    """المظلّل تحت نصف دائرة مركزها ونصف قطرها المعلومان: عيّنات الحد العلوي على الدائرة، والمساحة جزء من مساحتها."""
+    area = assert_drawn_area(c)
+    (_, bottom, lo, hi), center, radius = c["regions"][0], c["center"], c["radius"]
+    assert bottom == 0 and (hi - lo) in (radius, 2 * radius) and center in (lo, hi, lo + radius)
+    assert all(
+        abs((px - center) ** 2 + py**2 - radius**2) < 2e-3
+        for px, py in region_sides(c["graph"]["regions"][0])[0]
+    )
+    assert abs(area / (math.pi * radius**2) - (0.5 if hi - lo == 2 * radius else 0.25)) < 1e-9
+
+
+def assert_drawn_parabola_area(c):
+    """منطقة فوق المحور السيني: الحد السفلي المحور، والحدّان نقطتان على المحور في الرسم."""
+    assert_drawn_area(c)
+    ((top, bottom, lo, hi),) = c["regions"]
+    assert bottom == 0 and {px for px, _ in c["dots"]} == {lo, hi}
+    assert all(py >= 0 for _, py in region_sides(c["graph"]["regions"][0])[0])
+
+
+def assert_drawn_below_axis(c):
+    """منطقة كلها تحت المحور: حدّها العلوي المحور والتكامل سالب، فالمساحة قيمته المطلقة."""
+    area = assert_drawn_area(c)
+    ((top, bottom, lo, hi),) = c["regions"]
+    signed = integral(mp_fn(bottom), lo, hi)
+    assert top == 0 and signed < 0 and abs(signed + area) < 1e-9
+
+
+def assert_drawn_crossing_axis(c):
+    """المنحنى يقطع المحور عند النقطة المرسومة داخل الفترة: منطقتان متجاورتان على جانبيها، والمساحة تكامل المطلق."""
+    area = assert_drawn_area(c)
+    adjoining(c)
+    ((curve, lo, hi),) = c["curves"]
+    (
+        f,
+        (zx, zy),
+    ) = mp_fn(curve), c["dots"][0]
+    assert zy == 0 and abs(f(zx)) < 1e-9 and c["regions"][0][3] == zx
+    assert lo < zx < hi
+    assert abs(area - absolute_area(f, lo, hi)) < 1e-9
+
+
+def assert_drawn_two_functions(c):
+    """منحنى ثم مستقيم يلتقيان عند نقطة الرسم: منطقتان متجاورتان تحت كل منهما حتى المحور السيني."""
+    assert_drawn_area(c)
+    adjoining(c)
+    ((px, py),) = c["dots"]
+    assert curves_at(c["graph"], float(px), float(py)) == 2
+    assert [r[1] for r in c["regions"]] == [0, 0] and c["regions"][0][3] == px
+    assert c["regions"][1][0] == c["curves"][1][0]
+
+
+def assert_drawn_separate_curves(c):
+    """منحنيان مرسومان لا يتقاطعان على الفترة المظلّلة: الفرق موجب فيها كلها، وحدّاها نقطتان على المحور."""
+    assert_drawn_area(c)
+    ((top, bottom, lo, hi),) = c["regions"]
+    gap = mp_fn(sp.sympify(top) - sp.sympify(bottom))
+    assert min(gap(mpv(lo) + (mpv(hi) - mpv(lo)) * i / 40) for i in range(41)) > 0
+    assert {px for px, _ in c["dots"]} == {lo, hi}
+
+
+def assert_drawn_enclosed(c):
+    """منحنيان يتقاطعان في نقطتين مرسومتين: حدّا المنطقة فاصلتاهما، والأعلى بينهما العلوي."""
+    assert_drawn_area(c)
+    ((top, bottom, lo, hi),) = c["regions"]
+    assert {px for px, _ in c["dots"]} == {lo, hi}
+    assert all(curves_at(c["graph"], float(px), float(py)) == 2 for px, py in c["dots"])
+    gap = mp_fn(sp.sympify(top) - sp.sympify(bottom))
+    assert gap(mpv(lo)) == 0 and gap(mpv(hi)) == 0 and gap(mpv(lo + hi) / 2) > 0
+
+
+def assert_drawn_switching(c):
+    """منحنيان يتبادلان موقعيهما عند نقطة تقاطع مرسومة: منطقتان متجاورتان حدّهما العلوي مختلف على جانبيها."""
+    assert_drawn_area(c)
+    adjoining(c)
+    ((px, py),) = c["dots"]
+    assert curves_at(c["graph"], float(px), float(py)) == 2 and c["regions"][0][3] == px
+    assert c["regions"][0][0] != c["regions"][1][0]
+
+
+def drawn_composite_shape(c):
+    """منطقة تحت منحنى ثم بينه وبين مستقيم يقطع المحور عند النقطة الأولى ويلتقي المنحنى عند الثانية."""
+    area = assert_drawn_area(c)
+    adjoining(c)
+    (zx, zy), (mx, my) = sorted(c["dots"], key=lambda d: d[1])
+    curve, line = c["curves"][0][0], c["curves"][1][0]
+    assert zy == 0 and abs(mp_fn(sp.sympify(line))(zx)) < 1e-9
+    assert curves_at(c["graph"], float(mx), float(my)) == 2
+    assert c["regions"][0][3] == zx
+    assert sp.sympify(c["regions"][0][0]) == sp.sympify(curve)
+    return area, zx, mx, my
+
+
+def assert_drawn_composite(c):
+    assert_numeric(drawn_composite_shape(c)[0], c)
+
+
+def assert_drawn_chord_triangle(c):
+    """المساحة تحت المنحنى بعد حدّي الرسم ناقص مثلث قائم رأساه النقطتان المرسومتان وزاويته القائمة على المحور السيني."""
+    area, zx, mx, my = drawn_composite_shape(c)
+    under = integral(mp_fn(sp.sympify(c["curves"][0][0])), *sorted((0, mx)))
+    triangle = abs(mx - zx) * my / 2
+    assert abs(under - triangle - area) < 1e-9
+    assert_numeric(under - triangle, c)
+
+
+def assert_drawn_volume(c):
+    """دوران المنطقة المظلّلة حول محور الدوران المرسوم: حجم مجموع الأقراص من التعابير."""
+    area, volume = drawn_scene(c)
+    assert c["axis"] == ("y", 0) and volume > 0
+    assert_numeric(volume, c)
+
+
+def assert_drawn_volume_root(c):
+    assert_drawn_volume(c)
+    assert all(py >= 0 for _, py in region_sides(c["graph"]["regions"][0])[0])
+
+
+def assert_drawn_volume_line(c):
+    assert_drawn_volume(c)
+    ((top, bottom, lo, hi),) = c["regions"]
+    assert bottom == 0 and {px for px, _ in c["dots"]} == {lo, hi}
+    assert min(mp_fn(sp.sympify(top))(v) for v in (mpv(lo), mpv(hi))) > 0
+
+
+def assert_drawn_volume_parabola(c):
+    """الحدّان مقطعا القطع السينيان المرسومان، والمنطقة بين القطع والمحور فوقه أو تحته."""
+    assert_drawn_volume(c)
+    ((top, bottom, lo, hi),) = c["regions"]
+    f = mp_fn(sp.sympify(c["curves"][0][0]))
+    assert {px for px, _ in c["dots"]} == {lo, hi} and abs(f(lo)) < 1e-9 and abs(f(hi)) < 1e-9
+
+
+def assert_drawn_cone(c):
+    """رأسا المثلث المرسومان على خط التماس: الارتفاع والنصف قطر من النقطتين، والحجم $\\frac13\\pi r^2h$."""
+    assert_drawn_volume(c)
+    (hx, _), (_, radius) = c["dots"][0], c["dots"][1]
+    assert c["dots"][0][0] == c["dots"][1][0] and c["dots"][0][1] == 0
+    assert abs(mpmath.pi * radius**2 * hx / 3 - mpv(c["value"])) < 1e-9
+
+
+def assert_drawn_rates_meet(c):
+    """المعدلان المرسومان يلتقيان عند النقطة المعيّنة: حد المنطقة، والإيراد فوق الكلفة قبلها، والصافي تكامل الفرق."""
+    assert_drawn_area(c)
+    ((more, less, lo, hi),) = c["regions"]
+    ((px, py),) = c["dots"]
+    assert lo == 0 and hi == px and curves_at(c["graph"], float(px), float(py)) == 2
+    gap = mp_fn(sp.sympify(more) - sp.sympify(less))
+    assert abs(gap(mpv(px))) < 1e-9 and all(gap(mpv(px) * i / 10) > 0 for i in range(10))
+
+
+def assert_drawn_limited_growth(c):
+    """الحد الأقصى والقيمة الابتدائية يُقرآن من الرسم (المستقيم الأفقي المتقطع ونقطة المحور الصادي) ويحققان المعادلة
+    $y'=k(M-y)$: الجواب حل، والمنحنى المرسوم هو الحل، وكل مشتتّ ليس حلًّا لها."""
+    graph = c["graph"]
+    ((x0, y0, _),) = graph["dots"]
+    (line,) = graph["lines"]
+    top = line[0][1]
+    assert x0 == 0 and line[0][1] == line[1][1] and (top, y0) == (c["M"], c["y0"]) and y0 < top
+    read = {"rhs": c["k"] * (top - y), "x0": 0, "y0": y0}
+    assert solves(read, c["y"])
+    for wrong in c["wrongs"]:
+        assert not solves(read, wrong), wrong
+    solution = mp_fn(c["y"])
+    for px in (0.5, 1.5, 3, 4.5, 6, 7.5):
+        assert any(abs(v - float(solution(px))) < ON_CURVE for v in value_at(graph, px))
+    assert abs(graph["curves"][0][-1][1] - top) < top * 0.35
+    assert len(graph["axes"] if "axes" in graph else []) == 0
+
+
 # الوحدة 6 من الثاني عشر ف2 (المتجهات): المعطيات كما كُتبت في السؤال، والحساب هنا بطريق غير طريق المولّد: الزاوية من
 # atan2 (والمولّد بمعكوس جيب التمام أو الظل وربع المتجه)، والمركبتان من المقدار والزاوية بـ cmath.rect، والضرب القياسي
 # بمتطابقة الاستقطاب، والاتجاه الجغرافي «زاوية من محور نحو آخر» بمتجهي وحدة المحورين (والمولّد بزاوية الاتجاه مع الشرق)،
@@ -2512,6 +2764,22 @@ CHECKS = {
     "displacement_from_acceleration": assert_displacement_from_acceleration,
     "ode": assert_ode,
     "implicit_ode": assert_implicit_ode,
+    "drawn_semicircle": assert_drawn_semicircle,
+    "drawn_parabola_area": assert_drawn_parabola_area,
+    "drawn_below_axis": assert_drawn_below_axis,
+    "drawn_crossing_axis": assert_drawn_crossing_axis,
+    "drawn_two_functions": assert_drawn_two_functions,
+    "drawn_separate_curves": assert_drawn_separate_curves,
+    "drawn_enclosed": assert_drawn_enclosed,
+    "drawn_switching": assert_drawn_switching,
+    "drawn_composite": assert_drawn_composite,
+    "drawn_chord_triangle": assert_drawn_chord_triangle,
+    "drawn_volume_root": assert_drawn_volume_root,
+    "drawn_volume_line": assert_drawn_volume_line,
+    "drawn_volume_parabola": assert_drawn_volume_parabola,
+    "drawn_cone": assert_drawn_cone,
+    "drawn_rates_meet": assert_drawn_rates_meet,
+    "drawn_limited_growth": assert_drawn_limited_growth,
     "vector": assert_vector,
     "vector_scalar": assert_vector_scalar,
     "complex": assert_complex,
@@ -2522,6 +2790,47 @@ CHECKS = {
     "binomial_setup": assert_binomial_setup,
     "normal": assert_normal,
 }
+
+
+DRAWN_UNIT5 = [
+    (lesson, fn)
+    for lesson, fn in ALL
+    if fn.__module__.endswith("definite_integral_graph_problems") and fn.__name__.endswith("_from_graph")
+]
+
+
+def stem_curves(stem):
+    """المعادلات $y=...$ و$I(t)=...$ و$C(t)=...$ المكتوبة في نص السؤال تعابير في $x$."""
+    rules = (*standard_transformations, implicit_multiplication_application)
+    found = []
+    for text in re.findall(r"\$(?:y|I\(t\)|C\(t\))=([^$]*)\$", stem):
+        s = text.replace(r"\left", "").replace(r"\right", "").replace(r"\,", " ")
+        s = re.sub(r"\^\{([^{}]*)\}", r"**(\1)", s)
+        s = re.sub(r"\\d?frac\{([^{}]*)\}\{([^{}]*)\}", r"((\1)/(\2))", s)
+        s = re.sub(r"\\sqrt\{([^{}]*)\}", r"sqrt(\1)", s)
+        s = s.replace(r"\cdot", "*").replace("{", "(").replace("}", ")")
+        expr = parse_expr(s, local_dict={"x": x, "t": x, "sqrt": sp.sqrt}, transformations=rules)
+        if expr.free_symbols <= {x}:
+            found.append(expr)
+    return found
+
+
+@pytest.mark.parametrize(("lesson", "generator"), DRAWN_UNIT5, ids=[fn.__name__ for _, fn in DRAWN_UNIT5])
+def test_drawn_unit5_stem_and_check_describe_the_same_drawing(lesson, generator):
+    """الرسم في المسألة هو الرسم في check، والمعادلات المكتوبة في السؤال هي المنحنيات المرسومة لا غيرها."""
+    for seed in range(30):
+        problem = generator(random.Random(seed))
+        assert problem.graph is not None and problem.graph == problem.check["graph"]
+        for expr in stem_curves(problem.stem):
+            f = mp_fn(expr)
+            assert any(
+                all(
+                    abs(f(lo + (hi - lo) * i / 6) - mp_fn(sp.sympify(drawn))(lo + (hi - lo) * i / 6)) < 1e-9
+                    for i in range(1, 6)
+                )
+                for drawn, lo, hi in problem.check.get("curves", ())
+                for lo, hi in [(float(lo), float(hi))]
+            ), (seed, problem.stem)
 
 
 @pytest.mark.parametrize(("lesson", "generator"), ALL, ids=IDS)

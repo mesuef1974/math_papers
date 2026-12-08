@@ -91,6 +91,23 @@ GATE = {
     (G12, "extrema_from_corner_graph"): SLIDE,  # كان dense: كسابقتها
     (G12, "concavity_from_derivative_graph"): SLIDE,  # كان dense: كسابقتها
     (G12, "shape_interval_from_derivative_graph"): SLIDE,  # كان dense: كسابقتها
+    # الثاني عشر ف2، الوحدة 5 (قرار المالك 2026-12-07): السؤال فوق الرسم بسطرين على الأكثر والخيارات قصيرة
+    (G12S2, "semicircle_from_graph"): SLIDE,
+    (G12S2, "area_under_parabola_from_graph"): SLIDE,
+    (G12S2, "area_below_axis_from_graph"): SLIDE,
+    (G12S2, "area_crossing_axis_from_graph"): SLIDE,
+    (G12S2, "area_under_two_functions_from_graph"): SLIDE,
+    (G12S2, "area_between_separate_curves_from_graph"): SLIDE,
+    (G12S2, "area_enclosed_by_two_curves_from_graph"): SLIDE,
+    (G12S2, "area_between_switching_curves_from_graph"): SLIDE,
+    (G12S2, "composite_area_curve_line_axis_from_graph"): SLIDE,
+    (G12S2, "area_by_subtracting_triangle_from_graph"): SLIDE,
+    (G12S2, "volume_under_root_from_graph"): SLIDE,
+    (G12S2, "volume_under_line_from_graph"): SLIDE,
+    (G12S2, "volume_parabola_between_roots_from_graph"): SLIDE,
+    (G12S2, "cone_volume_from_graph"): SLIDE,
+    (G12S2, "net_gain_until_rates_meet_from_graph"): SLIDE,
+    (G12S2, "limited_growth_from_graph"): SLIDE,
 }
 
 # الحصص التي تغيّرت بنودها منذ ما قبل فتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة. سبب كل سطر في
@@ -152,6 +169,24 @@ CHANGED = {
     (G12, "3.5", 1): ("warmup",),  # ت
     (G12, "3.5", 2): ("warmup",),  # ت
     (G12, "3.5", 3): ("warmup",),  # ت
+    # الثاني عشر ف2، الوحدة 5 (قرار المالك 2026-12-07، مقيس على 871acd3): صيغ الرسم لأمثلة 5.2 إلى 5.6 البيانية
+    (G12S2, "5.2", 1): ("formative", "exit"),  # ب وخ
+    (G12S2, "5.2", 2): ("formative", "warmup", "exit"),  # ب وت وخ
+    (G12S2, "5.2", 3): ("warmup", "exit"),  # ت وخ
+    (G12S2, "5.2", 4): ("formative", "warmup"),  # ب وت
+    (G12S2, "5.3", 1): ("formative", "warmup", "exit"),  # ب وت وخ
+    (G12S2, "5.3", 2): ("formative", "warmup", "exit"),  # ب وت وخ
+    (G12S2, "5.3", 3): ("warmup", "exit"),  # ت وخ
+    (G12S2, "5.3", 4): ("formative", "warmup"),  # ب وت
+    (G12S2, "5.4", 1): ("formative", "warmup", "exit"),  # ب وت وخ
+    (G12S2, "5.4", 2): ("formative", "warmup", "exit"),  # ب وت وخ
+    (G12S2, "5.4", 3): ("formative", "warmup", "open"),  # ب وت وف (بنده الموضوعي صار برسم فيتسع فيه)
+    (G12S2, "5.5", 1): ("warmup", "exit"),  # ت وخ (بنود مثالها وسابقه من الدرس 5.4 برسم الرسم أولًا)
+    (G12S2, "5.5", 2): ("warmup",),  # ت
+    (G12S2, "5.5", 5): ("formative",),  # ب
+    (G12S2, "5.6", 3): ("exit",),  # خ
+    (G12S2, "5.6", 4): ("formative", "warmup"),  # ب وت
+    (G12S2, "6.1", 1): ("warmup",),  # ت (استرجاع من درس سابق بصيغة رسم)
 }
 
 # الحصص التي تغيّرت بنودها بلا رسم: صيغة القاطع صارت تُحوَّل للشريحة برموز \sec و\csc في `plain_math` (2026-12-04)،
