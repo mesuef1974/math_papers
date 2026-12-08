@@ -475,15 +475,21 @@ def test_declared_example_passes_t8_and_t9_by_generated_problems(monkeypatch):
     by = {r.code: r for r in _checks(lesson, second)}
     assert by["T8"].status == PASS and by["T9"].status == PASS
     assert "T8" in {r.code for r in blocking_failures(_checks(lesson, first))}
-    t9 = {r.code: r for r in _checks(lesson, last)}["T9"]
-    assert t9.status == FAIL and not any("المثال 3" in d for d in t9.details)
+    # المثالان غير المعلنين بلا صف practice واجبهما مسألة مولّدة (قرار المالك 2026-12-08) فلا ينبّه T9، والمعلن لا يتكرر
+    assert last.generated_homework == (1, 2) and last.homework_generated == (1, 2, 3)
+    assert set(first.generated_homework) == {e.n for e in first.examples} - {3}
+    assert {r.code: r for r in _checks(lesson, last)}["T9"].status == PASS
     _fails(t8_differentiation(replace(second, generated_practice=(1,))))
     # الحقل خارج البصمة ما دام فارغًا: الحصة بلا مثال معلن كما كانت، وحصته تتغير به وحده
     monkeypatch.setitem(GENERATED_PRACTICE, "g12-like", {})
     plain = _unguided(practice=False)[2]
     assert prep_digest(first) == prep_digest(plain[0])
     assert prep_digest(second) != prep_digest(plain[1])
-    assert prep_digest(replace(second, generated_practice=())) == prep_digest(plain[1])
+    # وبلا إعلان يبقى المثال بلا تمرين واجب فواجبه وحده مولّد
+    assert plain[1].generated_homework == (3,)
+    assert prep_digest(replace(second, generated_practice=(), generated_homework=(3,))) == prep_digest(
+        plain[1]
+    )
 
 
 def test_teacher_removed_practice_exercise_leaves_every_list():
@@ -533,6 +539,8 @@ def test_grade10_preps_are_untouched_by_the_practice_field(preps):
         del old["previous_examples"]
         del old["terms"]
         del old["generated_practice"]
+        if not old["generated_homework"]:  # الواجب المولّد (2026-12-08) يغيّر حصصه وحدها
+            del old["generated_homework"]
         text = json.dumps(
             old,
             default=sorted,
@@ -603,6 +611,7 @@ def test_digest_drops_marked_fields_at_their_default_by_one_rule():
         "lesson_title",
         "terms",
         "generated_practice",
+        "generated_homework",
     }
 
 

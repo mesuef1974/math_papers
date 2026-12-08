@@ -18,7 +18,7 @@ from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers import pdf
 from apps.papers.word.builder import CONTENT_CM
 from apps.planning import cover_pack, package_build, selectors, services
-from apps.planning.domain.lesson_package import CLASSWORK, EXIT, QUIZ, TITLES
+from apps.planning.domain.lesson_package import CLASSWORK, EXIT, HOMEWORK, QUIZ, TITLES
 from apps.planning.domain.run_sheet import KEY_NOTE, TITLE, left_out_note, mentioned_kinds, run_sheet
 from apps.planning.run_sheet_word import WIDTHS, run_sheet_docx
 
@@ -26,6 +26,8 @@ pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("loaded_courses", "
 
 LESSON, K = "1.1", 2
 URL = f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/{K}/cover-pack"
+# أوراق الحصة في الحزمة: واجب مثالها الرابع مسألة مولّدة (قرار المالك 2026-12-08) فورقته يذكرها سير الحصة
+HAND_OUTS = [(CLASSWORK, TITLES[CLASSWORK]), (EXIT, TITLES[EXIT]), (HOMEWORK, TITLES[HOMEWORK])]
 PACKAGE_URL = f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/{K}/package"
 # ملفا الحصة بطلب واحد (`api._enqueue_build`): المسار ونطاقه ومهمته ورسالتا البناء الجاري والفشل
 FILES = {
@@ -135,7 +137,7 @@ def test_teachers_own_objective_wording_reaches_the_page_and_the_key():
 def test_teacher_builds_and_downloads_the_cover_pack(teacher_client, rendered):
     before = teacher_client.get(URL).json()
     assert before["status"] == "idle"
-    assert before["sheets"] == [TITLES[CLASSWORK], TITLES[EXIT]]
+    assert before["sheets"] == [title for _, title in HAND_OUTS]
     assert teacher_client.get(f"{URL}/download").status_code == 404
 
     assert teacher_client.post(URL).json()["status"] == "ready"
@@ -148,17 +150,18 @@ def test_teacher_builds_and_downloads_the_cover_pack(teacher_client, rendered):
     assert [n for n in names if n.endswith(".docx")] == [f"سير الحصة {LESSON} الحصة {K}.docx"]
     assert sorted(n for n in names if n.endswith(".pdf") and n != package_build.KEY_NAME) == [
         f"1- {TITLES[CLASSWORK]}.pdf",
-        f"2- {TITLES[EXIT]}.pdf",
+        f"2- {TITLES[HOMEWORK]}.pdf",
+        f"3- {TITLES[EXIT]}.pdf",
     ]
     index = archive.read(cover_pack.INDEX_NAME).decode("utf-8-sig")
     assert any(n.endswith(".pptx") for n in names) or "العرض غير مرفق" in index
     assert not [n for n in names if set(n) & set('<>:"/\\|?*')]
-    # الأوراق ومفتاحها من لقطة باقة الحصة نفسها، والمفتاح للورقتين وحدهما
-    assert [call["package"]["part"] for call in rendered] == ["sheets", "sheets", "key"]
-    assert [s["kind"] for s in rendered[-1]["package"]["sheets"]] == [CLASSWORK, EXIT]
+    # الأوراق ومفتاحها من لقطة باقة الحصة نفسها، والمفتاح لأوراقها الثلاث وحدها
+    assert [call["package"]["part"] for call in rendered] == ["sheets", "sheets", "sheets", "key"]
+    assert [s["kind"] for s in rendered[-1]["package"]["sheets"]] == [CLASSWORK, HOMEWORK, EXIT]
 
     teacher_client.post(URL)
-    assert len(rendered) == 3  # الطلب الثاني لا يعيد البناء
+    assert len(rendered) == 4  # الطلب الثاني لا يعيد البناء
     actions = set(AuditLog.objects.filter(action__startswith="cover.").values_list("action", flat=True))
     assert {"cover.request", "cover.build", "cover.download"} <= actions
     build = AuditLog.objects.get(action="cover.build")
@@ -183,6 +186,7 @@ def test_non_lesson_period_has_its_papers_and_no_deck(teacher_client, rendered):
 
 def test_period_without_sheets_still_builds(teacher_client, rendered, monkeypatch):
     monkeypatch.setattr(cover_pack, "KINDS", ())
+    monkeypatch.setattr(cover_pack, "mentioned_kinds", lambda sheet: ())
     assert teacher_client.post(URL).json()["status"] == "ready"
     names = zipfile.ZipFile(io.BytesIO(teacher_client.get(f"{URL}/download").content)).namelist()
     assert not rendered and package_build.KEY_NAME not in names
@@ -327,17 +331,17 @@ def test_unknown_period_and_missing_worker(teacher_client, monkeypatch):
 
 def test_run_sheet_places_hand_outs_and_examples():
     sheet = selectors.teacher_sheet(GRADE10_SLUG, LESSON, K, _teacher()).sheet
-    run = run_sheet(sheet, [(CLASSWORK, TITLES[CLASSWORK]), (EXIT, TITLES[EXIT])])
+    run = run_sheet(sheet, HAND_OUTS)
     rows = {row.stage: row for row in run.rows}
     assert [row.stage for row in run.rows] == [stage.label for stage in sheet.stages]
     assert sum(row.minutes for row in run.rows) == sheet.minutes
     assert rows["الممارسة المستقلة المتمايزة"].hand_outs == (TITLES[CLASSWORK],)
-    assert rows["التقويم الختامي والغلق"].hand_outs == (TITLES[EXIT],)
+    assert rows["التقويم الختامي والغلق"].hand_outs == (TITLES[EXIT], TITLES[HOMEWORK])
     direct = rows["التعليم المباشر"].tasks
     assert [task.split(" (", 1)[0] for task in direct] == [f"مثال {o.example}" for o in sheet.objectives]
     assert len(run.objectives) == 2 and run.notes == (KEY_NOTE,)
     assert all("\n" not in task and "دور المعلم" not in task for row in run.rows for task in row.tasks)
-    assert run == run_sheet(sheet, [(CLASSWORK, TITLES[CLASSWORK]), (EXIT, TITLES[EXIT])])
+    assert run == run_sheet(sheet, HAND_OUTS)
 
 
 def _pictures(doc) -> int:
@@ -346,7 +350,7 @@ def _pictures(doc) -> int:
 
 def test_run_sheet_word_is_branded_rtl_with_its_graphs():
     sheet = selectors.teacher_sheet(GRADE10_SLUG, LESSON, K, _teacher()).sheet
-    run = run_sheet(sheet, [(CLASSWORK, TITLES[CLASSWORK]), (EXIT, TITLES[EXIT])])
+    run = run_sheet(sheet, HAND_OUTS)
     doc = Document(io.BytesIO(run_sheet_docx(run)))
     # محتوى الوثيقة حتمي (الملف المضغوط وحده يختم وقت الحفظ)
     assert doc.element.xml == Document(io.BytesIO(run_sheet_docx(run))).element.xml

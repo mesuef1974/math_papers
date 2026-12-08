@@ -190,12 +190,15 @@ class _Composer:
         return [*book, *(e for e in extra if e), *self.declared(kind, levels, DIFFERENTIATION_SIZE)]
 
     def homework(self) -> list[Entry]:
+        """تمارين الكتاب، ثم مسألة مولَّدة بالأدنى لكل مثال بقي بلا تمرين واجب (`generated_homework`، قرار المالك
+        2026-12-08)، ثم مسألة لكل مثال معلن."""
         book = self.book(HOMEWORK, self.prep.homework)
         found: list[GeneratedEntry | None] = []
         if self.prep.homework and not book:  # تمارينه كلها محجوبة: مسألة مولَّدة لكل مثال بدلها
-            others = [e for e in self.prep.practice_examples if e.n not in self.prep.generated_practice]
+            others = [e for e in self.prep.practice_examples if e.n not in self.prep.homework_generated]
             found = [self.generated(HOMEWORK, e, LOW_LEVELS) for e in others]
-        return [*book, *(e for e in found if e), *self.declared(HOMEWORK, LOW_LEVELS, 1)]
+        own = [self.generated(HOMEWORK, self.by_n[n], LOW_LEVELS) for n in self.prep.generated_homework]
+        return [*book, *(e for e in (*found, *own) if e), *self.declared(HOMEWORK, LOW_LEVELS, 1)]
 
     def quiz(self) -> list[Entry]:
         measurable = [e for e in self.prep.practice_examples if e.has_generator and not e.conceptual]
@@ -310,7 +313,7 @@ def package_problems(
         CLASSWORK: prep.classwork,
         BASIC: prep.basic or generated,
         ADVANCED: prep.advanced or generated,
-        HOMEWORK: prep.homework or generated,
+        HOMEWORK: prep.homework or prep.homework_generated,
         FORMATIVE: items.formative,
         EXIT: items.exit,
         QUIZ: prep.quiz,

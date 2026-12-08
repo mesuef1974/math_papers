@@ -28,6 +28,7 @@ from .prep import (
     VERBS_BY_DOK,
     PeriodPrep,
     PrepExample,
+    homework_gaps,
     recall_for,
     split_loads,
 )
@@ -252,17 +253,18 @@ def t8_differentiation(prep: PeriodPrep) -> CheckResult:
 
 def t9_homework(prep: PeriodPrep) -> CheckResult:
     """الواجب تمرين واحد لكل مثال (هدف) من أمثلة الحصة، من تمارينه (تنبيه، قرار المالك 2026-11-28)؛ وواجب المثال المعلن
-    مسألة مولّدة في الباقة (`generated_practice`)."""
+    (`generated_practice`) والمثال الذي بقي بلا تمرين واجب وله صيغة (`generated_homework`، قرار المالك 2026-12-08) مسألة
+    مولّدة في الباقة. فالتنبيه لمثال بلا صيغة أو مفاهيمي وحده."""
     problems = []
     allowed = _exercises(prep)
     if any(x not in allowed for x in prep.homework):
         problems.append("واجب من خارج أمثلة الحصة")
-    for e in prep.practice_examples:
-        if e.n in prep.generated_practice:
-            continue
-        if not set(prep.homework) & {x for _, exercises in e.all_rows for x in exercises}:
-            problems.append(f"المثال {e.n}: بلا واجب")
-    if len(prep.homework) + len(prep.generated_practice) > len(prep.practice_examples):
+    gaps = homework_gaps(prep.practice_examples, prep.homework)
+    measurable = {e.n for e in prep.practice_examples if e.has_generator and not e.conceptual}
+    if stray := [n for n in prep.generated_homework if n not in gaps or n not in measurable]:
+        problems.append(f"واجب مولّد لمثال له تمرين واجب أو بلا صيغة {stray}")
+    problems += [f"المثال {n}: بلا واجب" for n in gaps if n not in prep.homework_generated]
+    if len(prep.homework) + len(prep.homework_generated) > len(prep.practice_examples):
         problems.append(f"الواجب {len(prep.homework)} أكثر من تمرين لكل هدف")
     return _result("T9", problems)
 
