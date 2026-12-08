@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import type { Graph } from "@/stores/papers";
-import { ROTATION_AXIS, TICKS } from "@/utils/graphTicks";
+import { ROTATION_AXIS, rotationLayout, TICKS } from "@/utils/graphTicks";
 import { TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "@/utils/triangleLayout";
 
 // رسم متجه بأسلوب الكتاب: شبكة على الأعداد الصحيحة، محوران بسهمين، نقاط مفتوحة ومغلقة.
@@ -25,14 +25,17 @@ const label = computed(() => {
 const view = computed(() => {
   const [xMin, xMax, yMin, yMax] = props.graph.window;
   const UNIT = props.compact ? 17 : 26; // خيارات الرسوم أصغر حتى يتسع خياران في السطر
-  const sx = (v: number) => PAD + (v - xMin) * UNIT;
-  const sy = (v: number) => PAD + (yMax - v) * UNIT;
+  // تتسع الصورة لتسمية محور الدوران خارج الشبكة (rotationLayout)، وكل الإحداثيات تُزاح بما زاد يسارًا وأعلى
+  const layout = rotationLayout(props.graph.window, props.graph.axes ?? [], props.compact, UNIT, PAD);
+  const [dx, dy] = layout.shift;
+  const sx = (v: number) => PAD + dx + (v - xMin) * UNIT;
+  const sy = (v: number) => PAD + dy + (yMax - v) * UNIT;
   const step = Math.max(xMax - xMin, yMax - yMin) > 12 ? 2 : 1;
   const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
   const path = (points: number[][]) => points.map(([px, py], i) => `${i ? "L" : "M"}${sx(px).toFixed(1)},${sy(py).toFixed(1)}`).join("");
   return {
-    width: (xMax - xMin) * UNIT + PAD * 2,
-    height: (yMax - yMin) * UNIT + PAD * 2,
+    width: layout.width,
+    height: layout.height,
     xs: range(xMin, xMax),
     ys: range(yMin, yMax),
     xTicks: range(xMin, xMax).filter((v) => v !== 0 && v % step === 0 && v !== xMax && v !== xMin),
@@ -48,12 +51,13 @@ const view = computed(() => {
     lines: props.graph.lines.map(path),
     // مضلع مغلق: آخر نقطة هي الأولى، فيُغلق المسار بـ z
     regions: (props.graph.regions ?? []).map((region) => `${path(region)}z`),
-    // محور الدوران: خط شرطة ونقطة على عرض النافذة أو ارتفاعها، وتسميته عند طرفه (كما في graph_png.py)
-    axes: (props.graph.axes ?? []).map(([kind, at, text]) =>
+    // محور الدوران: خط شرطة ونقطة على عرض النافذة أو ارتفاعها (كما في graph_png.py)، وتسمياته خارج الشبكة من التخطيط
+    axes: (props.graph.axes ?? []).map(([kind, at]) =>
       kind === "y"
-        ? { text, x1: sx(xMin), x2: sx(xMax), y1: sy(at), y2: sy(at), lx: sx(xMax) - 4, ly: sy(at) - 5, anchor: "end" }
-        : { text, x1: sx(at), x2: sx(at), y1: sy(yMin), y2: sy(yMax), lx: sx(at) + 5, ly: sy(yMax) + (props.compact ? TICKS.compact : TICKS.normal).size + 3, anchor: "start" },
+        ? { x1: sx(xMin), x2: sx(xMax), y1: sy(at), y2: sy(at) }
+        : { x1: sx(at), x2: sx(at), y1: sy(yMin), y2: sy(yMax) },
     ),
+    labels: layout.labels,
   };
 });
 
@@ -255,7 +259,7 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
         :class="closed ? 'dot closed' : 'dot open'"
       />
       <g class="rotation-labels" :font-size="view.tick.size">
-        <text v-for="(axis, i) in view.axes" :key="`rl${i}`" :x="axis.lx" :y="axis.ly" :text-anchor="axis.anchor">{{ axis.text }}</text>
+        <text v-for="(item, i) in view.labels" :key="`rl${i}`" :x="item.x" :y="item.baseline" :text-anchor="item.anchor">{{ item.text }}</text>
       </g>
     </svg>
     <figcaption v-if="!compact && graph.label" class="caption">

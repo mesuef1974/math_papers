@@ -1366,9 +1366,11 @@ def test_two_regions_on_both_sides_of_a_meeting_point():
 
 
 def test_axis_is_horizontal_or_vertical_with_a_short_label():
-    graph = Graph(WINDOW).add_axis("y", -2).add_axis("x", 1.5).add_axis("y", 0, "y = 0")
-    assert graph.axes == [("y", -2.0, "y = −2"), ("x", 1.5, "x = 1.5"), ("y", 0.0, "y = 0")]
-    assert graph.as_dict()["axes"] == [["y", -2.0, "y = −2"], ["x", 1.5, "x = 1.5"], ["y", 0.0, "y = 0"]]
+    graph = Graph(WINDOW).add_axis("y", -2)
+    assert graph.axes == [("y", -2.0, "y = −2")]
+    assert graph.as_dict()["axes"] == [["y", -2.0, "y = −2"]]
+    assert Graph(WINDOW).add_axis("x", 1.5).axes == [("x", 1.5, "x = 1.5")]
+    assert Graph(WINDOW).add_axis("y", 0, "y = 0").axes == [("y", 0.0, "y = 0")]
 
 
 @pytest.mark.parametrize(
@@ -1399,11 +1401,29 @@ def test_as_dict_has_the_new_keys_only_when_used():
     assert "regions" not in Graph(WINDOW).add_axis("y", 1).as_dict()
 
 
-def _px(compact: bool, px: float, py: float) -> tuple[float, float]:
+def _px(compact: bool, px: float, py: float, shift: tuple[float, float] = (0, 0)) -> tuple[float, float]:
     unit = COMPACT_UNIT if compact else 26
     return (
-        (graph_png.PAD + (px - WINDOW.x_min) * unit) * K,
-        (graph_png.PAD + (WINDOW.y_max - py) * unit) * K,
+        (graph_png.PAD + shift[0] + (px - WINDOW.x_min) * unit) * K,
+        (graph_png.PAD + shift[1] + (WINDOW.y_max - py) * unit) * K,
+    )
+
+
+def _shift(graph: dict, compact: bool) -> tuple[float, float]:
+    return graph_png.rotation_layout(graph, compact)["shift"]
+
+
+def _level_at(png: bytes, point: tuple[float, float]) -> int:
+    raw, stride = pixels(png)
+    return raw[round(point[1]) * stride + 1 + round(point[0])]
+
+
+def _dark_in(png: bytes, box: tuple[float, float, float, float]) -> int:
+    """عدد البكسلات الداكنة في صندوق ببكسل CSS."""
+    raw, stride = pixels(png)
+    left, top, right, bottom = (round(v * K) for v in box)
+    return sum(
+        raw[row * stride + 1 + col] < 128 for row in range(top, bottom + 1) for col in range(left, right + 1)
     )
 
 
@@ -1428,27 +1448,19 @@ def test_word_png_shades_the_region_and_nothing_outside_it(compact):
 
 
 @pytest.mark.parametrize("compact", [False, True])
-def test_word_png_draws_the_rotation_axis_at_its_value_with_its_label(compact):
+@pytest.mark.parametrize(("kind", "at"), [("y", -2.5), ("x", 2.5)])
+def test_word_png_draws_the_rotation_axis_at_its_value_with_its_label(compact, kind, at):
     plain = Graph(WINDOW, label="").as_dict()
-    with_axis = Graph(WINDOW, label="").add_axis("y", -2.5).add_axis("x", 2.5).as_dict()
+    with_axis = Graph(WINDOW, label="").add_axis(kind, at).as_dict()
     png = render_graph(with_axis, compact)[0]
     base = render_graph(plain, compact)[0]
-    # على الخط الأفقي y = −2.5 (بين خطي الشبكة) وعلى الرأسي x = 2.5 حبر داكن، وبلا محور لا شيء
-    assert _dark_runs(png, compact, "y", -2.5) and not _dark_runs(base, compact, "y", -2.5)
-    assert _dark_runs(png, compact, "x", 2.5) and not _dark_runs(base, compact, "x", 2.5)
-    assert _level(png, compact, -3.5, -2.2) == 255  # لا يتعدى سمكه
-
-    # التسمية حاضرة: بالمحور نفسه وتسمية فارغة يختلف جوار الخط الأفقي من طرفه الأيمن
-    unlabeled = render_graph({**with_axis, "axes": [["y", -2.5, ""], ["x", 2.5, ""]]}, compact)[0]
-    raw, stride = pixels(png)
-    other, _ = pixels(unlabeled)
-    x0, y0 = _px(compact, 5, -2.5)
-    box = [
-        (row, col)
-        for row in range(round(y0 - 14 * K), round(y0 - 5 * K))
-        for col in range(round(x0 - 60 * K), round(x0 - 4 * K))
-    ]
-    assert sum(raw[r * stride + 1 + c] != other[r * stride + 1 + c] for r, c in box) > 30
+    shift = _shift(with_axis, compact)
+    # على الخط (بين خطي الشبكة) حبر داكن، وبلا محور لا شيء
+    assert _dark_runs(png, compact, kind, at, shift) and not _dark_runs(base, compact, kind, at)
+    if kind == "y":
+        assert _level_at(png, _px(compact, -3.5, at + 0.3, shift)) == 255  # لا يتعدى سمكه
+    (label,) = graph_png.rotation_layout(with_axis, compact)["labels"]
+    assert _dark_in(png, label["box"]) > 30  # التسمية مرسومة
 
 
 def test_region_and_axis_pass_through_the_graph_schema_only_when_present():
@@ -1462,13 +1474,15 @@ def test_region_and_axis_pass_through_the_graph_schema_only_when_present():
     assert out["regions"] == drawn["regions"] and out["axes"] == drawn["axes"]
 
 
-def _dark_runs(png: bytes, compact: bool, kind: str, at: float) -> list[float]:
+def _dark_runs(
+    png: bytes, compact: bool, kind: str, at: float, shift: tuple[float, float] = (0, 0)
+) -> list[float]:
     """أطوال القطع الداكنة (ببكسل CSS) على خط محور الدوران بين 0.5 و4.5 من الآخر: بعيدًا عن المحورين الإحداثيين."""
     raw, stride = pixels(png)
     start, end = (
-        (_px(compact, 0.5, at), _px(compact, 4.5, at))
+        (_px(compact, 0.5, at, shift), _px(compact, 4.5, at, shift))
         if kind == "y"
-        else (_px(compact, at, 0.5), _px(compact, at, 4.5))
+        else (_px(compact, at, 0.5, shift), _px(compact, at, 4.5, shift))
     )
     steps = round(max(abs(end[0] - start[0]), abs(end[1] - start[1])))
     dark = []
@@ -1490,8 +1504,9 @@ def _dark_runs(png: bytes, compact: bool, kind: str, at: float) -> list[float]:
 @pytest.mark.parametrize(("kind", "at"), [("y", -2.5), ("x", 2.5)])
 def test_word_png_rotation_axis_is_dash_dot_unlike_a_curve(compact, kind, at):
     """قرار المالك 2026-12-08: شرطة ونقطة بنمط `ROTATION_DASH`، فلا يُخلط بمنحنى مصمت ولا بالمساعد المتقطع."""
-    png = render_graph(Graph(WINDOW, label="").add_axis(kind, at).as_dict(), compact)[0]
-    runs = _dark_runs(png, compact, kind, at)
+    drawn = Graph(WINDOW, label="").add_axis(kind, at).as_dict()
+    png = render_graph(drawn, compact)[0]
+    runs = _dark_runs(png, compact, kind, at, _shift(drawn, compact))
     long, dot, gap = graph_png.ROTATION_DASH[0], graph_png.ROTATION_DASH[2], graph_png.ROTATION_DASH[1]
     width = graph_png.ROTATION_AXIS
     dashes = [r for r in runs if abs(r - (long + width)) <= 1.5]
@@ -1502,26 +1517,147 @@ def test_word_png_rotation_axis_is_dash_dot_unlike_a_curve(compact, kind, at):
 
 
 @pytest.mark.parametrize("compact", [False, True])
-def test_word_png_rotation_axis_passes_under_the_axis_numbers(compact):
+@pytest.mark.parametrize(("kind", "at", "value"), [("y", -2.0, "-2"), ("x", 3.0, "3")])
+def test_word_png_rotation_axis_passes_under_the_axis_numbers(compact, kind, at, value):
     """المحور عند قيمة صحيحة يمر تحت رقمها على المحور الإحداثي (هالة الرقم فوقه) فلا يشطبه."""
-    plain = render_graph(Graph(WINDOW, label="").as_dict(), compact)[0]
-    drawn = render_graph(
-        {**Graph(WINDOW, label="").as_dict(), "axes": [["y", -2.0, ""], ["x", 3.0, ""]]}, compact
-    )[0]
-    before, stride = pixels(plain)
-    after, _ = pixels(drawn)
+    plain_graph = Graph(WINDOW, label="").as_dict()
+    drawn_graph = {**plain_graph, "axes": [[kind, at, ""]]}  # بلا تسمية فتبقى أبعاد الصورة
+    before, stride = pixels(render_graph(plain_graph, compact)[0])
+    after, _ = pixels(render_graph(drawn_graph, compact)[0])
     digit, below, beside = graph_png.TICK_LAYOUT[compact]
     size = digit * K
     origin = _px(compact, 0, 0)
-    for value, x0, baseline, anchor in (
-        ("-2", origin[0] - beside * K, _px(compact, 0, -2)[1] + 4 * K, "end"),
-        ("3", _px(compact, 3, 0)[0], origin[1] + below * K, "middle"),
-    ):
-        left, top, right, bottom = graph_png.text_box(value, x0, baseline, size, anchor)
-        changed = [
-            (row, col)
-            for row in range(round(top) + 1, round(bottom) - 1)
-            for col in range(round(left) + 1, round(right) - 1)
-            if before[row * stride + 1 + col] != after[row * stride + 1 + col]
-        ]
-        assert not changed, (value, len(changed))
+    x0, baseline, anchor = (
+        (origin[0] - beside * K, _px(compact, 0, -2)[1] + 4 * K, "end")
+        if kind == "y"
+        else (_px(compact, 3, 0)[0], origin[1] + below * K, "middle")
+    )
+    left, top, right, bottom = graph_png.text_box(value, x0, baseline, size, anchor)
+    changed = [
+        (row, col)
+        for row in range(round(top) + 1, round(bottom) - 1)
+        for col in range(round(left) + 1, round(right) - 1)
+        if before[row * stride + 1 + col] != after[row * stride + 1 + col]
+    ]
+    assert not changed, (value, len(changed))
+
+
+# ---- تسمية محور الدوران خارج الشبكة (متابعة #348) ----
+
+LABEL_CASES = [
+    ("y", 2.0),  # داخل النافذة
+    ("x", 2.0),
+    ("y", 5.0),  # x_max و y_max
+    ("x", 5.0),
+    ("y", -5.0),  # y_min
+    ("x", -5.0),  # x_min
+    ("y", 0.0),  # على المحور الإحداثي
+    ("x", 0.0),
+    ("y", 1.0),  # قرب المحور
+    ("x", -1.0),
+]
+
+
+def _obstacles(compact: bool, shift: tuple[float, float]) -> list[tuple[float, float, float, float]]:
+    """سهما المحورين واسماهما ببكسل CSS كما تضعها render_graph (من الشيفرة لا من rotation_layout)."""
+    unit = COMPACT_UNIT if compact else 26
+    sx = lambda v: graph_png.PAD + shift[0] + (v - WINDOW.x_min) * unit  # noqa: E731
+    sy = lambda v: graph_png.PAD + shift[1] + (WINDOW.y_max - v) * unit  # noqa: E731
+    above, below, width = graph_png.AXIS_NAME_ABOVE, graph_png.AXIS_NAME_BELOW, graph_png.AXIS_NAME_WIDTH
+    return [
+        (sx(5), sy(0) - 4.5, sx(5) + 10, sy(0) + 4.5),  # رأس سهم x إلى sx(x_max) + 10
+        (sx(5) + 6, sy(0) - 8 - above, sx(5) + 6 + width, sy(0) - 8 + below),  # اسم x
+        (sx(0) - 4.5, sy(5) - 10, sx(0) + 4.5, sy(5)),  # رأس سهم y إلى sy(y_max) − 10
+        (sx(0) + 8, sy(5) - 4 - above, sx(0) + 8 + width, sy(5) - 4 + below),  # اسم y
+    ]
+
+
+def _separated(a, b, gap: float) -> bool:
+    eps = 1e-9
+    return (
+        a[2] + gap <= b[0] + eps
+        or b[2] + gap <= a[0] + eps
+        or a[3] + gap <= b[1] + eps
+        or b[3] + gap <= a[1] + eps
+    )
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize(("kind", "at"), LABEL_CASES)
+def test_word_png_rotation_label_sits_outside_the_grid_inside_the_image(compact, kind, at):
+    graph = Graph(WINDOW, label="").add_axis(kind, at).as_dict()
+    png, width, height = render_graph(graph, compact)
+    layout = graph_png.rotation_layout(graph, compact)
+    assert (width, height) == (layout["width"], layout["height"])
+    shift = layout["shift"]
+    (label,) = layout["labels"]
+    digit = graph_png.TICK_LAYOUT[compact][0]
+    # صندوق الهالة الذي يمحوه Canvas.text فعلًا، ثم الصندوق المحجوز الذي يحويه
+    halo = graph_png.text_box(label["text"], label["x"], label["baseline"], digit, label["anchor"])
+    box = label["box"]
+    eps = 1e-6
+    assert (
+        box[0] <= halo[0] + eps
+        and box[1] <= halo[1] + eps
+        and halo[2] <= box[2] + eps
+        and halo[3] <= box[3] + eps
+    )
+    # داخل الصورة بهامش، وخارج صندوق الشبكة بفجوة، وبعيد عن سهمي المحورين واسميهما بالفجوة نفسها
+    gap = graph_png.ROTATION_LABEL_GAP
+    assert box[0] >= 0 and box[1] >= 0 and box[2] <= width and box[3] <= height
+    unit = COMPACT_UNIT if compact else 26
+    grid = (
+        graph_png.PAD + shift[0],
+        graph_png.PAD + shift[1],
+        graph_png.PAD + shift[0] + 10 * unit,
+        graph_png.PAD + shift[1] + 10 * unit,
+    )
+    assert _separated(box, grid, gap)
+    for obstacle in _obstacles(compact, shift):
+        assert _separated(box, obstacle, gap), (box, obstacle)
+    assert _dark_in(png, box) > 30  # التسمية مرسومة
+    # القاعدة: الأفقي يمين الشبكة بمنتصفه الرأسي على الخط، والرأسي فوقها بمنتصفه الأفقي على الخط (قبل أي إزاحة عن السهمين)
+    if kind == "y" and at in (2.0, -5.0):
+        assert box[0] == grid[2] + gap
+        assert (box[1] + box[3]) / 2 == pytest.approx(graph_png.PAD + shift[1] + (5 - at) * unit)
+    if kind == "x" and at == 2.0 and not compact:  # في المصغّر يقارب اسم المحور y فيُزاح أعلى
+        assert box[3] == grid[1] - gap
+        assert (box[0] + box[2]) / 2 == pytest.approx(graph_png.PAD + shift[0] + (at + 5) * unit)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_rotation_label_never_touches_the_curve_or_region_near_the_edge(compact):
+    """الدوران حول y = 0 ومنطقة تنتهي عند x = 4 في نافذة x_max = 5: لا هالة تغطي حد المنطقة ولا المنحنى."""
+    graph = Graph(WINDOW, label="").add_region(x, 0, 1, 4).add_curve(x, 0, 4).add_axis("y", 0)
+    png = render_graph(graph.as_dict(), compact)[0]
+    plain = render_graph(
+        Graph(WINDOW, label="").add_region(x, 0, 1, 4).add_curve(x, 0, 4).as_dict(), compact
+    )[0]
+    shift = _shift(graph.as_dict(), compact)
+    raw, stride = pixels(png)
+    base, base_stride = pixels(plain)
+    for px, py in ((4, 4), (3.5, 3.5), (4, 2), (3.9, 0)):
+        cx, cy = _px(compact, px, py, shift)
+        bx, by = _px(compact, px, py)
+        assert raw[round(cy) * stride + 1 + round(cx)] == base[round(by) * base_stride + 1 + round(bx)]
+
+
+def test_second_rotation_axis_is_rejected_in_arabic():
+    graph = Graph(WINDOW).add_axis("y", 1)
+    with pytest.raises(ValueError, match="[؀-ۿ]"):
+        graph.add_axis("x", 1)
+    assert graph.axes == [("y", 1.0, "y = 1")]
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_graph_without_a_rotation_axis_keeps_its_size(compact):
+    plain = Graph(WINDOW).add_curve(x, -2, 2).as_dict()
+    unit = COMPACT_UNIT if compact else 26
+    layout = graph_png.rotation_layout(plain, compact)
+    assert (layout["width"], layout["height"], layout["shift"], layout["labels"]) == (
+        10 * unit + 44,
+        10 * unit + 44,
+        (0, 0),
+        [],
+    )
+    assert render_graph(plain, compact)[1:] == (10 * unit + 44, 10 * unit + 44)
