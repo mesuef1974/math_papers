@@ -460,7 +460,8 @@ def prep_sheet(
         ),
         basic=_track(prep, prep.basic),
         advanced=_track(prep, prep.advanced),
-        named_sheets=(BASIC, ADVANCED, HOMEWORK) if prep.generated_practice else (),
+        named_sheets=((BASIC, ADVANCED) if prep.generated_practice else ())
+        + ((HOMEWORK,) if prep.homework_generated else ()),
         quiz="، ".join(map(str, prep.quiz)),
         stages=tuple(
             StageRow(s.name, STAGE_LABELS[s.name], s.minutes, titles.get(s.strategy or "", ""))

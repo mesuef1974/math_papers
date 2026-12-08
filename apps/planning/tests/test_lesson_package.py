@@ -41,7 +41,7 @@ UNCHANGED = [
         GRADE10_SLUG,
         "1.1",
         2,
-        "86093e14e46e53d7b92f1331171c14a8d2883928a29857d95697a71f735c0d2c",  # pragma: allowlist secret
+        "e36bf67d8a7e439f969e68712dd29532cbc3553704bfcaa3814a01c0ac5e8526",  # pragma: allowlist secret
     ),
     (
         GRADE10_SLUG,
@@ -53,7 +53,7 @@ UNCHANGED = [
         GRADE10_SLUG,
         "2.2",
         2,
-        "9334b5fa84d8596c2f490106b1e233c39e29267181822ee627c9db0d1ca4319a",  # pragma: allowlist secret
+        "eb1c0e97e76a5cb687794e5f9aaf17318283951caae389830cb27aa7647bec23",  # pragma: allowlist secret
     ),
     (
         G12,
