@@ -333,6 +333,8 @@ DOT_RADIUS = 5.1  # نقطة مغلقة: نصف قطرها 4.2 وحدّها 0.9
 LABEL_CLEAR = 2  # أدنى فجوة بين صندوق تسمية وأي شيء
 LABEL_GAP = 3  # فجوة التسمية عن نقطتها أو قوسها
 LABEL_RINGS = (0, 8)  # أنصاف أقطار المحاولة: الحلقة القريبة ثم الأبعد
+ANGLE_RINGS = (0, 8, 16, 24)  # حلقات تسمية القوس على اتجاه واحد
+ANGLE_TURNS = 6  # أقصى دوران لاتجاه تسمية القوس عن منصّفه (× 10 درجات)
 LABEL_DIRECTIONS = 16  # اتجاهات المرشحين حول النقطة
 
 
@@ -473,9 +475,10 @@ def _place_labels(
         w, h = _label_size(text, digit)
         middle = start + (end - start) % 360 / 2
         found = None
-        for ring in LABEL_RINGS:
-            for turn in range(0, 19):
-                for sign in (1, -1) if turn else (1,):
+        # الأقرب إلى المنصّف أولًا: حلقاته البعيدة قبل الدوران عنه، والدوران بحد ANGLE_TURNS فلا تبتعد التسمية عن قوسها
+        for turn in range(ANGLE_TURNS + 1):
+            for sign in (1, -1) if turn else (1,):
+                for ring in ANGLE_RINGS:
                     heading = math.radians(middle + sign * turn * 10)
                     dx, dy = math.cos(heading), -math.sin(heading)
                     box = around(center[0], center[1], dx, dy, arc_px + LABEL_GAP + ring, w, h)

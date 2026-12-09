@@ -74,6 +74,20 @@ def de_moivre() -> Graph:  # 7.4 مثال 1: نقطة وقوس سعتها
     return g.add_angle((0, 0), 0, 146.31, "θ")
 
 
+def polar_third_quadrant() -> Graph:  # نقطة في الربع الثالث وقوس سعتها أكبر من 180°
+    g = _graph()
+    g.add_segment((0, 0), (-3, -2))
+    _point(g, -3, -2, "-3-2i")
+    return g.add_angle((0, 0), 0, 213.69, "θ")
+
+
+def polar_fourth_quadrant() -> Graph:  # نقطة في الربع الرابع وقوس سعتها 326°
+    g = _graph()
+    g.add_segment((0, 0), (3, -2))
+    _point(g, 3, -2, "3-2i")
+    return g.add_angle((0, 0), 0, 326.31, "θ")
+
+
 def negative_root() -> Graph:  # 7.4 مثال 4: جذور على دائرة مركزها الأصل
     g = _graph().add_circle((0, 0), 2)
     r = math.sqrt(2)
@@ -104,6 +118,8 @@ BUILDERS = {
     "polar": polar,
     "product": product,
     "de_moivre": de_moivre,
+    "polar_third_quadrant": polar_third_quadrant,
+    "polar_fourth_quadrant": polar_fourth_quadrant,
     "negative_root": negative_root,
     "six_roots": six_roots,
 }

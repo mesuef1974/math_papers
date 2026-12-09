@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import type { Graph } from "@/stores/papers";
-import { arcPoints, arrowHead as segmentHead, ROTATION_AXIS, rotationLayout, SEGMENTS, TICKS } from "@/utils/graphTicks";
+import { arcPoints, arrowHead as segmentHead, labelParts, ROTATION_AXIS, rotationLayout, SEGMENTS, SUBSCRIPT, TICKS } from "@/utils/graphTicks";
 import { TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "@/utils/triangleLayout";
 
 // رسم متجه بأسلوب الكتاب: شبكة على الأعداد الصحيحة، محوران بسهمين، نقاط مفتوحة ومغلقة.
@@ -311,8 +311,8 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       />
       <g class="rotation-labels" :font-size="view.tick.size">
         <text v-for="(item, i) in view.labels" :key="`rl${i}`" :x="item.x" :y="item.baseline" :text-anchor="item.anchor">{{ item.text }}</text>
-        <text v-for="(item, i) in view.dotLabels" :key="`dl${i}`" class="dot-label" :x="item.x" :y="item.baseline" :text-anchor="item.anchor">{{ item.text }}</text>
-        <text v-for="(item, i) in view.angleLabels" :key="`al${i}`" class="angle-mark" :x="item.x" :y="item.baseline" :text-anchor="item.anchor">{{ item.text }}</text>
+        <text v-for="(item, i) in view.dotLabels" :key="`dl${i}`" class="dot-label" :x="item.x" :y="item.baseline" :text-anchor="item.anchor"><tspan v-for="(part, k) in labelParts(item.text)" :key="k" :class="part.greek ? 'greek' : undefined" :font-size="part.sub ? view.tick.size * SUBSCRIPT.scale : undefined" :dy="part.dy ? `${part.dy}em` : undefined">{{ part.text }}</tspan></text>
+        <text v-for="(item, i) in view.angleLabels" :key="`al${i}`" class="angle-mark" :x="item.x" :y="item.baseline" :text-anchor="item.anchor"><tspan v-for="(part, k) in labelParts(item.text)" :key="k" :class="part.greek ? 'greek' : undefined" :font-size="part.sub ? view.tick.size * SUBSCRIPT.scale : undefined" :dy="part.dy ? `${part.dy}em` : undefined">{{ part.text }}</tspan></text>
       </g>
     </svg>
     <figcaption v-if="!compact && graph.label" class="caption">
@@ -419,6 +419,11 @@ svg {
 }
 .segment-head {
   fill: currentColor;
+}
+/* θ في KaTeX_Math المائل (ليست في KaTeX_Main)، من الحزمة المضمَّنة نفسها */
+.greek {
+  font-family: "KaTeX_Math", var(--font-math);
+  font-style: italic;
 }
 .rotation-labels text {
   fill: currentColor;

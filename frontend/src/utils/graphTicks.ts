@@ -131,6 +131,8 @@ export const SEGMENTS = {
   clear: 2,
   gap: 3,
   rings: [0, 8] as readonly number[],
+  angleRings: [0, 8, 16, 24] as readonly number[],
+  angleTurns: 6,
   directions: 16,
   arcStep: 5,
 };
@@ -154,7 +156,34 @@ export interface PlacedLabel {
   size: number;
 }
 
-export const angleSpan = (start: number, end: number): number => {
+// الرقمان السفليان ₁ ₂ ليسا في KaTeX_Main (حزمة الخط المضمَّنة)، فيُكتبان رقمين عاديين مصغّرين منزَّلين في tspan بدل خط
+// الجهاز؛ وθ ليست في KaTeX_Main بل في KaTeX_Math المائل (من katex.min.css نفسه) فتأخذ صنف greek وخطه. dy بوحدة em يُنزل
+// الرقم ثم يعيد ما بعده إلى الخط الأساسي.
+const SUBSCRIPTS: Record<string, string> = { "₁": "1", "₂": "2" };
+export const SUBSCRIPT = { scale: 0.7, drop: 0.25 };
+export interface LabelPart {
+  text: string;
+  sub: boolean;
+  greek: boolean;
+  dy: number;
+}
+export function labelParts(text: string): LabelPart[] {
+  const parts: LabelPart[] = [];
+  let was = false;
+  for (const char of Array.from(text)) {
+    const sub = char in SUBSCRIPTS;
+    const greek = char === "θ";
+    const dy = sub !== was ? (sub ? SUBSCRIPT.drop : -SUBSCRIPT.drop) : 0;
+    const last = parts[parts.length - 1];
+    const shown = sub ? SUBSCRIPTS[char] : char;
+    if (last && !greek && !last.greek && last.sub === sub && dy === 0) last.text += shown;
+    else parts.push({ text: shown, sub, greek, dy });
+    was = sub;
+  }
+  return parts;
+}
+
+export const angleSpan =(start: number, end: number): number => {
   const span = (((end - start) % 360) + 360) % 360;
   return span < 1e-9 || span > 360 - 1e-9 ? 0 : span;
 };
@@ -333,9 +362,10 @@ function placeLabels(
     const [w, h] = size(text);
     const middle = start + ((((end - start) % 360) + 360) % 360) / 2;
     let found: LabelBox | null = null;
-    for (const ring of SEGMENTS.rings) {
-      for (let turn = 0; turn <= 18 && !found; turn++)
-        for (const sign of turn ? [1, -1] : [1]) {
+    // الأقرب إلى المنصّف أولًا: حلقاته البعيدة قبل الدوران عنه، بحد angleTurns (نظير ANGLE_TURNS وANGLE_RINGS)
+    for (let turn = 0; turn <= SEGMENTS.angleTurns && !found; turn++)
+      for (const sign of turn ? [1, -1] : [1]) {
+        for (const ring of SEGMENTS.angleRings) {
           const heading = ((middle + sign * turn * 10) * Math.PI) / 180;
           const box = around(arcs[index].center[0], arcs[index].center[1], Math.cos(heading), -Math.sin(heading), arcs[index].radius + SEGMENTS.gap + ring, w, h);
           if (free(box)) {
@@ -343,8 +373,8 @@ function placeLabels(
             break;
           }
         }
-      if (found) break;
-    }
+        if (found) break;
+      }
     if (!found) throw new Error(`لا موضع خالٍ لتسمية الزاوية ${text}`);
     placed.push(found);
     angles.push(item(text, found));

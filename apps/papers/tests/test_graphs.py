@@ -2077,6 +2077,34 @@ def test_label_fixture_is_the_one_the_frontend_tests_read():
     assert json.loads(LABEL_FIXTURE.read_text(encoding="utf-8")) == expected
 
 
+def test_arcs_at_one_vertex_have_distinct_radii_and_each_label_stays_near_its_own_arc():
+    d = graph_scenes.BUILDERS["product"]().as_dict()
+    radii = [angle[5] for angle in d["angles"]]
+    assert radii[0] > radii[1] > 0 and radii[0] - radii[1] == pytest.approx(graph_module.ANGLE_STEP)
+    for compact in (False, True):
+        layout = graph_png.rotation_layout(d, compact)
+        unit = COMPACT_UNIT if compact else 26
+        dx, dy = layout["shift"]
+        for angle, label in zip(d["angles"], layout["angle_labels"], strict=True):
+            vx, vy, start, end, _, radius = angle
+            cx, cy = (label["box"][0] + label["box"][2]) / 2, (label["box"][1] + label["box"][3]) / 2
+            ox, oy = graph_png.PAD + dx + (vx + 5) * unit, graph_png.PAD + dy + (5 - vy) * unit
+            heading = math.degrees(math.atan2(oy - cy, cx - ox))
+            middle = start + (end - start) % 360 / 2
+            assert abs((heading - middle + 180) % 360 - 180) <= graph_png.ANGLE_TURNS * 10 + 5, (
+                compact,
+                label["text"],
+            )
+            assert math.hypot(cx - ox, cy - oy) < radius * unit + 60  # قرب قوسها لا بعده
+
+
+@pytest.mark.parametrize("name", ["polar_third_quadrant", "polar_fourth_quadrant"])
+def test_arcs_wider_than_a_half_turn_keep_their_point_segment_and_label(name):
+    d = graph_scenes.BUILDERS[name]().as_dict()
+    assert d["angles"][0][3] > 180 and d["dot_labels"] and d["segments"]
+    assert math.hypot(*d["segments"][0][2:4]) > 2 * d["angles"][0][5]
+
+
 def test_new_keys_pass_through_the_graph_schema_and_the_old_graph_is_unchanged():
     from apps.papers.api import GraphOut
 
@@ -2095,6 +2123,9 @@ def test_new_keys_pass_through_the_graph_schema_and_the_old_graph_is_unchanged()
         {**drawn, "dot_labels": [[2, 3, "é"]]},  # محرف لا يُرسم
         {**drawn, "angles": [[0, 0, 0, 56.31, "θ", 0]]},  # نصف قطر صفري
         {**drawn, "dot_labels": [[2, 3, "z₁"]] * 60},  # لا موضع خالٍ لكل هذه التسميات
+        {**drawn, "segments": [[1, 1, 1, 1, False, False]]},  # قطعة صفرية: قسمة على صفر في العارض لولا الفحص
+        {**drawn, "segments": [[0, 0, 9, 9, False, False]]},  # خارج النافذة
+        {**drawn, "angles": [[0, 0, 5, 5, "θ", 0.5]]},  # قوس صفري
     ):
         with pytest.raises(ValueError, match="[؀-ۿ]"):
             GraphOut.model_validate(bad)

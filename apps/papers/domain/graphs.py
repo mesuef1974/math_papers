@@ -39,6 +39,7 @@ class Window:
 ARC_STEP = 5  # أقصى درجات بين عيّنتين متجاورتين في قوس الزاوية
 ANGLE_RADIUS = 0.9  # أكبر نصف قطر لقوس زاوية بوحدات الشبكة
 ANGLE_RADIUS_MIN = 0.25  # أصغر نصف قطر يُرسم: دونه لا يُقرأ القوس
+ANGLE_STEP = 0.25  # ما ينقصه نصف قطر كل قوس تالٍ عند الرأس نفسه
 
 
 def angle_span(start_deg: float, end_deg: float) -> float:
@@ -274,7 +275,12 @@ class Graph:
         if self.dot_labels:
             data["dot_labels"] = [list(item) for item in self.dot_labels]
         if self.angles:
-            data["angles"] = [[*angle, self._angle_radius(angle)] for angle in self.angles]
+            seen: dict[tuple[float, float], int] = {}
+            data["angles"] = []
+            for angle in self.angles:  # أقواس الرأس الواحد بأنصاف أقطار متدرجة فلا يبتلع أحدها الآخر
+                rank = seen.get((angle[0], angle[1]), 0)
+                seen[angle[0], angle[1]] = rank + 1
+                data["angles"].append([*angle, self._angle_radius(angle, rank)])
         if self.dot_labels or self.angles:
             # لا موضع خالٍ لتسمية خطأ هنا، عند البناء، بالمقياسين: القاموس نفسه يُرسم كبيرًا ومصغّرًا (استيراد متأخر: graph_png
             # يستورد هذه الوحدة، وهو المصدر الواحد للتخطيط)
@@ -309,11 +315,11 @@ class Graph:
             reach.append((w.y_min - vy) / dy)
         return min(reach)
 
-    def _angle_radius(self, angle: tuple[float, float, float, float, str]) -> float:
-        """نصف قطر القوس: نصف أقصر ضلعيه وبحد أعلى، داخل النافذة كله وإلا `ValueError`."""
+    def _angle_radius(self, angle: tuple[float, float, float, float, str], rank: int = 0) -> float:
+        """نصف قطر القوس: نصف أقصر ضلعيه وبحد أعلى ناقصًا `ANGLE_STEP` لكل قوس سبقه عند الرأس نفسه، داخل النافذة كله وإلا `ValueError`."""
         vx, vy, start, end, label = angle
         arms = min(self._arm_length((vx, vy), start), self._arm_length((vx, vy), end))
-        radius = round(min(ANGLE_RADIUS, arms / 2), 4)
+        radius = round(min(ANGLE_RADIUS, arms / 2) - ANGLE_STEP * rank, 4)
         if radius < ANGLE_RADIUS_MIN:
             raise ValueError(f"ضلعا الزاوية {label!r} أقصر من أن يتسع لقوسها")
         if not all(self.window.contains(px, py) for px, py in arc_points(vx, vy, radius, start, end)):

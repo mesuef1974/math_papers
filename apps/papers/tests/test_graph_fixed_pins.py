@@ -11,6 +11,7 @@ import json
 from apps.papers.tests.graph_fixed import FIXED
 from apps.papers.word.graph_png import render_graph
 
+# قيست على رأس origin/main 4d2d4a8 قبل أي تعديل في الشيفرة  # pragma: allowlist secret
 PINS = {
     "plain": ("f22db024e20ffce1", "d014f978d5de77b384f6525f00f9c8e0682828eda91d11299509612b9ba80c62"),  # pragma: allowlist secret
     "shaded": ("065c2445efd33a80", "a6f60fa5f49b78c52fce06189589d3595c651f6363f3a05494cb299391825d2f"),  # pragma: allowlist secret

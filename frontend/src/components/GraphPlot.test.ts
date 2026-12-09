@@ -14,7 +14,9 @@ import {
   ROTATION_AXIS,
   ROTATION_LABEL,
   rotationLayout,
+  labelParts,
   SEGMENTS,
+  SUBSCRIPT,
   shapeArabic,
   TICKS,
 } from "@/utils/graphTicks";
@@ -689,7 +691,11 @@ describe("GraphPlot قطع وتسميات نقاط وأقواس زوايا", () 
         .map(([px, py], i) => `${i ? "L" : "M"}${sx(px).toFixed(1)},${sy(py).toFixed(1)}`)
         .join(""),
     );
-    expect(wrapper.findAll("text.dot-label").map((t) => t.text())).toEqual(["z₁"]);
+    // الرقم السفلي ₁ ليس في KaTeX_Main: رقم عادي مصغّر منزَّل في tspan
+    const sub = wrapper.find("text.dot-label").findAll("tspan");
+    expect(sub.map((t) => t.text())).toEqual(["z", "1"]);
+    expect(Number(sub[1].attributes("font-size"))).toBeCloseTo(TICKS.normal.size * SUBSCRIPT.scale, 5);
+    expect(sub[1].attributes("dy")).toBe(`${SUBSCRIPT.drop}em`);
     expect(wrapper.findAll("text.angle-mark").map((t) => t.text())).toEqual(["θ"]);
     expect(wrapper.findAll("circle.closed")).toHaveLength(1);
   });
@@ -712,6 +718,26 @@ describe("GraphPlot قطع وتسميات نقاط وأقواس زوايا", () 
     expect(SEGMENTS.directions).toBe(PY("LABEL_DIRECTIONS"));
     expect(`SEGMENT_DASH = (${SEGMENTS.dash.join(", ")})`).toContain("SEGMENT_DASH = (6, 5)");
     expect(SOURCE).toContain(`LABEL_RINGS = (${SEGMENTS.rings.join(", ")})`);
+  });
+
+  it("كل محرف تسمية يغطيه خط الورقة المضمَّن KaTeX_Main (الرقمان السفليان يُرسمان رقمين عاديين)", () => {
+    const metrics = readFileSync(join(__dirname, "../../node_modules/katex/src/fontMetricsData.js"), "utf8");
+    const fontBlock = (name: string) => {
+      const start = metrics.indexOf(`"${name}": {`);
+      return metrics.slice(start, start + 20 + metrics.slice(start + 20).search(/\n {4}"[A-Za-z-]+": \{/));
+    };
+    const chars = new Set<string>();
+    for (const scene of Object.values(SCENES)) {
+      for (const [, , text] of scene.graph.dot_labels ?? []) Array.from(text).forEach((c) => chars.add(c));
+      for (const angle of scene.graph.angles ?? []) Array.from(angle[4]).forEach((c) => chars.add(c));
+    }
+    "θ₁₂".split("").forEach((c) => chars.add(c)); // المحارف الجديدة وإن لم يستعملها مشهد
+    for (const char of chars) {
+      if (char === " ") continue;
+      const [part] = labelParts(char); // ₁ ← 1، وθ بصنف greek من KaTeX_Math المائل
+      const block = fontBlock(part.greek ? "Math-Italic" : "Main-Regular");
+      expect(block.includes(`"${part.text.codePointAt(0)}": [`), `${char} (${part.text.codePointAt(0)})`).toBe(true);
+    }
   });
 
   it("الألوان من الحبر وحده: لا لون خام ولا متغير جديد في القطع والأقواس", () => {
