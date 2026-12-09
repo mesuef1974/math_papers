@@ -17,6 +17,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from apps.papers.domain.bidi import isolate_number_ranges
+from apps.papers.word.builder import COPYRIGHT_NAME
 from apps.papers.word.graph_png import render_graph
 from apps.papers.word.omml import M_NS, MATH_FONT, W_NS, WORD_RUN_PROPS, to_omml
 
@@ -40,7 +41,6 @@ DECK_ASSETS = Path(__file__).parent / "word" / "assets" / "deck"
 MINISTRY_ALT, EMBLEM_ALT = "وزارة التربية والتعليم والتعليم العالي", "شارة دولة قطر"
 MARK_CROP = 54578  # رمز «أوراق» وحده من الشعار المقفل (من 100000 يُقص من يساره)
 SHARED = "shared_"  # وسيط مشترك بين الشرائح: جزء واحد في الحزمة لا نسخة لكل شريحة
-COPYRIGHT_NAME = "سفيان مسيف"  # نظير COPYRIGHT_* في word/builder.py وutils/brand.ts
 FOOT_PT = 14
 MARGIN = 600000
 BAR_H = 1000000

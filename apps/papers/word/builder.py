@@ -47,12 +47,9 @@ CELL_PAD_CM = 0.3  # هامشا خلية الجدول (0.12 سم لكل جانب
 MAX_GRAPH_HEIGHT_CM = 6.2
 KEY_GRAPH_HEIGHT_CM = 5.0  # رسم الإجابة في خانة المفتاح: أصغر من رسم السؤال حتى لا يطول الصف
 FOOTER_LOGO_CM = 1.9  # عرض الشعار المقفل في التذييل (ارتفاعه نحو 0.8 سم): أكبر من الكلمة الحية 8.5pt ويبقى داخل هامش التذييل
-COPYRIGHT_NAME = "سفيان مسيف"  # سطر الحقوق في التذييل؛ نظيره في الواجهة frontend/src/utils/brand.ts
-COPYRIGHT_PHONE = "55296286"
-PHONE_ICON_CM = 0.34
-PHONE_ICON = (
-    Path(__file__).parent / "assets" / "phone.png"
-).read_bytes()  # أيقونة جوال بخط 1.75 كأيقونات الهوية، بلون العلامة
+# سطر الحقوق في كل مُخرَج (قرار المالك 2026-12-09: القسم لا اسم شخص، ولا رقم هاتف): مصدره الواحد في الخادم،
+# يستورده Word والعروض والخطة الفصلية، ونظيره في الواجهة frontend/src/utils/brand.ts (يحرسهما test_copyright.py)
+COPYRIGHT_NAME = "قسم الرياضيات"
 LOGO = (Path(__file__).parent / "assets" / "lockup.png").read_bytes()
 # شريط النمط (patterns/motif-soft.svg) بعرض المحتوى؛ تحويل نقطي بدقة 300dpi وخلفية شفافة، يُحدَّث مع كل إصدار من سِمة
 PATTERN_BAND = (Path(__file__).parent / "assets" / "pattern_band.png").read_bytes()
@@ -1226,9 +1223,7 @@ def _configure_section(section, footer_text: str, pages: str = " NUMPAGES ") -> 
     title_size = 7.0 if len(footer_text) <= 100 else 6.0 if len(footer_text) <= 115 else 5.5
     x.add_text(middle, footer_text, size=title_size, color=x.SOFT)
     copyright_line = x.new_paragraph(table.cell(0, 1), align="center", before=0, after=0, line=None)
-    x.add_text(copyright_line, f"©{NBSP}{COPYRIGHT_NAME}  ", size=7.5)
-    x.add_picture(copyright_line, PHONE_ICON, PHONE_ICON_CM)
-    x.add_text(copyright_line, f"  {COPYRIGHT_PHONE}", size=7.5)
+    x.add_text(copyright_line, f"©{NBSP}{COPYRIGHT_NAME}", size=7.5)
     total = pages
     pages = x.new_paragraph(table.cell(0, 2), align="left", before=3, after=0, line=None)
     x.add_text(pages, "صفحة ", size=7.5)

@@ -35,7 +35,7 @@ from .domain.calendar_engine import PlanningError
 from .domain.guardian_report import check_week, lesson_lines, week_end, week_recipe
 
 MAX_REPORT_STUDENTS = 40  # 40 طالبًا 235 صفحة في 35 ثانية محليًا مع عدّ صفحات كل طالب (مقيس 2026-12-05)
-REPORT_LAYOUT = 1  # يُرفع حين يتغير شكل الملف فيصير المبني قبله «قديمًا»
+REPORT_LAYOUT = 2  # 2: سطر الحقوق «© قسم الرياضيات» (قرار المالك 2026-12-09)؛ يُرفع حين يتغير شكل الملف فيصير المبني قبله «قديمًا»
 BUSY = "تقارير الأسبوع قيد البناء"
 FAILED = "تعذّر بناء تقارير الأسبوع"
 NO_REPORTS = "لا تقرير يُبنى: لا نتائج في هذا الأسبوع لطالب له موافقة سارية"

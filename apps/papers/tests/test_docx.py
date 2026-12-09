@@ -16,7 +16,6 @@ from apps.papers.word import ooxml
 from apps.papers.word.builder import (
     BOOK_NOTE,
     COPYRIGHT_NAME,
-    COPYRIGHT_PHONE,
     FORECAST_NOTE,
     LOGO,
     PATTERN_BAND,
@@ -372,9 +371,9 @@ def test_every_document_carries_platform_logo_and_name(client, kind):
     # التذييل يحمل الشعار المقفل صورةً بدل كلمة «أوراق»
     assert footers and all("<w:drawing>" in footer for footer in footers)
     assert all("أوراق ·" not in footer for footer in footers)
-    # سطر الحقوق في كل تذييل: العلامة والاسم والرقم وأيقونة الجوال (رسمان: الشعار والأيقونة)
-    assert all(COPYRIGHT_NAME in footer and COPYRIGHT_PHONE in footer for footer in footers)
-    assert all(footer.count("<w:drawing>") == 2 for footer in footers)
+    # سطر الحقوق في كل تذييل: العلامة واسم القسم بلا هاتف ولا أيقونته (رسم واحد: الشعار)
+    assert all(f"© {COPYRIGHT_NAME}" in footer for footer in footers)
+    assert all(footer.count("<w:drawing>") == 1 for footer in footers)
     # عمود الوسط للعنوان أعرض الأعمدة، ومجموع الأعمدة عرض المحتوى (21 − 3.2 سم)
     for footer in footers:
         grid = [int(w) for w in re.findall(r'<w:gridCol w:w="(\d+)"', footer)]

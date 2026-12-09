@@ -414,7 +414,7 @@ def test_owner_template_brands_cover_and_footer(sample):
     parts = _parts(data)
     cover, *rest = ("".join(root.itertext()) for root in _slides(parts))
     assert school in cover and not any(school in text for text in rest)
-    assert all("© سفيان مسيف" in text and "55296286" not in text for text in (cover, *rest))
+    assert all("© قسم الرياضيات" in text for text in (cover, *rest))
     for name in ("ministry-white.png", "ministry-grey.png", "emblem-white.svg", "emblem-maroon.svg"):
         assert f"ppt/media/shared_{name}" in parts
     assert school not in "".join(_slides(_parts(build_period_pptx(sample)))[0].itertext())
@@ -483,17 +483,18 @@ def test_s16_fails_for_a_picture_below_the_limits(sample):
 # ---- العروض القائمة لم يتغير منها بايت ----
 
 # (المقرر، ترتيب الحصة، مفتاح العرض، تجزئة أجزاء الملف). التجزئات مقيسة على main (9eda264، بعد إعادة صياغة البدائل
-# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 23. الرسم أولًا غيّر محتوى حصتين فقط من الست: العاشر 2.6 سؤال
+# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 24 (سطر الحقوق «© قسم الرياضيات»، قرار المالك 2026-12-09، غيّر
+# تذييل كل شريحة فتغيّرت التجزئات الست كلها مع مفاتيحها). الرسم أولًا غيّر محتوى حصتين فقط من الست: العاشر 2.6 سؤال
 # تهيئته (البطاقة أ، 2026-12-02) وتجزئته الجديدة، والعاشر 1.1 بند خروجه صار برسم (البطاقة ب) وتجزئته الجديدة؛ والأربع
 # الباقية تجزئاتها كما كانت ومفاتيحها وحدها تغيّرت بالصيغة. التجزئة على محتوى الأجزاء لا على الأرشيف المضغوط فلا تتبع
 # إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
 PINNED = [
-    ("g10-s1", 0, "1.1-k1of3-p45-3683f378ff092989","2638da78efdd0dd792728405f5828a7cf5dfa53a283a3c757734b1c2c33d85d3"),  # pragma: allowlist secret
-    ("g10-s1", 24, "2.6-k1of3-p45-a6c4941792d9ccd6","d808480a77e2c814357e4ebb3f408367f26347e8ab16dda41d95241a255cae47"),  # pragma: allowlist secret
-    ("g10-s1", 47, "3.5-k3of3-p45-380cee52ef82fc0a","a7003244ad753a77c405a211117206fad74044b969ccdb4c83c6fb66c85f3c84"),  # pragma: allowlist secret
-    ("g12-sci-s1", 0, "1.1-k1of4-p45-49c82753515071dc","a0fc68429e9fc5cfe1bd0f87edc8566d94724fc30686bb7e1739148b899d5200"),  # pragma: allowlist secret
-    ("g12-sci-s1", 32, "2.6-k2of3-p45-a9a4524ae20243ae","f1421ff2c470d8ebb5ab1210f8fe9e5492b83b18cbbb2262b321c3415fb1b8b6"),  # pragma: allowlist secret
-    ("g12-sci-s1", 63, "3.5-k4of4-p45-5722d2a935f8bdea","1374dc7178ff6986b64b6536f7ea6be74637dcefa4a163c711a0c67b93deb889"),  # pragma: allowlist secret
+    ("g10-s1", 0, "1.1-k1of3-p45-d7be616d33fe5343","9c84ad1cda90599367303aa2d4d1bb111b6820767c3c7845fec6c593c6eaf1d3"),  # pragma: allowlist secret
+    ("g10-s1", 24, "2.6-k1of3-p45-ed14108854d83743","c67aacd9fb93ed051fb4b6d6903284145aa6df7d66c59335cb7bc7a38935d00a"),  # pragma: allowlist secret
+    ("g10-s1", 47, "3.5-k3of3-p45-40384f7a3696bf85","7eaf5a304b419113bbd3496ad6e35e9689e0df29bd7fa0ab793f0b032b5ba590"),  # pragma: allowlist secret
+    ("g12-sci-s1", 0, "1.1-k1of4-p45-48048b90d721a4fd","48d43d76e405014912c4e7237737a0e94f956b90dd0766d7603ec468b4d15bc7"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-ba95a4671451711a","8bcd517fdb798fe45cdcffd6cba4e6e4145dce0407405f09067274c6ba34d91a"),  # pragma: allowlist secret
+    ("g12-sci-s1", 63, "3.5-k4of4-p45-3d84292f3688bd3c","cccd207f62b792f1063f7dacb9a26d0b2c41b9a4625c7636e92766bbef28dee7"),  # pragma: allowlist secret
 ]  # fmt: skip
 STALE_DECKS = (
     "تغيّرت بايتات عرض قائم ومفتاحه كما هو: العروض المخزَّنة بهذا المفتاح تُعاد قديمة. "
