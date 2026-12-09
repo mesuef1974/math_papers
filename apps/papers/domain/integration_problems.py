@@ -18,7 +18,7 @@ from sympy.printing.latex import LatexPrinter
 
 from apps.curriculum.courses import GRADE12_S2_SLUG
 
-from .generators import MAX_ATTEMPTS, Problem, m, nz, signed_coefficient, tagged_wrongs, variant, x
+from .generators import MAX_ATTEMPTS, Problem, m, nz, raised, signed_coefficient, tagged_wrongs, variant, x
 
 t = sp.Symbol("t", real=True)
 unit4 = partial(variant, course=GRADE12_S2_SLUG)
@@ -324,6 +324,91 @@ def function_from_second_derivative(rng: random.Random) -> Problem:
             "conditions": [(1, x1, slope), (0, x1, height)],
             "wrongs": [expr for _, expr in pairs],
         },
+        wrong_kinds=kinds,
+    )
+
+
+@unit4("4.1", example=1)
+def find_an_antiderivative(rng: random.Random) -> Problem:
+    """مهارة المثال 1 مقالية: استنتاج دالة أصلية لدالة قوة (حد واحد) أو $a\\,e^{x}$ بعكس الاشتقاق، بلا رمز التكامل
+    (رمزه وقاعدة القوة للمثال 2). الجواب دالة مسماة بلا ثابت، وأي ثابت يُضاف إليها يبقيها أصلية."""
+
+    def build() -> tuple | None:
+        if rng.random() < 0.5:
+            n = rng.choice([2, 3, 4, 5])
+            a = nz(rng, -5, 5) * (n + 1)
+            integrand, prim = a * x**n, sp.Rational(a, n + 1) * x ** (n + 1)
+            pairs = (
+                ("concept", sp.diff(integrand, x)),
+                ("formula", a * x ** (n + 1)),
+                ("coefficient", sp.Rational(a, n) * x ** (n + 1)),
+            )
+            steps = (
+                rf"نبحث عن دالة مشتقتها $f(x)={tx(integrand)}$: نرفع الأس بواحد فيصير ${n + 1}$ ونقسم المعامل عليه",
+                rf"$\dfrac{{d}}{{dx}}\left({tx(prim)}\right)={tx(integrand)}$",
+            )
+        else:
+            a = nz(rng, -6, 6)
+            integrand, prim = a * sp.exp(x), a * sp.exp(x)
+            pairs = (
+                ("sign", -a * sp.exp(x)),
+                ("formula", a * sp.exp(x + 1) / (x + 1)),
+                ("coefficient", a * x * sp.exp(x)),
+            )
+            steps = (
+                r"مشتقة $e^{x}$ هي $e^{x}$ نفسها، فالدالة الأصلية لـ $a\,e^{x}$ هي $a\,e^{x}$",
+                rf"$\dfrac{{d}}{{dx}}\left({tx(prim)}\right)={tx(integrand)}$",
+            )
+        return (integrand, prim, pairs, steps) if differ(prim, *(e for _, e in pairs)) else None
+
+    integrand, prim, pairs, steps = retry(build)
+    answer, wrong, kinds = options(prim, pairs, shown=named("F(x)"))
+    return Problem(
+        "4.1",
+        f"أوجد دالة أصلية للدالة $f(x)={tx(integrand)}$.",
+        answer,
+        wrong,
+        (*steps, "وأي ثابت يُضاف إلى $F(x)$ تبقى مشتقتها $f(x)$، فهي دالة أصلية أيضًا"),
+        "K",
+        antiderivative_check(integrand, prim, pairs),
+        mcq_stem=f"أيّ مما يأتي دالة أصلية للدالة $f(x)={tx(integrand)}$؟",
+        wrong_kinds=kinds,
+    )
+
+
+@unit4("4.1", example=1)
+def antiderivative_coefficient(rng: random.Random) -> Problem:
+    """معامل يجعل $kx^{n+1}$ دالة أصلية لدالة قوة معطاة: المشتقة تُساوى بالدالة."""
+
+    def build() -> tuple | None:
+        n = rng.choice([2, 3, 4, 5])
+        k = nz(rng, -5, 5)
+        c = k * (n + 1)
+        values = (k, -k, c, sp.Rational(c, n), c * n)
+        if len(set(values)) != len(values):
+            return None
+        pairs = (
+            ("formula", c * x ** (n + 1)),
+            ("coefficient", sp.Rational(c, n) * x ** (n + 1)),
+            ("concept", c * n * x ** (n + 1)),
+        )
+        return n, k, c, pairs
+
+    n, k, c, pairs = retry(build)
+    integrand, prim = c * x**n, k * x ** (n + 1)
+    answer, wrong, kinds = options(prim, pairs, shown=lambda expr: f"$k={tx(expr.coeff(x, n + 1))}$")
+    return Problem(
+        "4.1",
+        f"أوجد قيمة $k$ التي تجعل $F(x)=k{raised('x', n + 1)}$ دالة أصلية للدالة $f(x)={tx(integrand)}$.",
+        answer,
+        wrong,
+        (
+            f"$F'(x)={n + 1}k{raised('x', n)}$ ونساويها بـ $f(x)={tx(integrand)}$",
+            f"${n + 1}k={c}$",
+            f"$k={k}$",
+        ),
+        "A",
+        antiderivative_check(integrand, prim, pairs),
         wrong_kinds=kinds,
     )
 
