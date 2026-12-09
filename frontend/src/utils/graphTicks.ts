@@ -111,10 +111,280 @@ export interface RotationLayout {
   shift: [number, number];
   labels: RotationLabel[];
   names: AxisName[];
+  dotLabels: PlacedLabel[];
+  angleLabels: PlacedLabel[];
 }
 
 const meets = (a: LabelBox, b: LabelBox, gap: number) =>
   a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
+
+// قطع الرسم وتسميات نقاطه وأقواس زواياه (قرار المالك 2026-12-07): السماكات والنمط والرأس ببكسل CSS كما في graph_png.py
+// (SEGMENT_WIDTH وSEGMENT_THIN وSEGMENT_DASH وHEAD_LENGTH وHEAD_HALF وDOT_RADIUS وLABEL_CLEAR وLABEL_GAP وLABEL_RINGS
+// وLABEL_DIRECTIONS؛ يحرس تطابقها GraphPlot.test.ts)، بلا لون جديد: حبر الورقة (currentColor).
+export const SEGMENTS = {
+  width: 2.2,
+  thin: 1.3,
+  dash: [6, 5] as readonly number[],
+  headLength: 9,
+  headHalf: 4.5,
+  dotRadius: 5.1,
+  clear: 2,
+  gap: 3,
+  rings: [0, 8] as readonly number[],
+  angleRings: [0, 8, 16, 24] as readonly number[],
+  angleTurns: 6,
+  directions: 16,
+  arcStep: 5,
+};
+
+export type Seg = [number, number, number, number, boolean, boolean];
+export type Scene = {
+  curves?: number[][][];
+  lines?: number[][][];
+  asymptotes?: number[];
+  dots?: [number, number, boolean][];
+  segments?: Seg[];
+  dot_labels?: [number, number, string][];
+  angles?: [number, number, number, number, string, number][];
+};
+export interface PlacedLabel {
+  text: string;
+  x: number;
+  baseline: number;
+  anchor: "middle";
+  box: LabelBox;
+  size: number;
+}
+
+// الرقمان السفليان ₁ ₂ ليسا في KaTeX_Main (حزمة الخط المضمَّنة)، فيُكتبان رقمين عاديين مصغّرين منزَّلين في tspan بدل خط
+// الجهاز؛ وθ ليست في KaTeX_Main بل في KaTeX_Math المائل (من katex.min.css نفسه) فتأخذ صنف greek وخطه. dy بوحدة em يُنزل
+// الرقم ثم يعيد ما بعده إلى الخط الأساسي.
+const SUBSCRIPTS: Record<string, string> = { "₁": "1", "₂": "2" };
+export const SUBSCRIPT = { scale: 0.7, drop: 0.25 };
+export interface LabelPart {
+  text: string;
+  sub: boolean;
+  greek: boolean;
+  dy: number;
+}
+export function labelParts(text: string): LabelPart[] {
+  const parts: LabelPart[] = [];
+  let was = false;
+  for (const char of Array.from(text)) {
+    const sub = char in SUBSCRIPTS;
+    const greek = char === "θ";
+    const dy = sub !== was ? (sub ? SUBSCRIPT.drop : -SUBSCRIPT.drop) : 0;
+    const last = parts[parts.length - 1];
+    const shown = sub ? SUBSCRIPTS[char] : char;
+    if (last && !greek && !last.greek && last.sub === sub && dy === 0) last.text += shown;
+    else parts.push({ text: shown, sub, greek, dy });
+    was = sub;
+  }
+  return parts;
+}
+
+export const angleSpan =(start: number, end: number): number => {
+  const span = (((end - start) % 360) + 360) % 360;
+  return span < 1e-9 || span > 360 - 1e-9 ? 0 : span;
+};
+
+// عيّنات القوس بإحداثيات الرسم، نظير arc_points في graphs.py
+export function arcPoints(vx: number, vy: number, radius: number, start: number, end: number): [number, number][] {
+  const span = angleSpan(start, end);
+  const count = Math.max(2, Math.ceil(span / SEGMENTS.arcStep));
+  const round4 = (v: number) => Math.round(v * 1e4) / 1e4;
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const angle = ((start + (span * i) / count) * Math.PI) / 180;
+    return [round4(vx + radius * Math.cos(angle)), round4(vy + radius * Math.sin(angle))];
+  });
+}
+
+// رأس السهم: مثلث طرفه tip ويشير من from إلى tip، ويقف الخط قبله بـ 0.6 من طوله (نظير رسم graph_png.py)
+export function arrowHead(from: [number, number], tip: [number, number]) {
+  const length = Math.hypot(tip[0] - from[0], tip[1] - from[1]);
+  const ux = (tip[0] - from[0]) / length;
+  const uy = (tip[1] - from[1]) / length;
+  const { headLength, headHalf } = SEGMENTS;
+  const base: [number, number] = [tip[0] - ux * headLength, tip[1] - uy * headLength];
+  return {
+    stop: [tip[0] - ux * headLength * 0.6, tip[1] - uy * headLength * 0.6] as [number, number],
+    corners: [tip, [base[0] - uy * headHalf, base[1] + ux * headHalf], [base[0] + uy * headHalf, base[1] - ux * headHalf]] as [number, number][],
+  };
+}
+
+// صندوق مثلث رأس السهم كله (الطرف وجناحا القاعدة) عائقًا للتسميات (نظير head_box في graph_png.py)
+export function headBox(from: [number, number], tip: [number, number]): LabelBox {
+  const xs = arrowHead(from, tip).corners.map((c) => c[0]);
+  const ys = arrowHead(from, tip).corners.map((c) => c[1]);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+}
+
+// صندوق هالة نص الأرقام (نظير text_box في graph_png.py): الأرقام بلا أحرف تنزل تحت الخط
+function textBox(value: string, x: number, baseline: number, size: number, anchor: "middle" | "end"): LabelBox {
+  const unit = size / 6;
+  const advance = ROTATION_LABEL.advance;
+  const width = value.length * advance * unit - (advance - 4) * unit;
+  const left = x - (anchor === "middle" ? width / 2 : width);
+  return { left: left - unit, top: baseline - size - unit, right: left + width + unit, bottom: baseline + unit };
+}
+
+// هل تقطع القطعة pq الصندوق موسَّعًا بـ pad؟ (قص ليانغ–بارسكي، نظير _segment_meets)
+function segmentMeets(box: LabelBox, p: [number, number], q: [number, number], pad: number): boolean {
+  const left = box.left - pad;
+  const top = box.top - pad;
+  const right = box.right + pad;
+  const bottom = box.bottom + pad;
+  const dx = q[0] - p[0];
+  const dy = q[1] - p[1];
+  let t0 = 0;
+  let t1 = 1;
+  for (const [direction, room] of [
+    [-dx, p[0] - left],
+    [dx, right - p[0]],
+    [-dy, p[1] - top],
+    [dy, bottom - p[1]],
+  ]) {
+    if (direction === 0) {
+      if (room < 0) return false;
+      continue;
+    }
+    const t = room / direction;
+    if (direction < 0) {
+      if (t > t1) return false;
+      t0 = Math.max(t0, t);
+    } else {
+      if (t < t0) return false;
+      t1 = Math.min(t1, t);
+    }
+  }
+  return true;
+}
+
+// مواضع تسميات النقاط والأقواس ببكسل CSS قبل الإزاحة، نظير _place_labels في graph_png.py (الخوارزمية نفسها بالترتيب نفسه)؛
+// لا موضع خالٍ خطأ صريح.
+function placeLabels(
+  window: [number, number, number, number],
+  scene: Scene,
+  compact: boolean,
+  unit: number,
+  ox: (v: number) => number,
+  oy: (v: number) => number,
+  fixed: LabelBox[],
+  taken: LabelBox[],
+  axes: [string, number, string][],
+): { dots: PlacedLabel[]; angles: PlacedLabel[] } {
+  const [xMin, xMax, yMin, yMax] = window;
+  const digit = compact ? ROTATION_LABEL.digit.compact : ROTATION_LABEL.digit.normal;
+  const tick = compact ? TICKS.compact : TICKS.normal;
+  const { below, beside } = tick;
+  const step = Math.max(xMax - xMin, yMax - yMin) > 12 ? 2 : 1;
+  const rect = (left: number, top: number, right: number, bottom: number): LabelBox => ({ left, top, right, bottom });
+  const boxes: LabelBox[] = [...fixed];
+  for (let v = xMin + 1; v < xMax; v++) if (v !== 0 && v % step === 0) boxes.push(textBox(String(v), ox(v), oy(0) + below, digit, "middle"));
+  for (let v = yMin + 1; v < yMax; v++) if (v !== 0 && v % step === 0) boxes.push(textBox(String(v), ox(0) - beside, oy(v) + 4, digit, "end"));
+  const r = SEGMENTS.dotRadius;
+  for (const [px, py] of scene.dots ?? []) boxes.push(rect(ox(px) - r, oy(py) - r, ox(px) + r, oy(py) + r));
+  const toPx = (points: number[][]): [number, number][] => points.map(([x, y]) => [ox(x), oy(y)]);
+  const lines: [[number, number][], number][] = [
+    [[[ox(xMin), oy(0)], [ox(xMax) + 10, oy(0)]], SEGMENTS.thin],
+    [[[ox(0), oy(yMin)], [ox(0), oy(yMax) - 10]], SEGMENTS.thin],
+  ];
+  for (const c of scene.curves ?? []) lines.push([toPx(c), 2.2]);
+  for (const c of scene.lines ?? []) lines.push([toPx(c), SEGMENTS.thin]);
+  for (const v of scene.asymptotes ?? []) lines.push([toPx([[v, yMin], [v, yMax]]), SEGMENTS.thin]);
+  for (const [kind, at] of axes) lines.push([toPx(kind === "y" ? [[xMin, at], [xMax, at]] : [[at, yMin], [at, yMax]]), ROTATION_AXIS.width]);
+  const points: [number, number][] = [[ox(0), oy(0)]];
+  for (const [x0, y0, x1, y1, arrow, dashed] of scene.segments ?? []) {
+    lines.push([toPx([[x0, y0], [x1, y1]]), dashed ? SEGMENTS.thin : SEGMENTS.width]);
+    if (arrow) boxes.push(headBox([ox(x0), oy(y0)], [ox(x1), oy(y1)]));
+    points.push([ox(x0), oy(y0)], [ox(x1), oy(y1)]);
+  }
+  const arcs: { radius: number; center: [number, number] }[] = [];
+  for (const [vx, vy, start, end, , radius] of scene.angles ?? []) {
+    lines.push([toPx(arcPoints(vx, vy, radius, start, end)), SEGMENTS.thin]);
+    arcs.push({ radius: radius * unit, center: [ox(vx), oy(vy)] });
+  }
+  for (const [px, py] of scene.dot_labels ?? []) points.push([ox(px), oy(py)]);
+  const placed: LabelBox[] = [...taken];
+  const free = (box: LabelBox) =>
+    ![...boxes, ...placed].some((other) => meets(box, other, SEGMENTS.clear)) &&
+    !lines.some(([path, width]) => path.slice(1).some((b, i) => segmentMeets(box, path[i], b, SEGMENTS.clear + width / 2)));
+  const size = (text: string): [number, number] => {
+    const cell = digit / 6;
+    return [text.length * ROTATION_LABEL.advance * cell + 2 * cell, digit + 6 * cell];
+  };
+  const item = (text: string, box: LabelBox): PlacedLabel => ({
+    text,
+    x: (box.left + box.right) / 2,
+    baseline: box.top + digit + 3 * (digit / 6),
+    anchor: "middle",
+    box,
+    size: digit,
+  });
+  const around = (cx: number, cy: number, dx: number, dy: number, distance: number, w: number, h: number): LabelBox => {
+    const reach = distance + (Math.abs(dx) * w) / 2 + (Math.abs(dy) * h) / 2;
+    const mx = cx + dx * reach;
+    const my = cy + dy * reach;
+    return rect(mx - w / 2, my - h / 2, mx + w / 2, my + h / 2);
+  };
+  const dots: PlacedLabel[] = [];
+  for (const [dpx, dpy, text] of scene.dot_labels ?? []) {
+    const cx = ox(dpx);
+    const cy = oy(dpy);
+    const others = points.filter((p) => Math.hypot(p[0] - cx, p[1] - cy) > 1e-9);
+    let away: [number, number] = [0, -1];
+    if (others.length) {
+      const mx = others.reduce((s, p) => s + p[0], 0) / others.length;
+      const my = others.reduce((s, p) => s + p[1], 0) / others.length;
+      const gap = Math.hypot(cx - mx, cy - my);
+      if (gap > 1e-9) away = [(cx - mx) / gap, (cy - my) / gap];
+    }
+    const [w, h] = size(text);
+    let found: LabelBox | null = null;
+    for (const ring of SEGMENTS.rings) {
+      const options = Array.from({ length: SEGMENTS.directions }, (_, k) => {
+        const angle = (k * 2 * Math.PI) / SEGMENTS.directions;
+        const dx = Math.cos(angle);
+        const dy = -Math.sin(angle);
+        return { score: -Math.round((dx * away[0] + dy * away[1]) * 1e9) / 1e9, k, dx, dy };
+      }).sort((a, b) => a.score - b.score || a.k - b.k);
+      for (const { dx, dy } of options) {
+        const box = around(cx, cy, dx, dy, r + SEGMENTS.gap + ring, w, h);
+        if (free(box)) {
+          found = box;
+          break;
+        }
+      }
+      if (found) break;
+    }
+    if (!found) throw new Error(`لا موضع خالٍ لتسمية النقطة ${text}`);
+    placed.push(found);
+    dots.push(item(text, found));
+  }
+  const angles: PlacedLabel[] = [];
+  (scene.angles ?? []).forEach(([, , start, end, text], index) => {
+    const [w, h] = size(text);
+    const middle = start + ((((end - start) % 360) + 360) % 360) / 2;
+    let found: LabelBox | null = null;
+    // الأقرب إلى المنصّف أولًا: حلقاته البعيدة قبل الدوران عنه، بحد angleTurns (نظير ANGLE_TURNS وANGLE_RINGS)
+    for (let turn = 0; turn <= SEGMENTS.angleTurns && !found; turn++)
+      for (const sign of turn ? [1, -1] : [1]) {
+        for (const ring of SEGMENTS.angleRings) {
+          const heading = ((middle + sign * turn * 10) * Math.PI) / 180;
+          const box = around(arcs[index].center[0], arcs[index].center[1], Math.cos(heading), -Math.sin(heading), arcs[index].radius + SEGMENTS.gap + ring, w, h);
+          if (free(box)) {
+            found = box;
+            break;
+          }
+        }
+        if (found) break;
+      }
+    if (!found) throw new Error(`لا موضع خالٍ لتسمية الزاوية ${text}`);
+    placed.push(found);
+    angles.push(item(text, found));
+  });
+  return { dots, angles };
+}
 
 export function rotationLayout(
   window: [number, number, number, number],
@@ -123,6 +393,7 @@ export function rotationLayout(
   unit: number,
   pad: number,
   axisNames?: string[],
+  scene: Scene = {},
 ): RotationLayout {
   const [xMin, xMax, yMin, yMax] = window;
   const width = (xMax - xMin) * unit + pad * 2;
@@ -186,7 +457,12 @@ export function rotationLayout(
     });
   }
   const grow = (values: number[]) => Math.max(0, ...values.map((v) => Math.ceil(v + margin)));
-  const placed = [...labels, ...names]; // الصورة تتسع لكل صندوق يخرج منها: تسميات الدوران واسما المحورين
+  // بعد تسميات الدوران: تتجنبها كما تتجنب الأسهم والأسماء
+  const extra =
+    scene.dot_labels?.length || scene.angles?.length
+      ? placeLabels(window, scene, compact, unit, ox, oy, obstacles, [...labels, ...names].map((l) => l.box), axes)
+      : { dots: [] as PlacedLabel[], angles: [] as PlacedLabel[] };
+  const placed = [...labels, ...names, ...extra.dots, ...extra.angles]; // الصورة تتسع لكل صندوق يخرج منها
   const left = grow(placed.filter((l) => l.box.left < 0).map((l) => -l.box.left));
   const top = grow(placed.filter((l) => l.box.top < 0).map((l) => -l.box.top));
   const right = grow(placed.filter((l) => l.box.right > width).map((l) => l.box.right - width));
@@ -203,6 +479,8 @@ export function rotationLayout(
     shift: [left, top],
     labels: labels.map(moved),
     names: names.map(moved),
+    dotLabels: extra.dots.map(moved),
+    angleLabels: extra.angles.map(moved),
   };
 }
 

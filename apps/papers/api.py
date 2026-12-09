@@ -1,6 +1,7 @@
 """مسارات التوليد. قراءة فقط: GET يعطي الورقة نفسها لكل بذرة، وكلها للمعلمين المسجّلين، بمعدل محدود لكل مستخدم."""
 
 import io
+import math
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
@@ -22,8 +23,10 @@ from .domain import axis_names as axis_name_rules
 from .domain.book_source import source_cells, source_label
 from .domain.contexts import lessons_with_contexts
 from .domain.generators import ERROR_KINDS, ExhaustedError, available_lessons, lesson_levels
+from .domain.graphs import LABEL_CHARS, LABEL_LENGTH, angle_span, arc_points
 from .domain.marking import marking
 from .models import SavedPaper
+from .word.graph_png import rotation_layout
 
 router = Router(tags=["الأوراق"], auth=TeacherAuth(), throttle=[UserRateThrottle()])
 Seed = Annotated[int, Field(ge=0, le=services.MAX_SEED)]
@@ -162,6 +165,13 @@ class GraphOut(Schema):
     regions: list[list[list[float]]] = []  # مناطق مظلّلة مضلعات مغلقة؛ غائبة في الرد حين لا منطقة
     axes: list[tuple[str, float, str]] = []  # محاور الدوران (x أو y، القيمة، التسمية)؛ غائبة حين لا محور
     axis_names: list[str] | None = None  # اسما المحورين (أفقي، رأسي) بدل x وy؛ غائب حين لا اسمان
+    segments: list[
+        tuple[float, float, float, float, bool, bool]
+    ] = []  # قطع (x0، y0، x1، y1، سهم؟، متقطعة؟)؛ غائبة حين لا قطعة
+    dot_labels: list[tuple[float, float, str]] = []  # تسميات النقاط؛ غائبة حين لا تسمية
+    angles: list[
+        tuple[float, float, float, float, str, float]
+    ] = []  # أقواس الزوايا (رأس x، y، بداية°، نهاية°، تسمية، نصف القطر)
 
     @model_validator(mode="after")
     def _check_axis_names(self) -> "GraphOut":
@@ -170,11 +180,44 @@ class GraphOut(Schema):
             self.axis_names = list(axis_name_rules.check(self.axis_names))
         return self
 
+    @model_validator(mode="after")
+    def _check_labels(self) -> "GraphOut":
+        """التسميات من محارف الرسم وحدها، وفي الرسم مكان لها بالمقياسين (قاعدة `rotation_layout` الواحدة): حمولة PDF وWord
+        من العميل، فما لا يُرسم أو لا موضع له يرفضه الطلب 422 لا العارض 500."""
+        for text in [label for _, _, label in self.dot_labels] + [angle[4] for angle in self.angles]:
+            if not text.strip() or len(text) > LABEL_LENGTH or not set(text) <= LABEL_CHARS:
+                raise ValueError(f"تسمية غير صالحة: {text!r}")
+        if len(self.segments) > 40 or len(self.dot_labels) > 20 or len(self.angles) > 10:
+            raise ValueError("عناصر الرسم أكثر مما يتسع")
+        if len(self.window) != 4:
+            raise ValueError("نافذة الرسم أربع قيم")
+        x_min, x_max, y_min, y_max = self.window
+        inside = lambda px, py: x_min <= px <= x_max and y_min <= py <= y_max  # noqa: E731
+        for x0, y0, x1, y1, _, _ in self.segments:  # قاعدتا `Graph.add_segment`: داخل النافذة وغير صفرية
+            if not (inside(x0, y0) and inside(x1, y1)) or math.hypot(x1 - x0, y1 - y0) < 1e-9:
+                raise ValueError("قطعة خارج النافذة أو صفرية")
+        for px, py, _ in self.dot_labels:
+            if not inside(px, py):
+                raise ValueError("تسمية نقطة خارج النافذة")
+        for vx, vy, start, end, _, radius in self.angles:
+            if not inside(vx, vy) or angle_span(start, end) == 0 or not 0 < radius <= 10:
+                raise ValueError("قوس زاوية خارج النافذة أو صفري")
+            if not all(inside(px, py) for px, py in arc_points(vx, vy, radius, start, end)):
+                raise ValueError("قوس زاوية خارج النافذة أو صفري")  # قاعدة `Graph._angle_radius` نفسها
+        if self.dot_labels or self.angles:
+            data = self.model_dump()
+            try:
+                rotation_layout(data, False)
+                rotation_layout(data, True)
+            except (ArithmeticError, KeyError, IndexError) as error:
+                raise ValueError("رسم لا يصلح للعرض") from error
+        return self
+
     @model_serializer(mode="wrap")
     def _omit_empty_shading(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         """الرسم بلا منطقة ولا محور ولا اسمين يخرج بمفاتيحه القديمة بايتًا ببايت (الأوراق المحفوظة ولقطات الباقات)."""
         data = handler(self)
-        for key in ("regions", "axes", "axis_names"):
+        for key in ("regions", "axes", "axis_names", "segments", "dot_labels", "angles"):
             if not data.get(key):
                 data.pop(key, None)
         return data
