@@ -371,7 +371,6 @@ def find_an_antiderivative(rng: random.Random) -> Problem:
         (*steps, "وأي ثابت يُضاف إلى $F(x)$ تبقى مشتقتها $f(x)$، فهي دالة أصلية أيضًا"),
         "K",
         antiderivative_check(integrand, prim, pairs),
-        mcq_stem=f"أيّ مما يأتي دالة أصلية للدالة $f(x)={tx(integrand)}$؟",
         wrong_kinds=kinds,
     )
 
