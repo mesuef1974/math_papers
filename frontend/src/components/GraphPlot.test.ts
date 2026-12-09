@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import { CUT_FIGURES, type CutName } from "@/utils/cutShapes.fixture";
-import { ROTATION_AXIS, ROTATION_LABEL, TICKS } from "@/utils/graphTicks";
+import fontSpec from "@/data/axisNameFont.json";
+import { AXIS_NAME, axisNameSize, ROTATION_AXIS, ROTATION_LABEL, shapeArabic, TICKS } from "@/utils/graphTicks";
 import { PAIRS } from "@/utils/trianglePairs.fixture";
 import GraphPlot from "./GraphPlot.vue";
 
@@ -238,6 +239,108 @@ describe("GraphPlot تسمية محور الدوران خارج الشبكة", (
       }
     },
   );
+});
+
+describe("GraphPlot اسما المحورين", () => {
+  const read = (name: string) => readFileSync(join(process.cwd(), "..", "apps", "papers", ...name.split("/")), "utf-8");
+  const base = { window: [-5, 5, -4, 4] as [number, number, number, number], label: "", curves: [], dots: [], asymptotes: [], lines: [] };
+  const named = { ...base, axis_names: ["حقيقي", "تخيلي"] as [string, string] };
+
+  it("يكتب الاسمين بدل x وy عند رأسي السهمين ولا x ولا y", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: named } });
+    const names = wrapper.findAll("text.axis-name-ar");
+    expect(names.map((n) => n.text())).toEqual(["حقيقي", "تخيلي"]);
+    expect(names.map((n) => n.attributes("data-axis"))).toEqual(["x", "y"]);
+    expect(wrapper.findAll("text.axis-name")).toHaveLength(0);
+    expect(names[0].attributes("direction")).toBe("rtl");
+    expect(names[0].attributes("text-anchor")).toBe("middle");
+  });
+
+  it("الرسم بلا المفتاح كما كان: x وy وأبعاده السابقة", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: base } });
+    expect(wrapper.findAll("text.axis-name").map((n) => n.text())).toEqual(["x", "y"]);
+    expect(wrapper.findAll("text.axis-name-ar")).toHaveLength(0);
+    expect([wrapper.find("svg").attributes("width"), wrapper.find("svg").attributes("height")]).toEqual(["304", "252"]);
+  });
+
+  it("الاسمان بخط الورقة بوزن 700 لا بخط الرياضيات المائل", () => {
+    const source = readFileSync(join(process.cwd(), "src", "components", "GraphPlot.vue"), "utf-8");
+    const rule = source.match(/\.axis-name-ar \{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toContain("font-family: var(--font-print)");
+    expect(rule![1]).toContain("font-weight: 700");
+    expect(rule![1]).toContain("font-style: normal");
+    expect(rule![1]).not.toMatch(/#|rgb|hsl/);
+  });
+
+  it("ثوابت الاسمين تطابق axis_names.py", () => {
+    const python = read("domain/axis_names.py");
+    const number = (name: string) => Number(python.match(new RegExp(`^${name} = ([\\d.]+)`, "m"))![1]);
+    expect(AXIS_NAME.pad).toBe(number("PAD"));
+    expect(AXIS_NAME.gap).toBe(number("GAP"));
+    expect(AXIS_NAME.arrow).toBe(number("ARROW"));
+    const size = python.match(/^NAME_SIZE = \{False: (\d+), True: (\d+)\}/m);
+    expect(size).not.toBeNull();
+    expect(AXIS_NAME.size.normal).toBe(Number(size![1]));
+    expect(AXIS_NAME.size.compact).toBe(Number(size![2]));
+    expect(fontSpec.ascent).toBe(number("ASCENT"));
+    expect(fontSpec.descent).toBe(number("DESCENT"));
+  });
+
+  it("التشكيل بأشكال العرض: حقيقي وتخيلي ولام ألف", () => {
+    expect(shapeArabic("حقيقي")).toBe("ﺣﻘﻴﻘﻲ");
+    expect(shapeArabic("تخيلي")).toBe("ﺗﺨﻴﻠﻲ");
+    expect(shapeArabic("الأول")).toBe("ﺍﻷﻭﻝ");
+    expect(shapeArabic("x y")).toBe("x y");
+  });
+
+  // أبعاد صورة Word (render_graph) بنافذة [-5,5,-4,4] مقيسة من بايثون: اتساع الاسمين، ومعهما تسمية دوران
+  it.each([
+    [undefined, false, 334, 267],
+    [undefined, true, 239, 193],
+    [["y", 2, "y = 2"], false, 334, 267],
+    [["x", 0, "x = 0"], false, 334, 289],
+    [["x", 0, "x = 0"], true, 239, 211],
+  ] as [[string, number, string] | undefined, boolean, number, number][])(
+    "أبعاد SVG بالاسمين تساوي صورة Word: %j (مصغّر: %s)",
+    (axis, compact, width, height) => {
+      const graph = { ...named, ...(axis ? { axes: [axis] } : {}) };
+      const svg = mount(GraphPlot, { props: { graph, compact } }).find("svg");
+      expect([svg.attributes("width"), svg.attributes("height")]).toEqual([String(width), String(height)]);
+    },
+  );
+
+  it.each([false, true])("صندوقا الاسمين داخل الصورة وخارج الشبكة ولا يتقاطعان مع سهمي المحورين (مصغّر: %s)", (compact) => {
+    const wrapper = mount(GraphPlot, { props: { graph: named, compact } });
+    const svg = wrapper.find("svg");
+    const [width, height] = [Number(svg.attributes("width")), Number(svg.attributes("height"))];
+    const gx = wrapper.findAll("g.grid line").slice(0, 11);
+    const gy = wrapper.findAll("g.grid line").slice(11);
+    const sx0 = Number(gx[5].attributes("x1"));
+    const sy0 = Number(gy[4].attributes("y1"));
+    const gridRight = Number(gx[10].attributes("x1"));
+    const gridTop = Number(gx[0].attributes("y2"));
+    const size = compact ? AXIS_NAME.size.compact : AXIS_NAME.size.normal;
+    const boxes = wrapper.findAll("text.axis-name-ar").map((n) => {
+      const [w, h] = axisNameSize(n.text(), size);
+      const x = Number(n.attributes("x"));
+      const top = Number(n.attributes("y")) - AXIS_NAME.pad - fontSpec.ascent * size;
+      return { left: x - w / 2, top, right: x + w / 2, bottom: top + h };
+    });
+    for (const b of boxes) {
+      expect(b.left).toBeGreaterThanOrEqual(0);
+      expect(b.top).toBeGreaterThanOrEqual(0);
+      expect(b.right).toBeLessThanOrEqual(width);
+      expect(b.bottom).toBeLessThanOrEqual(height);
+    }
+    const [horizontal, vertical] = boxes;
+    expect(horizontal.left).toBeCloseTo(gridRight + AXIS_NAME.arrow + AXIS_NAME.gap); // يمين طرف السهم بفجوة
+    expect((horizontal.top + horizontal.bottom) / 2).toBeCloseTo(sy0); // منتصفه على الخط
+    expect(vertical.bottom).toBeCloseTo(gridTop - AXIS_NAME.arrow - AXIS_NAME.gap); // فوق طرف السهم بفجوة
+    expect((vertical.left + vertical.right) / 2).toBeCloseTo(sx0);
+    expect(horizontal.left).toBeGreaterThan(gridRight + AXIS_NAME.arrow); // لا يمس رأس السهم (يمتد 10 خارج الشبكة)
+    expect(vertical.bottom).toBeLessThan(gridTop - AXIS_NAME.arrow);
+  });
 });
 
 describe("GraphPlot بلا اسم دالة", () => {

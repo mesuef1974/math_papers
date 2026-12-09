@@ -18,6 +18,7 @@ from . import pdf, services, sheet_code
 from . import selectors as paper_selectors
 from .access import TeacherAuth
 from .domain import answer_grid, answer_sheets
+from .domain import axis_names as axis_name_rules
 from .domain.book_source import source_cells, source_label
 from .domain.contexts import lessons_with_contexts
 from .domain.generators import ERROR_KINDS, ExhaustedError, available_lessons, lesson_levels
@@ -160,12 +161,20 @@ class GraphOut(Schema):
     lines: list[list[list[float]]]
     regions: list[list[list[float]]] = []  # مناطق مظلّلة مضلعات مغلقة؛ غائبة في الرد حين لا منطقة
     axes: list[tuple[str, float, str]] = []  # محاور الدوران (x أو y، القيمة، التسمية)؛ غائبة حين لا محور
+    axis_names: list[str] | None = None  # اسما المحورين (أفقي، رأسي) بدل x وy؛ غائب حين لا اسمان
+
+    @model_validator(mode="after")
+    def _check_axis_names(self) -> "GraphOut":
+        """الاسمان من القاعدة الواحدة (`axis_names.check`): فارغ أو أطول مما يتسع أو بمحرف لا يرسمه الخط يرفضه الطلب."""
+        if self.axis_names is not None:
+            self.axis_names = list(axis_name_rules.check(self.axis_names))
+        return self
 
     @model_serializer(mode="wrap")
     def _omit_empty_shading(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """الرسم بلا منطقة ولا محور يخرج بمفاتيحه القديمة بايتًا ببايت (الأوراق المحفوظة ولقطات الباقات)."""
+        """الرسم بلا منطقة ولا محور ولا اسمين يخرج بمفاتيحه القديمة بايتًا ببايت (الأوراق المحفوظة ولقطات الباقات)."""
         data = handler(self)
-        for key in ("regions", "axes"):
+        for key in ("regions", "axes", "axis_names"):
             if not data.get(key):
                 data.pop(key, None)
         return data

@@ -1661,3 +1661,157 @@ def test_graph_without_a_rotation_axis_keeps_its_size(compact):
         [],
     )
     assert render_graph(plain, compact)[1:] == (10 * unit + 44, 10 * unit + 44)
+
+
+# ---- اسما المحورين «حقيقي» و«تخيلي» (قرار المالك 2026-12-08، تمهيد رسم المستوى المركب) ----
+
+NAMES = ("حقيقي", "تخيلي")
+
+
+def _named(*, axis: tuple[str, float] | None = None, curve: bool = True) -> dict:
+    graph = Graph(WINDOW, label="", axis_names=NAMES)
+    if curve:
+        graph.add_curve(x, -4, 4).add_dot(2, 2)
+    if axis:
+        graph.add_axis(*axis)
+    return graph.as_dict()
+
+
+def _name_boxes(graph: dict, compact: bool) -> list[tuple[float, float, float, float]]:
+    return [item["box"] for item in graph_png.rotation_layout(graph, compact)["names"]]
+
+
+def _ink_without_names(graph: dict, compact: bool, monkeypatch) -> set[tuple[int, int]]:
+    """بكسلات الصورة التي تتغير بحذف رسم الاسمين وحده (الصورة نفسها بقياسها): حبرهما."""
+    with_names, stride = pixels(render_graph(graph, compact)[0])
+    with monkeypatch.context() as patch:
+        patch.setattr(graph_png.Canvas, "outline_text", lambda *args: None)
+        without, _ = pixels(render_graph(graph, compact)[0])
+    return {
+        (i // stride, i % stride - 1)
+        for i, (a, b) in enumerate(zip(with_names, without, strict=True))
+        if a != b
+    }
+
+
+def test_as_dict_adds_axis_names_only_when_set():
+    assert "axis_names" not in Graph(WINDOW).add_curve(x, -2, 2).as_dict()
+    assert Graph(WINDOW, axis_names=NAMES).as_dict()["axis_names"] == list(NAMES)
+    assert list(Graph(WINDOW, axis_names=NAMES).add_axis("y", 1).as_dict())[-2:] == ["axes", "axis_names"]
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("", "تخيلي"),
+        ("حقيقي", "   "),
+        ("حقيقي",),
+        ("حقيقي", "تخيلي", "ثالث"),
+        ("ا" * 13, "تخيلي"),  # أطول من الحد
+        ("حقيقيييييي", "تخيلي"),  # أعرض مما يتسع في المصغّر
+        ("حقيقي", "يً"),  # حركة لا يرسمها الخط
+        ("حقيقي", "x☃"),  # رمز خارج الخط
+    ],
+)
+def test_axis_names_reject_bad_input_in_arabic(names):
+    with pytest.raises(ValueError, match="[؀-ۿ]"):
+        Graph(WINDOW, axis_names=names)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("axis", [None, ("y", 2.0), ("x", 0.0), ("y", 0.0), ("x", 5.0), ("y", -5.0)])
+def test_word_png_draws_the_axis_names_at_the_arrow_tips(compact, axis, monkeypatch):
+    graph = _named(axis=axis)
+    png, width, height = render_graph(graph, compact)
+    layout = graph_png.rotation_layout(graph, compact)
+    assert (width, height) == (layout["width"], layout["height"])
+    shift = layout["shift"]
+    unit = COMPACT_UNIT if compact else 26
+    gap = graph_png.ROTATION_LABEL_GAP
+    sx = lambda v: graph_png.PAD + shift[0] + (v - WINDOW.x_min) * unit  # noqa: E731
+    sy = lambda v: graph_png.PAD + shift[1] + (WINDOW.y_max - v) * unit  # noqa: E731
+    (horizontal, vertical) = _name_boxes(graph, compact)
+    tip = 10  # رأس السهم يمتد 10 خارج الشبكة
+    # عند رأسي السهمين: الأفقي يمين طرف السهم بمنتصفه على الخط، والرأسي فوق طرفه بمنتصفه على المحور
+    assert horizontal[0] >= sx(5) + tip
+    assert (horizontal[1] + horizontal[3]) / 2 == pytest.approx(sy(0))
+    assert vertical[3] <= sy(5) - tip
+    assert (vertical[0] + vertical[2]) / 2 == pytest.approx(sx(0))
+    # الاسمان مرسومان، وحبرهما كله داخل صندوقيهما
+    ink = _ink_without_names(graph, compact, monkeypatch)
+    for box in (horizontal, vertical):
+        inside = {(r, c) for r, c in ink if box[1] * K <= r <= box[3] * K and box[0] * K <= c <= box[2] * K}
+        assert len(inside) > 100, box
+    left, top, right, bottom = (
+        min(c for _, c in ink),
+        min(r for r, _ in ink),
+        max(c for _, c in ink),
+        max(r for r, _ in ink),
+    )
+    assert (
+        left >= min(horizontal[0], vertical[0]) * K - 1 and right <= max(horizontal[2], vertical[2]) * K + 1
+    )
+    assert top >= vertical[1] * K - 1 and bottom <= horizontal[3] * K + 1
+    for r, c in ink:
+        assert any(
+            b[1] * K - 1 <= r <= b[3] * K + 1 and b[0] * K - 1 <= c <= b[2] * K + 1
+            for b in (horizontal, vertical)
+        )
+    # الصندوقان في الصورة وخارج الشبكة، ولا يتقاطعان مع سهمي المحورين ولا مع أرقامهما ولا مع تسمية الدوران
+    grid = (sx(-5), sy(5), sx(5), sy(-5))
+    arrows = [(sx(5), sy(0) - 4.5, sx(5) + 10, sy(0) + 4.5), (sx(0) - 4.5, sy(5) - 10, sx(0) + 4.5, sy(5))]
+    digit = graph_png.TICK_LAYOUT[compact][0]
+    below, beside = graph_png.TICK_LAYOUT[compact][1:]
+    numbers = [
+        graph_png.text_box(str(v), sx(v), sy(0) + below, digit, "middle") for v in range(-4, 5) if v != 0
+    ] + [graph_png.text_box(str(v), sx(0) - beside, sy(v) + 4, digit, "end") for v in range(-4, 5) if v != 0]
+    others = [b["box"] for b in layout["labels"]]
+    for box in (horizontal, vertical):
+        assert box[0] >= 0 and box[1] >= 0 and box[2] <= width and box[3] <= height
+        for other in [*arrows, *numbers]:
+            assert _separated(box, other, 0), (box, other)
+        for other in others:
+            assert _separated(box, other, gap), (box, other)
+    assert _separated(horizontal, grid, gap) and _separated(vertical, grid, gap)
+    assert _separated(horizontal, vertical, 0)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_the_image_grows_for_the_axis_names_only_and_the_legacy_drawing_is_unchanged(compact):
+    unit = COMPACT_UNIT if compact else 26
+    plain = Graph(WINDOW, label="").add_curve(x, -4, 4).as_dict()
+    named = _named()
+    layout = graph_png.rotation_layout(named, compact)
+    assert layout["width"] > 10 * unit + 44 and layout["height"] > 10 * unit + 44
+    assert render_graph(plain, compact)[1:] == (10 * unit + 44, 10 * unit + 44)
+    # بلا اسمين لا x ولا y إلا القديمان: اسما المحورين لا يرسمان الحرفين
+    assert graph_png.rotation_layout(plain, compact)["names"] == []
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize(("kind", "at"), LABEL_CASES)
+def test_axis_names_never_touch_the_rotation_label(compact, kind, at):
+    graph = _named(axis=(kind, at), curve=False)
+    layout = graph_png.rotation_layout(graph, compact)
+    (label,) = layout["labels"]
+    gap = graph_png.ROTATION_LABEL_GAP
+    for name in layout["names"]:
+        assert _separated(label["box"], name["box"], gap), (label["box"], name["box"])
+    png, width, height = render_graph(graph, compact)
+    assert (width, height) == (layout["width"], layout["height"])
+    assert _dark_in(png, label["box"]) > 30  # تسمية الدوران ما زالت مرسومة
+
+
+def test_axis_names_pass_through_the_graph_schema_into_the_word_renderer():
+    from apps.papers.api import GraphOut
+
+    plain = Graph(WINDOW).add_curve(x, -2, 2).as_dict()
+    named = _named()
+    assert "axis_names" not in GraphOut.model_validate(plain).model_dump(mode="json")
+    out = GraphOut.model_validate(named).model_dump(mode="json")
+    assert out["axis_names"] == list(NAMES)
+    assert render_graph(out)[0] == render_graph(named)[0]
+    assert render_graph(out, True)[0] == render_graph(named, True)[0]
+    assert render_graph(named)[0] != render_graph({k: v for k, v in named.items() if k != "axis_names"})[0]
+    with pytest.raises(ValueError, match="[؀-ۿ]"):
+        GraphOut.model_validate({**named, "axis_names": ["", "تخيلي"]})

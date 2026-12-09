@@ -56,6 +56,11 @@ _X = sp.Symbol("x", real=True)
 # منحنى ومنطقة مظلّلة تحته ومحور دوران (واحد في الرسم)، كما يبنيها `Graph` للوحدة 5 من الثاني عشر ف2
 SHADED = Graph(Window(-5, 5, -5, 5)).add_curve(_X, -4, 4).add_region(_X, 0, 1, 4).add_axis("y", -2).as_dict()
 
+# مستوى مركب: منحنى ونقطة واسما المحورين «حقيقي» و«تخيلي» بدل x وy (قرار المالك 2026-12-08، تمهيد الوحدة 7 من ف2)
+AXIS_NAMED = (
+    Graph(Window(-5, 5, -5, 5), label="", axis_names=("حقيقي", "تخيلي")).add_curve(_X, -4, 4).add_dot(2, 2).as_dict()
+)
+
 SLIDE = "slide"  # في البنك ويتسع للشريحة، فيدخل الحصة والباقة
 SEEDED = "seeded"  # يتسع ببعض البذور وحدها: تجرّب الحصة بذورها المتتالية فيدخل ما اتسع منها
 TOO_LONG = "dense"  # في البنك، ونصه أكثر من سطرين في موضعه: لا يدخل الحصة
@@ -523,6 +528,11 @@ def shaded_graph(prep, items):
     return replace(items, exit=replace(items.exit, graph=SHADED))
 
 
+def axis_named_graph(prep, items):
+    """خروج الحصة برسم باسمي المحورين «حقيقي» و«تخيلي»: مفتاحه يمر بكل المسارات كما يمر المنحنى."""
+    return replace(items, exit=replace(items.exit, graph=AXIS_NAMED))
+
+
 def option_graphs(prep, items):
     """خيارات الخروج رسومًا."""
     graphs = (GRAPHS["plane"], GRAPHS["number_line"], GRAPHS["triangle"], GRAPHS["rectangle"])
@@ -543,6 +553,7 @@ def drawn_exit_open(prep, items):
 INJECTED = {
     "given": (given_graph, ("slide", "sheet", "run", "entry", "package")),
     "shaded": (shaded_graph, ("slide", "sheet", "run", "entry", "package")),
+    "axis_names": (axis_named_graph, ("slide", "sheet", "run", "entry", "package")),
     "options": (option_graphs, ("slide", "sheet", "run", "entry", "package")),
     "drawn": (drawn_exit_open, ("slide", "sheet", "run", "package")),
 }
@@ -613,7 +624,9 @@ def test_guard_fails_when_a_path_drops_the_graph(monkeypatch, teacher, name, pat
     assert lost_graphs(row, teacher) == [path, *DOWNSTREAM.get(path, ())]
 
 
-@pytest.mark.parametrize(("name", "per_page"), [("given", 2), ("shaded", 2), ("options", 1), ("drawn", 2)])
+@pytest.mark.parametrize(
+    ("name", "per_page"), [("given", 2), ("shaded", 2), ("axis_names", 2), ("options", 1), ("drawn", 2)]
+)
 def test_exit_cards_with_a_graph_take_fewer_copies(monkeypatch, name, per_page):
     row = _inject(monkeypatch, INJECTED[name][0])
     siblings = [p for p in selectors.lesson_preps(G10) if p.prep.lesson == row.prep.lesson]
@@ -622,6 +635,9 @@ def test_exit_cards_with_a_graph_take_fewer_copies(monkeypatch, name, per_page):
         assert entry_graph(sheet.entries[0]) == GRAPHS["plane"]
     if name == "shaded":
         assert entry_graph(sheet.entries[0]) == SHADED
+    if name == "axis_names":
+        assert entry_graph(sheet.entries[0]) == AXIS_NAMED
+        assert entry_graph(sheet.entries[0])["axis_names"] == ["حقيقي", "تخيلي"]
     assert sheet.per_page == per_page == cards_per_page(EXIT, sheet.entries)
 
 

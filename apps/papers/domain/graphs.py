@@ -15,6 +15,8 @@ from typing import Any
 
 import sympy as sp
 
+from . import axis_names as axis_name_rules
+
 SAMPLES = 240
 REGION_TOLERANCE = 1e-9  # سماحية حدّي المنطقة عند حافة النافذة وعند تلامسهما
 
@@ -46,6 +48,12 @@ class Graph:
     regions: list[list[tuple[float, float]]] = field(default_factory=list)
     # محاور الدوران: (x أو y، القيمة، التسمية)؛ "y" خط أفقي y = c و"x" خط رأسي x = c
     axes: list[tuple[str, float, str]] = field(default_factory=list)
+    # اسما المحورين (أفقي، رأسي) بدل x وy عند رأسي سهميهما، مثل ("حقيقي", "تخيلي") للمستوى المركب (قرار المالك 2026-12-08)
+    axis_names: tuple[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        if self.axis_names is not None:
+            self.axis_names = axis_name_rules.check(self.axis_names)
 
     @staticmethod
     def _function(func: sp.Expr | Callable[[float], float]) -> Callable[[float], float]:
@@ -189,6 +197,8 @@ class Graph:
             data["regions"] = [[list(p) for p in region] for region in self.regions]
         if self.axes:
             data["axes"] = [list(axis) for axis in self.axes]
+        if self.axis_names is not None:
+            data["axis_names"] = list(self.axis_names)
         return data
 
 

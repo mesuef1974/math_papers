@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 # الحرف -> (معزول، أخير، أول، أوسط)؛ None حيث لا يتصل الحرف بما بعده (الأول والأوسط) أو بما قبله (الأخير للهمزة)
-_FORMS: dict[str, tuple[str, str | None, str | None, str | None]] = {
+FORMS: dict[str, tuple[str, str | None, str | None, str | None]] = {
     "ء": ("ﺀ", None, None, None),  # ء
     "آ": ("ﺁ", "ﺂ", None, None),  # آ
     "أ": ("ﺃ", "ﺄ", None, None),  # أ
@@ -49,7 +49,7 @@ _FORMS: dict[str, tuple[str, str | None, str | None, str | None]] = {
 }
 _LAM = "ل"
 # الألف التي تلتحم باللام -> (لام ألف معزولة، أخيرة)
-_LIGATURES: dict[str, tuple[str, str]] = {
+LIGATURES: dict[str, tuple[str, str]] = {
     "آ": ("ﻵ", "ﻶ"),  # لآ
     "أ": ("ﻷ", "ﻸ"),  # لأ
     "إ": ("ﻹ", "ﻺ"),  # لإ
@@ -61,10 +61,10 @@ _JOINING_PUNCTUATION = " .,:/-"  # محايد بين رقمين أو لاتين�
 
 def _joins(text: str, i: int) -> bool:
     """هل يتصل الحرف عند i بالحرف الذي بعده؟ من ذوات الوصل (له شكل أول) والتالي حرف يقبل الوصل بما قبله (له شكل أخير)."""
-    forms = _FORMS.get(text[i])
+    forms = FORMS.get(text[i])
     if forms is None or forms[2] is None or i + 1 >= len(text):
         return False
-    following = _FORMS.get(text[i + 1])
+    following = FORMS.get(text[i + 1])
     return following is not None and following[1] is not None
 
 
@@ -73,14 +73,14 @@ def shape(text: str) -> str:
     out: list[str] = []
     i = 0
     while i < len(text):
-        forms = _FORMS.get(text[i])
+        forms = FORMS.get(text[i])
         if forms is None:
             out.append(text[i])
             i += 1
             continue
         linked = i > 0 and _joins(text, i - 1)  # السابق يصل بهذا
-        if text[i] == _LAM and i + 1 < len(text) and text[i + 1] in _LIGATURES:
-            isolated, final = _LIGATURES[text[i + 1]]
+        if text[i] == _LAM and i + 1 < len(text) and text[i + 1] in LIGATURES:
+            isolated, final = LIGATURES[text[i + 1]]
             out.append(final if linked else isolated)
             i += 2
             continue
