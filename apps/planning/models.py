@@ -437,7 +437,7 @@ class GuardianConsent(TimeStampedModel):
 
 
 class Assignment(TimeStampedModel):
-    """ورقة من باقة حصة كما سُلّمت للمعلم: بنودها لقطات، وتُعاد حين تتغير بصمة تحضيرها (`prep_digest`) وحدها."""
+    """ورقة من باقة حصة كما سُلّمت للمعلم: بنودها لقطات، وتُعاد حين تتغير بصمة تحضيرها (`prep_digest`) أو يملأ التأليف الحالي نقصها."""
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="assignments", verbose_name="المعلم"

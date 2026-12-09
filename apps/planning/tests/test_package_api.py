@@ -56,6 +56,11 @@ def test_teacher_builds_and_downloads_the_package(teacher_client, rendered, monk
     assert {"package.request", "package.build", "package.download"} <= actions
 
     # تغيّر ما تُبنى منه يجعلها قديمة
+    # وتغيّر عدد بنود ورقة (نقص تملؤه المولّدات، قرار المالك 2026-12-09) كذلك
+    with monkeypatch.context() as patch:
+        patch.setattr(package_build, "sheet_sizes", lambda package: (("homework", 99),))
+        assert teacher_client.get(URL).json()["status"] == "stale"
+    assert teacher_client.get(URL).json()["status"] == "ready"
     monkeypatch.setattr(package_build, "prep_digest", lambda prep: "changed")
     assert teacher_client.get(URL).json()["status"] == "stale"
 
