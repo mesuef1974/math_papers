@@ -14,13 +14,15 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from apps.papers.word.builder import COPYRIGHT_NAME
+
 from .domain.calendar_engine import Plan
 from .domain.semester_plan import PlanEntry, TermPlan
 
 FONT = "Noto Naskh Arabic"
 BRAND = "8E2433"  # BRAND في apps/papers/word/ooxml.py
 SOFT = "F6EEEF"
-COPYRIGHT = "© سفيان مسيف  55296286"  # نظير COPYRIGHT_* في apps/papers/word/builder.py
+COPYRIGHT = f"© {COPYRIGHT_NAME}"
 HEADER = ("الأسبوع", "الزمن", "البند", "عدد الحصص", "تواريخ الحصص")
 WIDTHS = (2.2, 4.6, 8.8, 2.6, 8.0)  # سم، مجموعها عرض محتوى A4 أفقيًا بهوامش 1.5 سم
 

@@ -3,15 +3,15 @@ import { resolve } from "node:path";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import PrintFooter from "@/components/PrintFooter.vue";
-import { COPYRIGHT_NAME, COPYRIGHT_PHONE } from "@/utils/brand";
+import { COPYRIGHT_NAME } from "@/utils/brand";
 
 describe("تذييل الورق", () => {
-  it("سطر الحقوق: العلامة والاسم ورمز الجوال والرقم، والعنوان الجاري سطر مستقل", () => {
+  it("سطر الحقوق: العلامة واسم القسم وحدهما بلا هاتف، والعنوان الجاري سطر مستقل", () => {
     const wrapper = mount(PrintFooter);
     const copy = wrapper.get(".pf-copy");
-    expect(copy.text()).toContain(`©\u00a0${COPYRIGHT_NAME}`);
-    expect(copy.text()).toContain(COPYRIGHT_PHONE);
-    expect(copy.find("svg.pf-phone").exists()).toBe(true);
+    expect(COPYRIGHT_NAME).toBe("قسم الرياضيات");
+    expect(copy.text()).toBe(`© ${COPYRIGHT_NAME}`);
+    expect(copy.find("svg").exists()).toBe(false);
     expect(wrapper.find(".pf-title").exists()).toBe(true);
     expect(wrapper.get(".pf-logo").attributes("aria-label")).toBe("أوراق");
   });

@@ -213,14 +213,6 @@
   .print-foot .pf-copy {
     color: var(--color-ink);
   }
-  .print-foot .pf-phone {
-    display: inline-block;
-    inline-size: 3.4mm;
-    block-size: 3.4mm;
-    vertical-align: -0.8mm;
-    margin-inline: 1.2mm 1mm;
-    color: #8e2433;
-  }
   .page {
     padding: 0;
   }
