@@ -26,7 +26,7 @@ const view = computed(() => {
   const [xMin, xMax, yMin, yMax] = props.graph.window;
   const UNIT = props.compact ? 17 : 26; // خيارات الرسوم أصغر حتى يتسع خياران في السطر
   // تتسع الصورة لتسمية محور الدوران خارج الشبكة (rotationLayout)، وكل الإحداثيات تُزاح بما زاد يسارًا وأعلى
-  const layout = rotationLayout(props.graph.window, props.graph.axes ?? [], props.compact, UNIT, PAD);
+  const layout = rotationLayout(props.graph.window, props.graph.axes ?? [], props.compact, UNIT, PAD, props.graph.axis_names);
   const [dx, dy] = layout.shift;
   const sx = (v: number) => PAD + dx + (v - xMin) * UNIT;
   const sy = (v: number) => PAD + dy + (yMax - v) * UNIT;
@@ -58,6 +58,7 @@ const view = computed(() => {
         : { x1: sx(at), x2: sx(at), y1: sy(yMin), y2: sy(yMax) },
     ),
     labels: layout.labels,
+    names: layout.names,
   };
 });
 
@@ -217,8 +218,24 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       <g class="axes">
         <line :x1="view.sx(view.xMin)" :x2="view.sx(view.xMax) + 10" :y1="view.sy(0)" :y2="view.sy(0)" :marker-start="`url(#${arrowId})`" :marker-end="`url(#${arrowId})`" />
         <line :x1="view.sx(0)" :x2="view.sx(0)" :y1="view.sy(view.yMin)" :y2="view.sy(view.yMax) - 10" :marker-start="`url(#${arrowId})`" :marker-end="`url(#${arrowId})`" />
-        <text :x="view.sx(view.xMax) + 6" :y="view.sy(0) - 8" class="axis-name">x</text>
-        <text :x="view.sx(0) + 8" :y="view.sy(view.yMax) - 4" class="axis-name">y</text>
+        <template v-if="view.names.length">
+          <!-- اسما المحورين بخط الورقة عند رأسي السهمين: مركز النص مركز صندوقه (rotationLayout)، والمتصفح يشكّل العربي -->
+          <text
+            v-for="(item, i) in view.names"
+            :key="`an${i}`"
+            class="axis-name-ar"
+            :x="item.x"
+            :y="item.baseline"
+            :font-size="item.size"
+            text-anchor="middle"
+            direction="rtl"
+            :data-axis="i ? 'y' : 'x'"
+          >{{ item.text }}</text>
+        </template>
+        <template v-else>
+          <text :x="view.sx(view.xMax) + 6" :y="view.sy(0) - 8" class="axis-name">x</text>
+          <text :x="view.sx(0) + 8" :y="view.sy(view.yMax) - 4" class="axis-name">y</text>
+        </template>
       </g>
       <line
         v-for="v in graph.asymptotes"
@@ -301,6 +318,14 @@ svg {
   fill: currentColor;
   font-style: italic;
   font-size: 15px;
+}
+/* اسما المحورين بخط الورقة (--font-print) بوزن 700 كالخط الذي ترسم به صورة Word حدود حروفه، بلا مائل؛ المقاس خاصية
+   font-size من AXIS_NAME في utils/graphTicks.ts */
+.axis-name-ar {
+  fill: currentColor;
+  font-family: var(--font-print);
+  font-weight: 700;
+  font-style: normal;
 }
 /* المقاس من خاصية font-size على المجموعة (TICKS في utils/graphTicks.ts)، فلا قاعدة هنا تغلبها */
 .ticks text {

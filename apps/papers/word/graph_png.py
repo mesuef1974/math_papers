@@ -11,6 +11,7 @@ import struct
 import zlib
 from typing import Any
 
+from ..domain import arabic_shaping, axis_names, outline_font
 from ..domain.figure_layout import Point, triangle_layout
 from ..domain.graphs import (
     COMPACT_UNIT,
@@ -44,6 +45,7 @@ ROTATION_LABEL_MARGIN = 4
 AXIS_NAME_WIDTH = 12
 AXIS_NAME_ABOVE = 12
 AXIS_NAME_BELOW = 4
+GLYPH_SAMPLES = 4  # عيّنات رأسية لكل بكسل في ملء حروف النص العربي
 SOFT = 85  # رمادي أرقام المحاور
 # أرقام المحورين ببكسل CSS: (ارتفاع الرقم، بُعد سطر أرقام x تحت المحور، بُعد أرقام y يسار المحور). المصغّر أصغر
 # وأقرب إلى المحورين (قرار المالك 2026-12-05): هالة −1 على محور y لا تقص −1 على محور x ولا تقطع خط الشبكة عند
@@ -215,6 +217,54 @@ class Canvas:
                     [(ox + gx * unit, top + gy * unit) for gx, gy in stroke], max(unit * 0.62, 1.8), level
                 )
 
+    def fill_rings(self, rings: list[list[tuple[float, float]]], level: int) -> None:
+        """كفافات حرف مملوءة بقاعدة اللفّ غير الصفري (الثقوب بعكس اتجاه الكفاف الخارجي) وبحافة ناعمة: أربع عيّنات
+        رأسية لكل بكسل وتغطية أفقية دقيقة. للنص العربي المرسوم بحدود الحروف (`outline_text`)."""
+        edges = [
+            (x0, y0, x1, y1)
+            for ring in rings
+            for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1], strict=True)
+            if y0 != y1
+        ]
+        if not edges:
+            return
+        ys = [e[1] for e in edges] + [e[3] for e in edges]
+        for y in range(max(int(min(ys)), 0), min(int(max(ys)) + 1, self.h)):
+            cover: dict[int, float] = {}
+            for sample in range(GLYPH_SAMPLES):
+                cy = y + (sample + 0.5) / GLYPH_SAMPLES
+                crossings = sorted(
+                    (x0 + (cy - y0) * (x1 - x0) / (y1 - y0), 1 if y1 > y0 else -1)
+                    for x0, y0, x1, y1 in edges
+                    if (y0 <= cy) != (y1 <= cy)
+                )
+                winding, start = 0, 0.0
+                for x, step in crossings:
+                    before, winding = winding, winding + step
+                    if before == 0:
+                        start = x
+                    elif winding == 0:
+                        for px in range(math.floor(start), math.floor(x) + 1):
+                            cover[px] = cover.get(px, 0.0) + min(x, px + 1) - max(start, px)
+            for px, amount in cover.items():
+                self.darken(px, y, amount / GLYPH_SAMPLES, level)
+
+    def outline_text(self, value: str, cx: float, baseline: float, size: float, level: int) -> None:
+        """نص (يُشكَّل ويُرتَّب للعرض بـ `arabic_shaping.visual`) بحدود حروف خط الورقة، مركزه الأفقي cx وخط أساسه
+        baseline وحجمه size (em) بالبكسل. الدالة الواحدة لكل نص عربي في الصورة."""
+        font = outline_font.OutlineFont.load(axis_names.FONT)
+        scale = size / font.units_per_em
+        shown = arabic_shaping.visual(value)
+        x = cx - sum(font.glyph(char).advance for char in shown) * scale / 2
+        for char in shown:
+            glyph = font.glyph(char)
+            rings = [
+                [(x + gx * scale, baseline - gy * scale) for gx, gy in contour] for contour in glyph.contours
+            ]
+            if rings:
+                self.fill_rings(rings, level)
+            x += glyph.advance * scale
+
     def png(self) -> bytes:
         raw = b"".join(b"\x00" + bytes(self.buf[y * self.w : (y + 1) * self.w]) for y in range(self.h))
 
@@ -310,6 +360,9 @@ def rotation_layout(graph: dict[str, Any], compact: bool = False) -> dict[str, A
             oy(y_max) - 4 + name_bottom,
         ),  # اسم y
     ]
+    names = _axis_name_boxes(graph, compact, ox, oy)
+    if names:  # اسما المحورين الحقيقيان بدل صندوقَي x وy الثابتين، فلا تتقاطع تسمية دوران معهما
+        obstacles = [obstacles[0], obstacles[2], *(item["box"] for item in names)]
     labels: list[dict[str, Any]] = []
     for kind, at, text in graph.get("axes", []):
         if not text:
@@ -340,13 +393,14 @@ def rotation_layout(graph: dict[str, Any], compact: bool = False) -> dict[str, A
             }
         )
     margin = ROTATION_LABEL_MARGIN
-    left = max((math.ceil(margin - b["box"][0]) for b in labels if b["box"][0] < 0), default=0)
-    top = max((math.ceil(margin - b["box"][1]) for b in labels if b["box"][1] < 0), default=0)
-    right = max((math.ceil(b["box"][2] - width + margin) for b in labels if b["box"][2] > width), default=0)
+    placed = [*labels, *names]  # الصورة تتسع لكل صندوق يخرج منها: تسميات الدوران واسما المحورين
+    left = max((math.ceil(margin - b["box"][0]) for b in placed if b["box"][0] < 0), default=0)
+    top = max((math.ceil(margin - b["box"][1]) for b in placed if b["box"][1] < 0), default=0)
+    right = max((math.ceil(b["box"][2] - width + margin) for b in placed if b["box"][2] > width), default=0)
     bottom = max(
-        (math.ceil(b["box"][3] - height + margin) for b in labels if b["box"][3] > height), default=0
+        (math.ceil(b["box"][3] - height + margin) for b in placed if b["box"][3] > height), default=0
     )
-    for item in labels:
+    for item in placed:
         a, b, c, d = item["box"]
         item["box"] = (a + left, b + top, c + left, d + top)
         item["x"] += left
@@ -356,7 +410,40 @@ def rotation_layout(graph: dict[str, Any], compact: bool = False) -> dict[str, A
         "height": height + top + bottom,
         "shift": (left, top),
         "labels": labels,
+        "names": names,
     }
+
+
+def _axis_name_boxes(graph: dict[str, Any], compact: bool, ox, oy) -> list[dict[str, Any]]:
+    """صندوقا اسمي المحورين خارج الشبكة عند رأسي سهميهما (ببكسل CSS قبل الإزاحة)، أو فارغة بلا `axis_names`.
+
+    الأفقي يمين طرف سهم المحور السيني بفجوة ومنتصفه الرأسي على الخط، والرأسي فوق طرف سهم المحور الصادي بفجوة ومنتصفه
+    الأفقي على الخط. مركز النص مركز صندوقه في الإخراجين (توأمه `axisNameBoxes` في graphTicks.ts).
+    """
+    given = graph.get("axis_names")
+    if not given:
+        return []
+    x_min, x_max, y_min, y_max = graph["window"]
+    size = axis_names.NAME_SIZE[compact]
+    horizontal, vertical = given
+    boxes = []
+    w, h = axis_names.box_size(horizontal, size)
+    left = ox(x_max) + axis_names.ARROW + axis_names.GAP
+    top = oy(0) - h / 2
+    boxes.append((horizontal, left, top, left + w, top + h))
+    w, h = axis_names.box_size(vertical, size)
+    bottom = oy(y_max) - axis_names.ARROW - axis_names.GAP
+    boxes.append((vertical, ox(0) - w / 2, bottom - h, ox(0) + w / 2, bottom))
+    return [
+        {
+            "text": text,
+            "x": (a + c) / 2,
+            "baseline": b + axis_names.PAD + axis_names.ASCENT * size,
+            "box": (a, b, c, d),
+            "size": size,
+        }
+        for text, a, b, c, d in boxes
+    ]
 
 
 def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, float, float]:
@@ -423,8 +510,12 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
     for v in range(y_min + 1, y_max):
         if v != 0 and v % step == 0:
             canvas.text(str(v), sx(0) - beside * K, sy(v) + 4 * K, size, SOFT, "end")
-    canvas.text("x", sx(x_max) + 6 * K, sy(0) - 8 * K, size * 0.75, INK)
-    canvas.text("y", sx(0) + 8 * K, sy(y_max) - 4 * K, size * 0.75, INK)
+    if layout["names"]:  # اسما المحورين العربيان بدل x وy، بحدود حروف خط الورقة
+        for item in layout["names"]:
+            canvas.outline_text(item["text"], item["x"] * K, item["baseline"] * K, item["size"] * K, INK)
+    else:
+        canvas.text("x", sx(x_max) + 6 * K, sy(0) - 8 * K, size * 0.75, INK)
+        canvas.text("y", sx(0) + 8 * K, sy(y_max) - 4 * K, size * 0.75, INK)
 
     # المنحنى في المقدمة: يُرسم بعد الشبكة والمحاور والأرقام (وهالاتها البيضاء) فلا يقطعه شيء
     for region in regions:  # حد المنطقة بحبر الورقة (3:1 فوق الأبيض والتظليل)

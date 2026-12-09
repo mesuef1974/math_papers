@@ -65,6 +65,7 @@ export interface Graph {
   lines: number[][][];
   regions?: number[][][]; // مناطق مظلّلة مضلعات مغلقة؛ غائبة حين لا منطقة
   axes?: [string, number, string][]; // محاور الدوران (x أو y، القيمة، التسمية)؛ غائبة حين لا محور
+  axis_names?: [string, string]; // اسما المحورين (أفقي، رأسي) بدل x وy؛ غائب حين لا اسمان
 }
 
 export type QuestionKind = "mcq" | "essay";
