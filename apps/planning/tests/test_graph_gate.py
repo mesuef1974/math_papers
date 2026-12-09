@@ -247,6 +247,16 @@ TICKETS_CHANGED_BY_UNIT_COEFFICIENT = {
     (G12, "1.2", 1),
 }
 
+# بندا التقييم البنائي والسؤال المفتوح تغيّرا بصيغتين مقاليتين جديدتين (قرار المالك 2026-12-09): `find_an_antiderivative`
+# للمثال 4.1/1 و`unity_root_standard_form` للمثال 7.4/5 تُسجَّلان بعد الصيغتين القائمتين فتبقى بطاقة الخروج كما هي
+# ويأخذ البنائي غير صيغتها؛ وتغيّرت معهما حصتا 4.1/4 و7.4/4 (مقيس على الفرع).
+CHANGED_BY_ESSAY_FORMS = {
+    (G12S2, "4.1", 1): ("formative", "open"),
+    (G12S2, "4.1", 4): ("formative", "open"),
+    (G12S2, "7.4", 4): ("formative", "open"),
+    (G12S2, "7.4", 5): ("formative", "open"),
+}
+
 
 def merged(*changes: dict) -> dict:
     """الحصص المتغيرة من كل سبب، وحقول الحصة الواحدة اتحاد حقول أسبابها بترتيب `FIELDS`."""
@@ -484,7 +494,11 @@ def test_only_the_listed_periods_changed():
     assert len(list(rows())) == len(PERIODS)
     assert not CHANGED.keys() & CHANGED_WITHOUT_GRAPH.keys()
     assert found == merged(
-        CHANGED, CHANGED_WITHOUT_GRAPH, CHANGED_BY_BANK_DECISIONS, CHANGED_BY_UNIT_COEFFICIENT
+        CHANGED,
+        CHANGED_WITHOUT_GRAPH,
+        CHANGED_BY_BANK_DECISIONS,
+        CHANGED_BY_UNIT_COEFFICIENT,
+        CHANGED_BY_ESSAY_FORMS,
     )
 
 

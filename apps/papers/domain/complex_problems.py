@@ -1877,3 +1877,74 @@ def root_of_unity_choice(rng: random.Random) -> Problem:
         check("complex", "root", "number", value, pairs, z=z(1), n=n, **position),
         essay_ok=False,
     )
+
+
+@unit7("7.4", example=5)
+def unity_root_standard_form(rng: random.Random) -> Problem:
+    """جذر من جذور الواحد بالصورة القياسية مقاليًا: الجذر الوحيد في ربع معلوم (K)، أو المرافق لجذر معطى (A)؛
+    وللأولى بدائل جذور الربع الآخر وللثانية بدائل مرافقة خاطئة، ومنها ما يحقق السؤال يُرفض."""
+
+    def build() -> tuple | None:
+        mode = rng.choice(["quadrant", "conjugate"])
+        n, case = rng.choice(UNITY_CASES[mode])
+        given, quarter = None, None
+        if mode == "quadrant":
+            quarter, angle = case
+        else:
+            given = cis(1, case, "deg")
+            angle = reduced(-case)
+        value = cis(1, angle, "deg")
+        if mode == "conjugate":
+            pool = (
+                ("concept", given),
+                ("sign", (-given[0], given[1])),
+                ("direction", (-given[0], -given[1])),
+                ("swap", (given[1], given[0])),
+            )
+        else:
+            others = [
+                cis(1, b, "deg") for b in unity_angles(n) if number_quadrant(cis(1, b, "deg")) != quarter
+            ]
+            pool = (
+                ("concept", rng.choice(others)),
+                ("partial", cis(2, angle, "deg")),
+                ("swap", (value[1], value[0])),
+            )
+
+        def satisfies(w: Z) -> bool:
+            if not is_root(w, n, z(1)):
+                return False
+            if mode == "quadrant":
+                return number_quadrant(w) == quarter
+            return not _differ(as_complex(w), as_complex(zconj(given)))
+
+        pairs = choose_wrongs(value, tuple((kind, w) for kind, w in pool if not satisfies(w)))
+        if pairs is None:
+            return None
+        made = pick(value, pairs, number_text)
+        return (mode, n, given, quarter, angle, value, pairs, made) if made else None
+
+    mode, n, given, quarter, angle, value, pairs, made = retry(build)
+    found = f"$\\cos {t(angle)}^\\circ+i\\,\\sin {t(angle)}^\\circ={cx(value)}$"
+    root = f"من الرتبة {ORDINAL[n]} للعدد $1$"
+    if mode == "quadrant":
+        stem = f"أوجد الجذر {root} الواقع في الربع {QUADRANTS[quarter]}، بالصورة القياسية."
+        last = f"السعة الواقعة في الربع {QUADRANTS[quarter]} هي ${t(angle)}^\\circ$، فالجذر {found}"
+        position, level = {"quadrant": quarter}, "K"
+    else:
+        stem = f"أوجد الجذر {root} المرافق للجذر ${cx(given)}$، بالصورة القياسية."
+        last = f"مرافق الجذر الذي سعته ${t(reduced(-angle))}^\\circ$ جذر سعته ${t(angle)}^\\circ$: {found}"
+        position, level = {"conjugate_of": given}, "A"
+    steps = (
+        f"$1=\\cos 0^\\circ+i\\,\\sin 0^\\circ$، فجذوره من الرتبة {ORDINAL[n]} سعاتها "
+        f"$\\frac{{360^\\circ k}}{{{n}}}$ ومقياسها $1$",
+        last,
+    )
+    return make(
+        "7.4",
+        stem,
+        made,
+        steps,
+        level,
+        check("complex", "root", "number", value, pairs, z=z(1), n=n, **position),
+    )
