@@ -36,7 +36,10 @@ def test_the_box_covers_every_shaped_letter_of_a_name():
             glyph = font.glyph(char)
             if glyph.contours:
                 x0, y0, x1, y1 = glyph.box
-                assert x + x0 * k >= axis_names.PAD - 1 and x + x1 * k <= width - axis_names.PAD + 1, (name, char)
+                assert x + x0 * k >= axis_names.PAD - 1 and x + x1 * k <= width - axis_names.PAD + 1, (
+                    name,
+                    char,
+                )
                 assert y1 * k <= axis_names.ASCENT * size and -y0 * k <= axis_names.DESCENT * size
             x += glyph.advance * k
         assert x + axis_names.PAD == pytest.approx(width)

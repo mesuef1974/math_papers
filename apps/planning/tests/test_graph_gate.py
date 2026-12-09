@@ -58,7 +58,10 @@ SHADED = Graph(Window(-5, 5, -5, 5)).add_curve(_X, -4, 4).add_region(_X, 0, 1, 4
 
 # مستوى مركب: منحنى ونقطة واسما المحورين «حقيقي» و«تخيلي» بدل x وy (قرار المالك 2026-12-08، تمهيد الوحدة 7 من ف2)
 AXIS_NAMED = (
-    Graph(Window(-5, 5, -5, 5), label="", axis_names=("حقيقي", "تخيلي")).add_curve(_X, -4, 4).add_dot(2, 2).as_dict()
+    Graph(Window(-5, 5, -5, 5), label="", axis_names=("حقيقي", "تخيلي"))
+    .add_curve(_X, -4, 4)
+    .add_dot(2, 2)
+    .as_dict()
 )
 
 SLIDE = "slide"  # في البنك ويتسع للشريحة، فيدخل الحصة والباقة
