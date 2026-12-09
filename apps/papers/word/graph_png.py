@@ -338,6 +338,26 @@ ANGLE_TURNS = 6  # أقصى دوران لاتجاه تسمية القوس عن �
 LABEL_DIRECTIONS = 16  # اتجاهات المرشحين حول النقطة
 
 
+def arrow_head(
+    p0: tuple[float, float], p1: tuple[float, float], scale: float = 1.0
+) -> tuple[tuple[float, float], list[tuple[float, float]]]:
+    """رأس سهم القطعة p0→p1: (موقف الخط قبل الطرف بـ 0.6 من الرأس، رؤوس المثلث الثلاثة). مصدر واحد للرسم ولعائق التسميات،
+    وتوأمه arrowHead في graphTicks.ts."""
+    length = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    ux, uy = (p1[0] - p0[0]) / length, (p1[1] - p0[1]) / length
+    head, side = HEAD_LENGTH * scale, HEAD_HALF * scale
+    base = (p1[0] - ux * head, p1[1] - uy * head)
+    stop = (p1[0] - ux * head * 0.6, p1[1] - uy * head * 0.6)
+    return stop, [p1, (base[0] - uy * side, base[1] + ux * side), (base[0] + uy * side, base[1] - ux * side)]
+
+
+def head_box(p0: tuple[float, float], p1: tuple[float, float]) -> Box:
+    """صندوق مثلث رأس السهم كله (الطرف وجناحا القاعدة)، عائقًا للتسميات."""
+    corners = arrow_head(p0, p1)[1]
+    xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
 def _segment_meets(box: Box, p: tuple[float, float], q: tuple[float, float], pad: float) -> bool:
     """هل تقطع القطعة pq الصندوق موسَّعًا بـ pad؟ (قص ليانغ–بارسكي، توأمه segmentMeets في graphTicks.ts)"""
     left, top, right, bottom = box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad
@@ -408,8 +428,7 @@ def _place_labels(
     for x0, y0, x1, y1, arrow, dashed in graph.get("segments", []):
         lines.append((px_of([(x0, y0), (x1, y1)]), SEGMENT_THIN if dashed else SEGMENT_WIDTH))
         if arrow:
-            tip = (ox(x1), oy(y1))
-            boxes.append((tip[0] - HEAD_HALF, tip[1] - HEAD_HALF, tip[0] + HEAD_HALF, tip[1] + HEAD_HALF))
+            boxes.append(head_box((ox(x0), oy(y0)), (ox(x1), oy(y1))))
         points += [(ox(x0), oy(y0)), (ox(x1), oy(y1))]
     arcs = []
     for vx, vy, start, end, _, radius in graph.get("angles", []):
@@ -712,20 +731,15 @@ def render_graph(graph: dict[str, Any], compact: bool = False) -> tuple[bytes, f
 
     for x0, y0, x1, y1, arrow, dashed in graph.get("segments", []):
         p0, p1 = (sx(x0), sy(y0)), (sx(x1), sy(y1))
-        length = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        ux, uy = (p1[0] - p0[0]) / length, (p1[1] - p0[1]) / length
-        head, side = HEAD_LENGTH * K, HEAD_HALF * K
         # الخط يقف قبل طرف السهم كما يقف المحور، والرأس مثلث مصمت طرفه عند النهاية
-        stop = (p1[0] - ux * head * 0.6, p1[1] - uy * head * 0.6) if arrow else p1
+        head_stop, corners = arrow_head(p0, p1, K)
+        stop = head_stop if arrow else p1
         if dashed:
             canvas.line(p0, stop, SEGMENT_THIN * K, INK, dash)
         else:
             canvas.line(p0, stop, SEGMENT_WIDTH * K)
         if arrow:
-            base = (p1[0] - ux * head, p1[1] - uy * head)
-            canvas.triangle(
-                p1, (base[0] - uy * side, base[1] + ux * side), (base[0] + uy * side, base[1] - ux * side)
-            )
+            canvas.triangle(*corners)
     for vx, vy, start, end, _, radius in graph.get("angles", []):
         canvas.polyline([(sx(x), sy(y)) for x, y in arc_points(vx, vy, radius, start, end)], SEGMENT_THIN * K)
 

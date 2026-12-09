@@ -40,6 +40,7 @@ ARC_STEP = 5  # أقصى درجات بين عيّنتين متجاورتين ف�
 ANGLE_RADIUS = 0.9  # أكبر نصف قطر لقوس زاوية بوحدات الشبكة
 ANGLE_RADIUS_MIN = 0.25  # أصغر نصف قطر يُرسم: دونه لا يُقرأ القوس
 ANGLE_STEP = 0.25  # ما ينقصه نصف قطر كل قوس تالٍ عند الرأس نفسه
+ARM_TOLERANCE = 0.05  # بالدرجات: القطعة ضلع للقوس وإن كُتبت سعته مقرّبة (18.43 لـ atan2(1, 3))
 
 
 def angle_span(start_deg: float, end_deg: float) -> float:
@@ -298,7 +299,7 @@ class Graph:
             for ax, ay, bx, by in ((x0, y0, x1, y1), (x1, y1, x0, y0)):
                 if math.hypot(ax - vx, ay - vy) < 1e-9:
                     heading = math.degrees(math.atan2(by - ay, bx - ax))
-                    if abs((heading - direction + 180) % 360 - 180) < 1e-6:
+                    if abs((heading - direction + 180) % 360 - 180) < ARM_TOLERANCE:
                         lengths.append(math.hypot(bx - ax, by - ay))
         if lengths:
             return min(lengths)

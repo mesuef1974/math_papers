@@ -9,6 +9,7 @@ import type { Graph } from "@/stores/papers";
 import {
   AXIS_NAME,
   arcPoints,
+  headBox,
   axisNameSize,
   type LabelBox,
   ROTATION_AXIS,
@@ -784,6 +785,7 @@ describe("GraphPlot قطع وتسميات نقاط وأقواس زوايا", () 
           { left: ox(xMax), top: oy(0) - 4.5, right: ox(xMax) + 10, bottom: oy(0) + 4.5 },
           { left: ox(0) - 4.5, top: oy(yMax) - 10, right: ox(0) + 4.5, bottom: oy(yMax) },
           ...layout.names.map((n) => n.box),
+          ...(g.segments ?? []).filter((s) => s[4]).map(([a, b, c, e]) => headBox([ox(a), oy(b)], [ox(c), oy(e)])),
         ];
         const paths: [number, number][][] = [
           [[ox(xMin), oy(0)], [ox(xMax) + 10, oy(0)]],

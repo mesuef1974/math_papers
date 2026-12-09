@@ -23,7 +23,7 @@ from .domain import axis_names as axis_name_rules
 from .domain.book_source import source_cells, source_label
 from .domain.contexts import lessons_with_contexts
 from .domain.generators import ERROR_KINDS, ExhaustedError, available_lessons, lesson_levels
-from .domain.graphs import LABEL_CHARS, LABEL_LENGTH, angle_span
+from .domain.graphs import LABEL_CHARS, LABEL_LENGTH, angle_span, arc_points
 from .domain.marking import marking
 from .models import SavedPaper
 from .word.graph_png import rotation_layout
@@ -202,13 +202,13 @@ class GraphOut(Schema):
         for vx, vy, start, end, _, radius in self.angles:
             if not inside(vx, vy) or angle_span(start, end) == 0 or not 0 < radius <= 10:
                 raise ValueError("قوس زاوية خارج النافذة أو صفري")
+            if not all(inside(px, py) for px, py in arc_points(vx, vy, radius, start, end)):
+                raise ValueError("قوس زاوية خارج النافذة أو صفري")  # قاعدة `Graph._angle_radius` نفسها
         if self.dot_labels or self.angles:
             data = self.model_dump()
             try:
                 rotation_layout(data, False)
                 rotation_layout(data, True)
-            except ValueError:
-                raise
             except (ArithmeticError, KeyError, IndexError) as error:
                 raise ValueError("رسم لا يصلح للعرض") from error
         return self

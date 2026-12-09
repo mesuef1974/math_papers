@@ -1854,6 +1854,14 @@ def _darker(drawn: list[bytes], bare: list[bytes], cx: float, cy: float, radius:
     )
 
 
+@pytest.mark.parametrize("written", [18.43, 18.4349488])
+def test_arc_radius_stays_under_a_short_arm_written_with_a_rounded_angle(written):
+    """السعة المقرّبة كما تكتبها الأسئلة لا تُسقط القطعة من ضلعي القوس: نصف القطر نصف أقصر ضلع لا من حافة النافذة."""
+    arm = math.hypot(0.6, 0.2)
+    d = Graph(WINDOW).add_segment((0, 0), (0.6, 0.2)).add_angle((0, 0), 0, written, "θ").as_dict()
+    assert d["angles"][0][5] == pytest.approx(round(arm / 2, 4))
+
+
 def test_segment_dot_label_and_angle_keys_exist_only_when_used():
     plain = Graph(WINDOW).add_dot(1, 1).as_dict()
     assert not {"segments", "dot_labels", "angles"} & plain.keys()
@@ -2028,6 +2036,11 @@ def _scene_geometry(d: dict, compact: bool):
     ]
     solids += [("اسم محور", tuple(n["box"])) for n in layout["names"]]
     solids += [
+        ("رأس سهم", graph_png.head_box((ox(a), oy(b)), (ox(c), oy(e))))
+        for a, b, c, e, arrow, _ in d.get("segments", [])
+        if arrow
+    ]
+    solids += [
         ("نقطة", (ox(a) - 5.1, oy(b) - 5.1, ox(a) + 5.1, oy(b) + 5.1)) for a, b, _ in d.get("dots", [])
     ]
     return layout, labels, paths, solids
@@ -2129,6 +2142,9 @@ def test_new_keys_pass_through_the_graph_schema_and_the_old_graph_is_unchanged()
     ):
         with pytest.raises(ValueError, match="[؀-ۿ]"):
             GraphOut.model_validate(bad)
+    # رأس القوس داخل النافذة ونصف قطره في حده، لكن القوس نفسه يخرج من الشبكة (قاعدة `Graph._angle_radius`)
+    with pytest.raises(ValueError, match="قوس زاوية خارج النافذة"):
+        GraphOut.model_validate({**drawn, "angles": [[4, 4, 0, 90, "θ", 3]]})
 
 
 @pytest.mark.parametrize("compact", [False, True])

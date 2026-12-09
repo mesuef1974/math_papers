@@ -212,6 +212,13 @@ export function arrowHead(from: [number, number], tip: [number, number]) {
   };
 }
 
+// صندوق مثلث رأس السهم كله (الطرف وجناحا القاعدة) عائقًا للتسميات (نظير head_box في graph_png.py)
+export function headBox(from: [number, number], tip: [number, number]): LabelBox {
+  const xs = arrowHead(from, tip).corners.map((c) => c[0]);
+  const ys = arrowHead(from, tip).corners.map((c) => c[1]);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+}
+
 // صندوق هالة نص الأرقام (نظير text_box في graph_png.py): الأرقام بلا أحرف تنزل تحت الخط
 function textBox(value: string, x: number, baseline: number, size: number, anchor: "middle" | "end"): LabelBox {
   const unit = size / 6;
@@ -289,10 +296,7 @@ function placeLabels(
   const points: [number, number][] = [[ox(0), oy(0)]];
   for (const [x0, y0, x1, y1, arrow, dashed] of scene.segments ?? []) {
     lines.push([toPx([[x0, y0], [x1, y1]]), dashed ? SEGMENTS.thin : SEGMENTS.width]);
-    if (arrow) {
-      const h = SEGMENTS.headHalf;
-      boxes.push(rect(ox(x1) - h, oy(y1) - h, ox(x1) + h, oy(y1) + h));
-    }
+    if (arrow) boxes.push(headBox([ox(x0), oy(y0)], [ox(x1), oy(y1)]));
     points.push([ox(x0), oy(y0)], [ox(x1), oy(y1)]);
   }
   const arcs: { radius: number; center: [number, number] }[] = [];
