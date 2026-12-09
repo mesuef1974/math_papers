@@ -13,15 +13,23 @@ _X = sp.Symbol("x", real=True)
 
 FIXED = {
     "plain": (
-        Graph(Window(-5, 5, -5, 5)).add_curve(_X**2 - 3, -3, 3).add_dot(1, -2).add_dot(-2, 1, False).add_line(1, (0, 1))
+        Graph(Window(-5, 5, -5, 5))
+        .add_curve(_X**2 - 3, -3, 3)
+        .add_dot(1, -2)
+        .add_dot(-2, 1, False)
+        .add_line(1, (0, 1))
     ).as_dict(),
     "shaded": (
         Graph(Window(-5, 5, -5, 5)).add_curve(_X, -4, 4).add_region(_X, 0, 1, 4).add_axis("y", -2)
     ).as_dict(),
     "named": (
-        Graph(Window(-5, 5, -5, 5), label="", axis_names=("حقيقي", "تخيلي")).add_curve(_X, -4, 4).add_dot(2, 2)
+        Graph(Window(-5, 5, -5, 5), label="", axis_names=("حقيقي", "تخيلي"))
+        .add_curve(_X, -4, 4)
+        .add_dot(2, 2)
     ).as_dict(),
     "named_rotation": (
-        Graph(Window(-4, 4, -3, 3), label="", axis_names=("حقيقي", "تخيلي")).add_curve(_X, -2, 2).add_axis("x", 1)
+        Graph(Window(-4, 4, -3, 3), label="", axis_names=("حقيقي", "تخيلي"))
+        .add_curve(_X, -2, 2)
+        .add_axis("x", 1)
     ).as_dict(),
 }

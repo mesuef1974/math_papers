@@ -41,6 +41,7 @@ from apps.papers.domain.graphs import (
     is_triangle,
     value_at,
 )
+from apps.papers.tests import graph_scenes
 from apps.papers.tests.figure_texts import TEXT_REACH, text_gaps
 from apps.papers.word import graph_png
 from apps.papers.word.graph_png import GLYPHS, K, render_graph
@@ -1815,3 +1816,293 @@ def test_axis_names_pass_through_the_graph_schema_into_the_word_renderer():
     assert render_graph(named)[0] != render_graph({k: v for k, v in named.items() if k != "axis_names"})[0]
     with pytest.raises(ValueError, match="[؀-ۿ]"):
         GraphOut.model_validate({**named, "axis_names": ["", "تخيلي"]})
+
+
+# ---- القطع وتسميات النقاط وأقواس الزوايا (قرار المالك 2026-12-07، تمهيد صيغ الوحدتين 6 و7 من 12 علمي ف2) ----
+
+LABEL_FIXTURE = Path(__file__).parents[3] / "frontend/src/utils/labelLayout.fixture.json"
+
+
+def _rows(graph, compact: bool) -> list[bytes]:
+    png = render_graph(graph.as_dict() if isinstance(graph, Graph) else graph, compact)[0]
+    raw, stride = pixels(png)
+    return [raw[r * stride + 1 : (r + 1) * stride] for r in range(len(raw) // stride)]
+
+
+def _frame(graph: Graph, compact: bool):
+    """(تحويل x، تحويل y) إلى بكسلات الصورة كما ترسم `render_graph` بعد إزاحة الاتساع."""
+    d = graph.as_dict()
+    dx, dy = graph_png.rotation_layout(d, compact)["shift"]
+    unit = COMPACT_UNIT if compact else 26
+    return (
+        lambda v: (graph_png.PAD + dx + (v - d["window"][0]) * unit) * K,
+        lambda v: (graph_png.PAD + dy + (d["window"][3] - v) * unit) * K,
+    )
+
+
+def _pixel(rows: list[bytes], px: float, py: float) -> int:
+    return rows[round(py)][round(px)]
+
+
+def _darker(drawn: list[bytes], bare: list[bytes], cx: float, cy: float, radius: float) -> int:
+    """بكسلات أغمق من المرجع بأكثر من 60 درجة في مربع نصف ضلعه radius حول (cx, cy)."""
+    return sum(
+        1
+        for r in range(max(round(cy - radius), 0), round(cy + radius))
+        for c in range(max(round(cx - radius), 0), round(cx + radius))
+        if bare[r][c] - drawn[r][c] > 60
+    )
+
+
+def test_segment_dot_label_and_angle_keys_exist_only_when_used():
+    plain = Graph(WINDOW).add_dot(1, 1).as_dict()
+    assert not {"segments", "dot_labels", "angles"} & plain.keys()
+    drawn = (
+        Graph(WINDOW)
+        .add_segment((0, 0), (3, 1), arrow=True)
+        .add_dot(3, 1, label="z₁")
+        .add_angle((0, 0), 0, 18.43, "θ")
+        .as_dict()
+    )
+    assert drawn["segments"] == [[0.0, 0.0, 3.0, 1.0, True, False]]
+    assert drawn["dots"] == [[3.0, 1.0, True]]  # صف النقطة بلا تسمية: التسمية في مفتاح مستقل
+    assert drawn["dot_labels"] == [[3.0, 1.0, "z₁"]]
+    assert drawn["angles"][0][:5] == [0.0, 0.0, 0.0, 18.43, "θ"]
+    assert 0 < drawn["angles"][0][5] < math.hypot(3, 1)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda g: g.add_segment((0, 0), (9, 1)),  # طرف خارج النافذة
+        lambda g: g.add_segment((6, 0), (1, 1)),
+        lambda g: g.add_segment((2, 2), (2, 2)),  # قطعة صفرية
+        lambda g: g.add_dot(1, 1, label="é"),  # محرف لا يُرسم
+        lambda g: g.add_dot(1, 1, label="x" * 11),
+        lambda g: g.add_dot(1, 1, label=" "),
+        lambda g: g.add_dot(9, 1, label="z₁"),
+        lambda g: g.add_angle((9, 0), 0, 30, "θ"),  # رأس خارج النافذة
+        lambda g: g.add_angle((0, 0), 40, 40, "θ"),  # قوس صفري
+        lambda g: g.add_angle((0, 0), 10, 370, "θ"),
+        lambda g: g.add_angle((0, 0), 0, 30, "ω"),  # محرف لا يُرسم
+    ],
+)
+def test_segment_dot_and_angle_reject_what_cannot_be_drawn(build):
+    with pytest.raises(ValueError, match="[؀-ۿ]"):
+        build(Graph(WINDOW))
+
+
+def test_angle_arc_is_smaller_than_the_shortest_arm_and_stays_in_the_window():
+    short = (
+        Graph(WINDOW).add_segment((0, 0), (1, 0)).add_segment((0, 0), (0, 3)).add_angle((0, 0), 0, 90, "θ")
+    )
+    assert short.as_dict()["angles"][0][5] == 0.5  # نصف أقصر ضلع
+    tiny = Graph(WINDOW).add_segment((0, 0), (0.3, 0)).add_angle((0, 0), 0, 90, "θ")
+    with pytest.raises(ValueError, match="أقصر"):
+        tiny.as_dict()
+    edge = Graph(WINDOW).add_angle((4.9, 0), 0, 90, "θ")
+    with pytest.raises(ValueError, match="أقصر|يخرج"):
+        edge.as_dict()
+
+
+def test_new_label_characters_are_allowed_and_drawn_in_every_output():
+    for char in "₁₂θ":
+        assert char in graph_module.LABEL_CHARS
+        assert GLYPHS[char]  # صورة Word
+    for text in ("z₁", "z₂", "θ", "3+2i", "-1-i", "−1−i"):
+        Graph(WINDOW).add_dot(1, 1, label=text)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_draws_the_segment_between_its_ends_and_the_arrow_at_the_end(compact):
+    bare = _rows(Graph(WINDOW, label=""), compact)
+    solid = Graph(WINDOW, label="").add_segment((-3, -4), (4, 3))
+    arrow = Graph(WINDOW, label="").add_segment((-3, -4), (4, 3), arrow=True)
+    fx, fy = _frame(solid, compact)
+    rows = _rows(solid, compact)
+    for t in (0.2, 0.3, 0.4, 0.8, 0.9):
+        assert _pixel(rows, fx(-3 + 7 * t), fy(-4 + 7 * t)) < 60
+    headed = _rows(arrow, compact)
+    reach = 9 * K
+    start, end = (fx(-3), fy(-4)), (fx(4), fy(3))
+    # رأس السهم عند النهاية لا البداية، وبلا سهم الطرفان متقاربان
+    assert _darker(headed, bare, *end, reach) > 1.5 * _darker(headed, bare, *start, reach)
+    assert _darker(rows, bare, *end, reach) == pytest.approx(_darker(rows, bare, *start, reach), rel=0.2)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_dashed_segment_has_gaps_and_solid_has_none(compact):
+    solid = Graph(WINDOW, label="").add_segment((-4, 3), (4, 3))
+    dashed = Graph(WINDOW, label="").add_segment((-4, 3), (4, 3), dashed=True)
+    fx, fy = _frame(solid, compact)
+
+    def dark_share(graph: Graph) -> float:
+        rows = _rows(graph, compact)
+        samples = [_pixel(rows, fx(-3.5 + 7 * i / 400), fy(3)) for i in range(401)]
+        return sum(1 for v in samples if v < 60) / len(samples)
+
+    assert dark_share(solid) > 0.98
+    assert 0.35 < dark_share(dashed) < 0.75
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_draws_the_angle_arc_at_its_vertex_between_its_two_directions(compact):
+    graph = Graph(WINDOW, label="").add_angle((0, 0), 30, 120, "θ")
+    radius = graph.as_dict()["angles"][0][5] * (COMPACT_UNIT if compact else 26) * K
+    fx, fy = _frame(graph, compact)
+    rows, bare = _rows(graph, compact), _rows(Graph(WINDOW, label=""), compact)
+
+    def on_circle(degrees: float) -> tuple[float, float]:
+        return fx(0) + radius * math.cos(math.radians(degrees)), fy(0) - radius * math.sin(
+            math.radians(degrees)
+        )
+
+    for degrees in (35, 45, 60, 75, 105, 115):
+        assert _pixel(rows, *on_circle(degrees)) < 90
+    for degrees in (150, 200, 230, 310, 340):  # خارج الاتجاهين: لا حبر جديد
+        assert _pixel(rows, *on_circle(degrees)) == _pixel(bare, *on_circle(degrees))
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_word_png_draws_the_point_and_angle_labels_inside_their_boxes(compact):
+    graph = (
+        Graph(WINDOW, label="")
+        .add_segment((0, 0), (3, 1))
+        .add_dot(3, 1, label="z₁")
+        .add_angle((0, 0), 0, 18.43, "θ")
+    )
+    d = graph.as_dict()
+    layout = graph_png.rotation_layout(d, compact)
+    rows = _rows(d, compact)
+    no_text = _rows({k: v for k, v in d.items() if k not in ("dot_labels", "angles")}, compact)
+    assert layout["dot_labels"] and layout["angle_labels"]
+    for item in [*layout["dot_labels"], *layout["angle_labels"]]:
+        left, top, right, bottom = (v * K for v in item["box"])
+        found = sum(
+            1
+            for r in range(round(top), round(bottom))
+            for c in range(round(left), round(right))
+            if rows[r][c] < 60 <= no_text[r][c]
+        )
+        assert found > 15, item["text"]
+
+
+def _scene_geometry(d: dict, compact: bool):
+    """مستقلًّا عن `_place_labels`: صناديق التسميات، وخطوط الرسم (تُعيَّن كل بكسل CSS)، وصناديق الأرقام والأسهم والأسماء والنقاط."""
+    layout = graph_png.rotation_layout(d, compact)
+    x_min, x_max, y_min, y_max = d["window"]
+    unit = COMPACT_UNIT if compact else 26
+    dx, dy = layout["shift"]
+
+    def ox(v: float) -> float:
+        return graph_png.PAD + dx + (v - x_min) * unit
+
+    def oy(v: float) -> float:
+        return graph_png.PAD + dy + (y_max - v) * unit
+
+    labels = [(i["text"], tuple(i["box"])) for i in [*layout["dot_labels"], *layout["angle_labels"]]]
+    paths = [
+        ("محور x", [(ox(x_min), oy(0)), (ox(x_max) + 10, oy(0))]),
+        ("محور y", [(ox(0), oy(y_min)), (ox(0), oy(y_max) - 10)]),
+    ]
+    paths += [("منحنى", [(ox(a), oy(b)) for a, b in c]) for c in d.get("curves", [])]
+    paths += [("قطعة", [(ox(a), oy(b)), (ox(c), oy(e))]) for a, b, c, e, _, _ in d.get("segments", [])]
+    for vx, vy, start, end, _, radius in d.get("angles", []):
+        paths.append(
+            ("قوس", [(ox(a), oy(b)) for a, b in graph_module.arc_points(vx, vy, radius, start, end)])
+        )
+    digit, below, beside = graph_png.TICK_LAYOUT[compact]
+    solids = [
+        ("رقم x", graph_png.text_box(str(v), ox(v), oy(0) + below, digit, "middle"))
+        for v in range(x_min + 1, x_max)
+        if v
+    ]
+    solids += [
+        ("رقم y", graph_png.text_box(str(v), ox(0) - beside, oy(v) + 4, digit, "end"))
+        for v in range(y_min + 1, y_max)
+        if v
+    ]
+    solids += [
+        ("سهم x", (ox(x_max), oy(0) - 4.5, ox(x_max) + 10, oy(0) + 4.5)),
+        ("سهم y", (ox(0) - 4.5, oy(y_max) - 10, ox(0) + 4.5, oy(y_max))),
+    ]
+    solids += [("اسم محور", tuple(n["box"])) for n in layout["names"]]
+    solids += [
+        ("نقطة", (ox(a) - 5.1, oy(b) - 5.1, ox(a) + 5.1, oy(b) + 5.1)) for a, b, _ in d.get("dots", [])
+    ]
+    return layout, labels, paths, solids
+
+
+def _inside(box: tuple, px: float, py: float) -> bool:
+    return box[0] < px < box[2] and box[1] < py < box[3]
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("name", list(graph_scenes.BUILDERS))
+def test_crowded_unit7_scene_labels_cross_no_number_line_arrow_name_or_other_label(name, compact):
+    d = graph_scenes.BUILDERS[name]().as_dict()
+    layout, labels, paths, solids = _scene_geometry(d, compact)
+    assert len(labels) == len(d.get("dot_labels", [])) + len(d.get("angles", []))
+    for (text, box), (other, other_box) in itertools.combinations(labels, 2):
+        assert not graph_png._meets(box, other_box, 0), (text, other)
+    for text, box in labels:
+        assert 0 <= box[0] and 0 <= box[1] and box[2] <= layout["width"] and box[3] <= layout["height"], text
+        for kind, solid in solids:
+            assert not graph_png._meets(box, solid, 0), (text, kind)
+        for kind, path in paths:
+            for (x0, y0), (x1, y1) in zip(path, path[1:], strict=False):
+                steps = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0)))
+                assert not any(
+                    _inside(box, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
+                    for i in range(steps + 1)
+                ), (text, kind)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_crowded_scene_picture_is_as_large_as_the_layout_says(compact):
+    d = graph_scenes.BUILDERS["parallelogram"]().as_dict()
+    png, width, height = render_graph(d, compact)
+    assert struct.unpack(">II", png[16:24]) == (round(width * K), round(height * K))
+
+
+def test_a_label_with_no_free_place_is_an_explicit_error_not_a_silent_overlap(monkeypatch):
+    graph = Graph(WINDOW).add_dot(1, 1, label="z₁")
+    monkeypatch.setattr(graph_png, "LABEL_RINGS", ())
+    with pytest.raises(ValueError, match="لا موضع خالٍ"):
+        graph.as_dict()
+
+
+def test_label_fixture_is_the_one_the_frontend_tests_read():
+    expected = json.loads(json.dumps(graph_scenes.fixture(), ensure_ascii=False))
+    assert json.loads(LABEL_FIXTURE.read_text(encoding="utf-8")) == expected
+
+
+def test_new_keys_pass_through_the_graph_schema_and_the_old_graph_is_unchanged():
+    from apps.papers.api import GraphOut
+
+    plain = Graph(WINDOW).add_curve(x, -2, 2).as_dict()
+    assert (
+        not {"segments", "dot_labels", "angles"}
+        & GraphOut.model_validate(plain).model_dump(mode="json").keys()
+    )
+    drawn = graph_scenes.BUILDERS["polar"]().as_dict()
+    out = GraphOut.model_validate(drawn).model_dump(mode="json")
+    assert out["segments"] == drawn["segments"] and out["dot_labels"] == drawn["dot_labels"]
+    assert out["angles"] == drawn["angles"]
+    assert render_graph(out)[0] == render_graph(drawn)[0]
+    assert render_graph(out, True)[0] == render_graph(drawn, True)[0]
+    for bad in (
+        {**drawn, "dot_labels": [[2, 3, "é"]]},  # محرف لا يُرسم
+        {**drawn, "angles": [[0, 0, 0, 56.31, "θ", 0]]},  # نصف قطر صفري
+        {**drawn, "dot_labels": [[2, 3, "z₁"]] * 60},  # لا موضع خالٍ لكل هذه التسميات
+    ):
+        with pytest.raises(ValueError, match="[؀-ۿ]"):
+            GraphOut.model_validate(bad)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_an_unlabelled_graph_keeps_its_picture_size_with_the_label_code_present(compact):
+    unit = COMPACT_UNIT if compact else 26
+    layout = graph_png.rotation_layout(Graph(WINDOW, label="").add_curve(x, -4, 4).as_dict(), compact)
+    assert (layout["width"], layout["height"], layout["shift"]) == (10 * unit + 44, 10 * unit + 44, (0, 0))
+    assert layout["dot_labels"] == layout["angle_labels"] == []

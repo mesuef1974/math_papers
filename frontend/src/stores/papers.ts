@@ -66,6 +66,9 @@ export interface Graph {
   regions?: number[][][]; // مناطق مظلّلة مضلعات مغلقة؛ غائبة حين لا منطقة
   axes?: [string, number, string][]; // محاور الدوران (x أو y، القيمة، التسمية)؛ غائبة حين لا محور
   axis_names?: [string, string]; // اسما المحورين (أفقي، رأسي) بدل x وy؛ غائب حين لا اسمان
+  segments?: [number, number, number, number, boolean, boolean][]; // قطع (x0، y0، x1، y1، سهم عند الطرف الثاني؟، متقطعة؟)؛ غائبة حين لا قطعة
+  dot_labels?: [number, number, string][]; // تسميات النقاط (x، y، النص)؛ غائبة حين لا تسمية
+  angles?: [number, number, number, number, string, number][]; // أقواس الزوايا (رأس x، رأس y، بداية°، نهاية°، تسمية، نصف القطر)؛ غائبة حين لا قوس
 }
 
 export type QuestionKind = "mcq" | "essay";

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import type { Graph } from "@/stores/papers";
-import { ROTATION_AXIS, rotationLayout, TICKS } from "@/utils/graphTicks";
+import { arcPoints, arrowHead as segmentHead, ROTATION_AXIS, rotationLayout, SEGMENTS, TICKS } from "@/utils/graphTicks";
 import { TRIANGLE_SIDE, TRIANGLE_SIDE_COMPACT, triangleLayout } from "@/utils/triangleLayout";
 
 // رسم متجه بأسلوب الكتاب: شبكة على الأعداد الصحيحة، محوران بسهمين، نقاط مفتوحة ومغلقة.
@@ -26,7 +26,7 @@ const view = computed(() => {
   const [xMin, xMax, yMin, yMax] = props.graph.window;
   const UNIT = props.compact ? 17 : 26; // خيارات الرسوم أصغر حتى يتسع خياران في السطر
   // تتسع الصورة لتسمية محور الدوران خارج الشبكة (rotationLayout)، وكل الإحداثيات تُزاح بما زاد يسارًا وأعلى
-  const layout = rotationLayout(props.graph.window, props.graph.axes ?? [], props.compact, UNIT, PAD, props.graph.axis_names);
+  const layout = rotationLayout(props.graph.window, props.graph.axes ?? [], props.compact, UNIT, PAD, props.graph.axis_names, props.graph);
   const [dx, dy] = layout.shift;
   const sx = (v: number) => PAD + dx + (v - xMin) * UNIT;
   const sy = (v: number) => PAD + dy + (yMax - v) * UNIT;
@@ -59,6 +59,24 @@ const view = computed(() => {
     ),
     labels: layout.labels,
     names: layout.names,
+    // قطع الرسم: الخط يقف قبل رأس السهم، والرأس مثلث طرفه عند النهاية (نظير graph_png.py)
+    segments: (props.graph.segments ?? []).map(([x0, y0, x1, y1, arrow, dashed]) => {
+      const from: [number, number] = [sx(x0), sy(y0)];
+      const tip: [number, number] = [sx(x1), sy(y1)];
+      const head = arrow ? segmentHead(from, tip) : null;
+      const end = head ? head.stop : tip;
+      return {
+        x1: from[0],
+        y1: from[1],
+        x2: end[0],
+        y2: end[1],
+        dashed,
+        head: head ? `M${head.corners.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join("L")}z` : null,
+      };
+    }),
+    arcs: (props.graph.angles ?? []).map(([vx, vy, start, end, , radius]) => path(arcPoints(vx, vy, radius, start, end))),
+    dotLabels: layout.dotLabels,
+    angleLabels: layout.angleLabels,
   };
 });
 
@@ -267,6 +285,22 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       <path v-for="(d, i) in view.regions" :key="`re${i}`" :d="d" class="region-edge" />
       <path v-for="(d, i) in view.lines" :key="`l${i}`" :d="d" class="helper" />
       <path v-for="(d, i) in view.curves" :key="`c${i}`" :d="d" class="curve" />
+      <!-- قطع الأضلاع والأسهم بحبر المنحنى (متقطعة كالمستقيم المساعد) وأقواس الزوايا؛ السماكة والنمط خاصيتان من SEGMENTS -->
+      <g class="segments">
+        <template v-for="(seg, i) in view.segments" :key="`sg${i}`">
+          <line
+            class="segment"
+            :x1="seg.x1"
+            :y1="seg.y1"
+            :x2="seg.x2"
+            :y2="seg.y2"
+            :stroke-width="seg.dashed ? SEGMENTS.thin : SEGMENTS.width"
+            :stroke-dasharray="seg.dashed ? SEGMENTS.dash.join(' ') : undefined"
+          />
+          <path v-if="seg.head" class="segment-head" :d="seg.head" />
+        </template>
+        <path v-for="(d, i) in view.arcs" :key="`ar${i}`" class="angle-arc" :d="d" :stroke-width="SEGMENTS.thin" />
+      </g>
       <circle
         v-for="([px, py, closed], i) in graph.dots"
         :key="`d${i}`"
@@ -277,6 +311,8 @@ const title = computed(() => (props.graph.label ? `تمثيل بياني للد�
       />
       <g class="rotation-labels" :font-size="view.tick.size">
         <text v-for="(item, i) in view.labels" :key="`rl${i}`" :x="item.x" :y="item.baseline" :text-anchor="item.anchor">{{ item.text }}</text>
+        <text v-for="(item, i) in view.dotLabels" :key="`dl${i}`" class="dot-label" :x="item.x" :y="item.baseline" :text-anchor="item.anchor">{{ item.text }}</text>
+        <text v-for="(item, i) in view.angleLabels" :key="`al${i}`" class="angle-mark" :x="item.x" :y="item.baseline" :text-anchor="item.anchor">{{ item.text }}</text>
       </g>
     </svg>
     <figcaption v-if="!compact && graph.label" class="caption">
@@ -372,6 +408,17 @@ svg {
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
+}
+/* القطعة والقوس بالحبر؛ سماكتهما ونمطهما خصائص من SEGMENTS فلا تُكتب هنا. الرأس مصمت */
+.segment,
+.angle-arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.segment-head {
+  fill: currentColor;
 }
 .rotation-labels text {
   fill: currentColor;

@@ -22,8 +22,10 @@ from .domain import axis_names as axis_name_rules
 from .domain.book_source import source_cells, source_label
 from .domain.contexts import lessons_with_contexts
 from .domain.generators import ERROR_KINDS, ExhaustedError, available_lessons, lesson_levels
+from .domain.graphs import LABEL_CHARS, LABEL_LENGTH
 from .domain.marking import marking
 from .models import SavedPaper
+from .word.graph_png import rotation_layout
 
 router = Router(tags=["الأوراق"], auth=TeacherAuth(), throttle=[UserRateThrottle()])
 Seed = Annotated[int, Field(ge=0, le=services.MAX_SEED)]
@@ -162,6 +164,13 @@ class GraphOut(Schema):
     regions: list[list[list[float]]] = []  # مناطق مظلّلة مضلعات مغلقة؛ غائبة في الرد حين لا منطقة
     axes: list[tuple[str, float, str]] = []  # محاور الدوران (x أو y، القيمة، التسمية)؛ غائبة حين لا محور
     axis_names: list[str] | None = None  # اسما المحورين (أفقي، رأسي) بدل x وy؛ غائب حين لا اسمان
+    segments: list[
+        tuple[float, float, float, float, bool, bool]
+    ] = []  # قطع (x0، y0، x1، y1، سهم؟، متقطعة؟)؛ غائبة حين لا قطعة
+    dot_labels: list[tuple[float, float, str]] = []  # تسميات النقاط؛ غائبة حين لا تسمية
+    angles: list[
+        tuple[float, float, float, float, str, float]
+    ] = []  # أقواس الزوايا (رأس x، y، بداية°، نهاية°، تسمية، نصف القطر)
 
     @model_validator(mode="after")
     def _check_axis_names(self) -> "GraphOut":
@@ -170,11 +179,33 @@ class GraphOut(Schema):
             self.axis_names = list(axis_name_rules.check(self.axis_names))
         return self
 
+    @model_validator(mode="after")
+    def _check_labels(self) -> "GraphOut":
+        """التسميات من محارف الرسم وحدها، وفي الرسم مكان لها بالمقياسين (قاعدة `rotation_layout` الواحدة): حمولة PDF وWord
+        من العميل، فما لا يُرسم أو لا موضع له يرفضه الطلب 422 لا العارض 500."""
+        for text in [label for _, _, label in self.dot_labels] + [angle[4] for angle in self.angles]:
+            if not text.strip() or len(text) > LABEL_LENGTH or not set(text) <= LABEL_CHARS:
+                raise ValueError(f"تسمية غير صالحة: {text!r}")
+        if any(angle[5] <= 0 for angle in self.angles) or any(
+            not -1000 < value < 1000 for seg in self.segments for value in seg[:4]
+        ):
+            raise ValueError("قيم القطع والأقواس خارج المدى")
+        if self.dot_labels or self.angles:
+            data = self.model_dump()
+            try:
+                rotation_layout(data, False)
+                rotation_layout(data, True)
+            except ValueError:
+                raise
+            except (ArithmeticError, KeyError, IndexError) as error:
+                raise ValueError("رسم لا يصلح للعرض") from error
+        return self
+
     @model_serializer(mode="wrap")
     def _omit_empty_shading(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         """الرسم بلا منطقة ولا محور ولا اسمين يخرج بمفاتيحه القديمة بايتًا ببايت (الأوراق المحفوظة ولقطات الباقات)."""
         data = handler(self)
-        for key in ("regions", "axes", "axis_names"):
+        for key in ("regions", "axes", "axis_names", "segments", "dot_labels", "angles"):
             if not data.get(key):
                 data.pop(key, None)
         return data

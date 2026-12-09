@@ -4,7 +4,20 @@ import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import { CUT_FIGURES, type CutName } from "@/utils/cutShapes.fixture";
 import fontSpec from "@/data/axisNameFont.json";
-import { AXIS_NAME, axisNameSize, ROTATION_AXIS, ROTATION_LABEL, shapeArabic, TICKS } from "@/utils/graphTicks";
+import labelFixture from "@/utils/labelLayout.fixture.json";
+import type { Graph } from "@/stores/papers";
+import {
+  AXIS_NAME,
+  arcPoints,
+  axisNameSize,
+  type LabelBox,
+  ROTATION_AXIS,
+  ROTATION_LABEL,
+  rotationLayout,
+  SEGMENTS,
+  shapeArabic,
+  TICKS,
+} from "@/utils/graphTicks";
 import { PAIRS } from "@/utils/trianglePairs.fixture";
 import GraphPlot from "./GraphPlot.vue";
 
@@ -625,4 +638,150 @@ describe("GraphPlot المثلث", () => {
     expect(plane.find(".grid").exists()).toBe(true);
     expect(plane.find(".shape").exists()).toBe(false);
   });
+});
+
+// قطع وتسميات نقاط وأقواس زوايا (قرار المالك 2026-12-07)
+type Fixture = Record<
+  string,
+  Record<"normal" | "compact", { width: number; height: number; shift: [number, number]; labels: { text: string; box: number[] }[] }> & { graph: Graph }
+>;
+const SCENES = labelFixture as unknown as Fixture;
+const SOURCE = readFileSync(join(__dirname, "../../../apps/papers/word/graph_png.py"), "utf8");
+const PY = (name: string) => Number(new RegExp(`^${name} = ([0-9.]+)`, "m").exec(SOURCE)?.[1]);
+
+const labelled = {
+  window: [-5, 5, -5, 5] as [number, number, number, number],
+  label: "",
+  curves: [],
+  dots: [[3, 1, true]] as [number, number, boolean][],
+  asymptotes: [],
+  lines: [],
+  segments: [
+    [0, 0, 3, 1, true, false],
+    [3, 1, 4, 4, false, true],
+  ] as [number, number, number, number, boolean, boolean][],
+  dot_labels: [[3, 1, "z₁"]] as [number, number, string][],
+  angles: [[0, 0, 0, 18.43, "θ", 0.9]] as [number, number, number, number, string, number][],
+};
+
+describe("GraphPlot قطع وتسميات نقاط وأقواس زوايا", () => {
+  it("يرسم القطعة بين طرفيها والسهم عند النهاية والمتقطعة بنمطها والقوس والتسميات", () => {
+    const wrapper = mount(GraphPlot, { props: { graph: labelled } });
+    const layout = rotationLayout(labelled.window, [], false, 26, 22, undefined, labelled);
+    const [dx, dy] = layout.shift;
+    const sx = (v: number) => 22 + dx + (v + 5) * 26;
+    const sy = (v: number) => 22 + dy + (5 - v) * 26;
+    const [solid, dashed] = wrapper.findAll("line.segment");
+    expect([solid.attributes("x1"), solid.attributes("y1")].map(Number)).toEqual([sx(0), sy(0)]);
+    expect(Number(solid.attributes("stroke-width"))).toBe(SEGMENTS.width);
+    expect(solid.attributes("stroke-dasharray")).toBeUndefined();
+    // الخط يقف قبل رأس السهم، ورأس السهم طرفه عند نهاية القطعة
+    expect(Math.hypot(Number(solid.attributes("x2")) - sx(3), Number(solid.attributes("y2")) - sy(1))).toBeCloseTo(SEGMENTS.headLength * 0.6, 1);
+    const head = wrapper.find("path.segment-head").attributes("d")!;
+    expect(head.startsWith(`M${sx(3).toFixed(2)},${sy(1).toFixed(2)}L`)).toBe(true);
+    expect(wrapper.findAll("path.segment-head")).toHaveLength(1);
+    expect(dashed.attributes("stroke-dasharray")).toBe("6 5");
+    expect(Number(dashed.attributes("stroke-width"))).toBe(SEGMENTS.thin);
+    expect([dashed.attributes("x2"), dashed.attributes("y2")].map(Number)).toEqual([sx(4), sy(4)]);
+    expect(wrapper.findAll("path.angle-arc")).toHaveLength(1);
+    expect(wrapper.find("path.angle-arc").attributes("d")).toBe(
+      arcPoints(0, 0, 0.9, 0, 18.43)
+        .map(([px, py], i) => `${i ? "L" : "M"}${sx(px).toFixed(1)},${sy(py).toFixed(1)}`)
+        .join(""),
+    );
+    expect(wrapper.findAll("text.dot-label").map((t) => t.text())).toEqual(["z₁"]);
+    expect(wrapper.findAll("text.angle-mark").map((t) => t.text())).toEqual(["θ"]);
+    expect(wrapper.findAll("circle.closed")).toHaveLength(1);
+  });
+
+  it("الرسم بلا المفاتيح الجديدة كما كان: لا قطعة ولا قوس ولا تسمية وأبعاده السابقة", () => {
+    const wrapper = mount(GraphPlot, { props: { graph } });
+    expect(wrapper.find(".segment, .segment-head, .angle-arc, .dot-label, .angle-mark").exists()).toBe(false);
+    expect(wrapper.find("svg").attributes("width")).toBe(String(10 * 26 + 44));
+    expect(wrapper.find("svg").attributes("height")).toBe(String(8 * 26 + 44));
+  });
+
+  it("ثوابتها تطابق graph_png.py", () => {
+    expect(SEGMENTS.width).toBe(PY("SEGMENT_WIDTH"));
+    expect(SEGMENTS.thin).toBe(PY("SEGMENT_THIN"));
+    expect(SEGMENTS.headLength).toBe(PY("HEAD_LENGTH"));
+    expect(SEGMENTS.headHalf).toBe(PY("HEAD_HALF"));
+    expect(SEGMENTS.dotRadius).toBe(PY("DOT_RADIUS"));
+    expect(SEGMENTS.clear).toBe(PY("LABEL_CLEAR"));
+    expect(SEGMENTS.gap).toBe(PY("LABEL_GAP"));
+    expect(SEGMENTS.directions).toBe(PY("LABEL_DIRECTIONS"));
+    expect(`SEGMENT_DASH = (${SEGMENTS.dash.join(", ")})`).toContain("SEGMENT_DASH = (6, 5)");
+    expect(SOURCE).toContain(`LABEL_RINGS = (${SEGMENTS.rings.join(", ")})`);
+  });
+
+  it("الألوان من الحبر وحده: لا لون خام ولا متغير جديد في القطع والأقواس", () => {
+    const source = readFileSync(join(__dirname, "GraphPlot.vue"), "utf8");
+    const rules = /\.segment,\s*\.angle-arc \{[^}]*\}\s*\.segment-head \{[^}]*\}/.exec(source)?.[0] ?? "";
+    expect(rules).toContain("stroke: currentColor");
+    expect(rules).toContain("fill: currentColor");
+    expect(rules).not.toMatch(/#[0-9a-f]{3,6}|rgb|var\(/i);
+  });
+
+  for (const [name, scene] of Object.entries(SCENES))
+    for (const key of ["normal", "compact"] as const) {
+      const expected = scene[key];
+      const compact = key === "compact";
+      const unit = compact ? 17 : 26;
+      const g = scene.graph;
+
+      it(`${name} (${key}): تخطيط التسميات مطابق لتخطيط graph_png.py بلا تقاطع بينها وبين رقم أو خط أو اسم`, () => {
+        const layout = rotationLayout(g.window, g.axes ?? [], compact, unit, 22, g.axis_names, g);
+        expect([layout.width, layout.height]).toEqual([expected.width, expected.height]);
+        expect(layout.shift).toEqual(expected.shift);
+        const placed = [...layout.dotLabels, ...layout.angleLabels];
+        expect(placed.map((l) => l.text)).toEqual(expected.labels.map((l) => l.text));
+        placed.forEach((l, i) => {
+          const box = expected.labels[i].box;
+          [l.box.left, l.box.top, l.box.right, l.box.bottom].forEach((v, j) => expect(Math.abs(v - box[j])).toBeLessThan(0.01));
+        });
+        // مستقلًّا عن placeLabels: لا تقاطع بين الصناديق ولا مع الأرقام ولا مع عيّنات الخطوط
+        const [xMin, xMax, yMin, yMax] = g.window;
+        const [dx, dy] = layout.shift;
+        const ox = (v: number) => 22 + dx + (v - xMin) * unit;
+        const oy = (v: number) => 22 + dy + (yMax - v) * unit;
+        const digit = compact ? ROTATION_LABEL.digit.compact : ROTATION_LABEL.digit.normal;
+        const tick = compact ? TICKS.compact : TICKS.normal;
+        const number = (text: string, cx: number, base: number, end: boolean) => {
+          const u = digit / 6;
+          const w = text.length * 5.6 * u - 1.6 * u;
+          const left = end ? cx - w : cx - w / 2;
+          return { left: left - u, top: base - digit - u, right: left + w + u, bottom: base + u };
+        };
+        const solids = [
+          ...Array.from({ length: xMax - xMin - 1 }, (_, i) => xMin + 1 + i).filter((v) => v).map((v) => number(String(v), ox(v), oy(0) + tick.below, false)),
+          ...Array.from({ length: yMax - yMin - 1 }, (_, i) => yMin + 1 + i).filter((v) => v).map((v) => number(String(v), ox(0) - tick.beside, oy(v) + 4, true)),
+          { left: ox(xMax), top: oy(0) - 4.5, right: ox(xMax) + 10, bottom: oy(0) + 4.5 },
+          { left: ox(0) - 4.5, top: oy(yMax) - 10, right: ox(0) + 4.5, bottom: oy(yMax) },
+          ...layout.names.map((n) => n.box),
+        ];
+        const paths: [number, number][][] = [
+          [[ox(xMin), oy(0)], [ox(xMax) + 10, oy(0)]],
+          [[ox(0), oy(yMin)], [ox(0), oy(yMax) - 10]],
+          ...(g.curves ?? []).map((c) => c.map(([a, b]) => [ox(a), oy(b)] as [number, number])),
+          ...(g.segments ?? []).map(([a, b, c, e]) => [[ox(a), oy(b)], [ox(c), oy(e)]] as [number, number][]),
+          ...(g.angles ?? []).map(([vx, vy, s, e, , r]) => arcPoints(vx, vy, r, s, e).map(([a, b]) => [ox(a), oy(b)] as [number, number])),
+        ];
+        const inside = (b: LabelBox, px: number, py: number) => b.left < px && px < b.right && b.top < py && py < b.bottom;
+        const apart = (a: LabelBox, b: LabelBox) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        placed.forEach((l, i) => {
+          expect(l.box.left).toBeGreaterThanOrEqual(0);
+          expect(l.box.top).toBeGreaterThanOrEqual(0);
+          expect(l.box.right).toBeLessThanOrEqual(layout.width);
+          expect(l.box.bottom).toBeLessThanOrEqual(layout.height);
+          placed.slice(i + 1).forEach((o) => expect(apart(l.box, o.box)).toBe(true));
+          solids.forEach((s) => expect(apart(l.box, s)).toBe(true));
+          for (const path of paths)
+            path.slice(1).forEach(([x1, y1], k) => {
+              const [x0, y0] = path[k];
+              const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+              for (let s = 0; s <= steps; s++) expect(inside(l.box, x0 + ((x1 - x0) * s) / steps, y0 + ((y1 - y0) * s) / steps)).toBe(false);
+            });
+        });
+      });
+    }
 });

@@ -36,6 +36,30 @@ class Window:
         return self.x_min <= px <= self.x_max and self.y_min <= py <= self.y_max
 
 
+ARC_STEP = 5  # أقصى درجات بين عيّنتين متجاورتين في قوس الزاوية
+ANGLE_RADIUS = 0.9  # أكبر نصف قطر لقوس زاوية بوحدات الشبكة
+ANGLE_RADIUS_MIN = 0.25  # أصغر نصف قطر يُرسم: دونه لا يُقرأ القوس
+
+
+def angle_span(start_deg: float, end_deg: float) -> float:
+    """مدى الزاوية بعكس عقارب الساعة من الاتجاه الأول إلى الثاني، في [0, 360)؛ صفر إن اتحد الاتجاهان."""
+    span = (end_deg - start_deg) % 360
+    return 0.0 if span < 1e-9 or span > 360 - 1e-9 else span
+
+
+def arc_points(
+    vx: float, vy: float, radius: float, start_deg: float, end_deg: float
+) -> list[tuple[float, float]]:
+    """عيّنات القوس بإحداثيات الرسم: ⌈المدى / ARC_STEP⌉ قطعة على الأقل اثنتان، وهي نفسها في كل عارض (`arcPoints` في graphTicks.ts)."""
+    span = angle_span(start_deg, end_deg)
+    count = max(2, math.ceil(span / ARC_STEP))
+    out = []
+    for i in range(count + 1):
+        angle = math.radians(start_deg + span * i / count)
+        out.append((round(vx + radius * math.cos(angle), 4), round(vy + radius * math.sin(angle), 4)))
+    return out
+
+
 @dataclass
 class Graph:
     window: Window
@@ -50,6 +74,12 @@ class Graph:
     axes: list[tuple[str, float, str]] = field(default_factory=list)
     # اسما المحورين (أفقي، رأسي) بدل x وy عند رأسي سهميهما، مثل ("حقيقي", "تخيلي") للمستوى المركب (قرار المالك 2026-12-08)
     axis_names: tuple[str, str] | None = None
+    # قطع بين نقطتين (x0, y0, x1, y1, بسهم عند الطرف الثاني؟، متقطعة؟) لأضلاع المتجهات والقطر والمقياس
+    segments: list[tuple[float, float, float, float, bool, bool]] = field(default_factory=list)
+    dot_labels: list[tuple[float, float, str]] = field(default_factory=list)  # (x, y, التسمية) لنقطة مرسومة
+    angles: list[tuple[float, float, float, float, str]] = field(
+        default_factory=list
+    )  # (رأس x، رأس y، بداية°، نهاية°، تسمية)
 
     def __post_init__(self) -> None:
         if self.axis_names is not None:
@@ -98,10 +128,48 @@ class Graph:
         if len(segment) >= 2:
             self.curves.append(segment)
 
-    def add_dot(self, px: float, py: float, closed: bool = True) -> Graph:
+    def add_dot(self, px: float, py: float, closed: bool = True, label: str | None = None) -> Graph:
+        """نقطة مفتوحة أو مغلقة، بتسمية اختيارية (z₁ أو 3+2i) في مفتاح مستقل لا في صف النقطة.
+
+        موضع التسمية من `rotation_layout` (في الجهة البعيدة عن الأصل وبقية الرسم، بلا تقاطع مع شيء)، ولا موضع خالٍ خطأ عند البناء.
+        """
         if not self.window.contains(px, py):
             raise ValueError(f"النقطة ({px}, {py}) خارج النافذة")
+        if label is not None:
+            Triangle._check_text(label)
         self.dots.append((float(px), float(py), closed))
+        if label is not None:
+            self.dot_labels.append((float(px), float(py), label))
+        return self
+
+    def add_segment(
+        self,
+        start: tuple[float, float],
+        end: tuple[float, float],
+        *,
+        arrow: bool = False,
+        dashed: bool = False,
+    ) -> Graph:
+        """قطعة بين نقطتين داخل النافذة: مصمتة بحبر المنحنى أو متقطعة كالمستقيم المساعد، وبرأس سهم عند `end` للمتجه."""
+        for px, py in (start, end):
+            if not self.window.contains(px, py):
+                raise ValueError(f"طرف القطعة ({px}, {py}) خارج النافذة")
+        if math.hypot(end[0] - start[0], end[1] - start[1]) < 1e-9:
+            raise ValueError("القطعة صفرية: طرفاها نقطة واحدة")
+        self.segments.append((float(start[0]), float(start[1]), float(end[0]), float(end[1]), arrow, dashed))
+        return self
+
+    def add_angle(self, vertex: tuple[float, float], start_deg: float, end_deg: float, label: str) -> Graph:
+        """قوس زاوية بعكس عقارب الساعة حول رأس داخل النافذة من اتجاه `start_deg` إلى `end_deg` (درجات من المحور السيني الموجب).
+
+        نصف قطره أصغر من أقصر قطعة تخرج من الرأس على ضلعيه (`angle_radius`)، وتسميته بجانب منتصفه بلا تقاطع.
+        """
+        if not self.window.contains(*vertex):
+            raise ValueError(f"رأس الزاوية {vertex} خارج النافذة")
+        if angle_span(start_deg, end_deg) == 0:
+            raise ValueError("الزاوية صفرية: الضلعان في اتجاه واحد")
+        Triangle._check_text(label)
+        self.angles.append((float(vertex[0]), float(vertex[1]), float(start_deg), float(end_deg), label))
         return self
 
     def add_asymptote(self, px: float) -> Graph:
@@ -199,7 +267,58 @@ class Graph:
             data["axes"] = [list(axis) for axis in self.axes]
         if self.axis_names is not None:
             data["axis_names"] = list(self.axis_names)
+        if self.segments:
+            data["segments"] = [
+                [x0, y0, x1, y1, arrow, dashed] for x0, y0, x1, y1, arrow, dashed in self.segments
+            ]
+        if self.dot_labels:
+            data["dot_labels"] = [list(item) for item in self.dot_labels]
+        if self.angles:
+            data["angles"] = [[*angle, self._angle_radius(angle)] for angle in self.angles]
+        if self.dot_labels or self.angles:
+            # لا موضع خالٍ لتسمية خطأ هنا، عند البناء، بالمقياسين: القاموس نفسه يُرسم كبيرًا ومصغّرًا (استيراد متأخر: graph_png
+            # يستورد هذه الوحدة، وهو المصدر الواحد للتخطيط)
+            from ..word.graph_png import rotation_layout
+
+            rotation_layout(data, False)
+            rotation_layout(data, True)
         return data
+
+    def _arm_length(self, vertex: tuple[float, float], direction: float) -> float:
+        """أقصر قطعة تخرج من الرأس على الضلع في الاتجاه `direction`، وإلا المسافة إلى حافة النافذة على الشعاع نفسه."""
+        vx, vy = vertex
+        lengths = []
+        for x0, y0, x1, y1, _, _ in self.segments:
+            for ax, ay, bx, by in ((x0, y0, x1, y1), (x1, y1, x0, y0)):
+                if math.hypot(ax - vx, ay - vy) < 1e-9:
+                    heading = math.degrees(math.atan2(by - ay, bx - ax))
+                    if abs((heading - direction + 180) % 360 - 180) < 1e-6:
+                        lengths.append(math.hypot(bx - ax, by - ay))
+        if lengths:
+            return min(lengths)
+        w = self.window
+        dx, dy = math.cos(math.radians(direction)), math.sin(math.radians(direction))
+        reach = []
+        if dx > 1e-12:
+            reach.append((w.x_max - vx) / dx)
+        if dx < -1e-12:
+            reach.append((w.x_min - vx) / dx)
+        if dy > 1e-12:
+            reach.append((w.y_max - vy) / dy)
+        if dy < -1e-12:
+            reach.append((w.y_min - vy) / dy)
+        return min(reach)
+
+    def _angle_radius(self, angle: tuple[float, float, float, float, str]) -> float:
+        """نصف قطر القوس: نصف أقصر ضلعيه وبحد أعلى، داخل النافذة كله وإلا `ValueError`."""
+        vx, vy, start, end, label = angle
+        arms = min(self._arm_length((vx, vy), start), self._arm_length((vx, vy), end))
+        radius = round(min(ANGLE_RADIUS, arms / 2), 4)
+        if radius < ANGLE_RADIUS_MIN:
+            raise ValueError(f"ضلعا الزاوية {label!r} أقصر من أن يتسع لقوسها")
+        if not all(self.window.contains(px, py) for px, py in arc_points(vx, vy, radius, start, end)):
+            raise ValueError(f"قوس الزاوية {label!r} يخرج من النافذة")
+        return radius
 
 
 NUMBER_LINE = "number_line"
@@ -255,7 +374,7 @@ TRIANGLE = "triangle"
 TOLERANCE = 1e-3  # سماحية الهندسة نسبةً إلى طول الضلع
 LABEL_LENGTH = 10
 # ما يرسمه عارض Word من الحروف (GLYPHS)، فلا تقبل التسمية حرفًا يسقط من الصورة
-LABEL_CHARS = frozenset(string.ascii_letters + string.digits + " +-−=./()°²√?")
+LABEL_CHARS = frozenset(string.ascii_letters + string.digits + " +-−=./()°²√?₁₂θ")
 # مقاس حروف الأشكال في صورة Word (بكسل CSS)
 LABEL_SIZE = 10  # ارتفاع الحرف الكبير
 GLYPH_ADVANCE = 5.6  # المسافة بين حرفين على صندوق ارتفاعه 6
