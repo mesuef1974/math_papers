@@ -1,9 +1,9 @@
 """حدود حروف خط TrueType من جداوله (`cmap` و`glyf` و`loca` و`hmtx`) بلا اعتمادية: بها يرسم OpenCV نص صورة Word بخط
 الورقة المضمَّن نفسه، لا بخط Hershey (مراجعة #341، قرار المالك 2026-12-07).
 
-يقرأ الحروف البسيطة وحدها (منحنيات تربيعية مسطّحة إلى مضلعات)، والحرف المركّب أو الغائب خطأ صريح؛ ومحارف ورقة
-التظليل (الأرقام والحروف اللاتينية ومحارف رمز الورقة) بسيطة في Noto Naskh Arabic، يحرسها `test_outline_font.py`
-بمطابقة Pillow. نقية بلا Django.
+يقرأ الحرف البسيط (منحنيات تربيعية مسطّحة إلى مضلعات) والمركّب (مكوّنات `glyf` بإزاحاتها ومقياسها إن وُجد، فتُحوَّل
+نقاطها ثم تُسطَّح)، والحرف الغائب أو المركّب بمطابقة نقاط خطأ صريح؛ يحرسه `test_outline_font.py` بمطابقة Pillow لمحارف
+ورقة التظليل (الأرقام والحروف اللاتينية ومحارف رمز الورقة) ولأشكال الوصل العربية. نقية بلا Django.
 """
 
 from __future__ import annotations
@@ -17,6 +17,15 @@ FONTS_DIR = Path(__file__).resolve().parents[1] / "word" / "assets" / "fonts"  #
 BOLD = FONTS_DIR / "NotoNaskhArabic-Bold.ttf"
 REGULAR = FONTS_DIR / "NotoNaskhArabic-Regular.ttf"
 CURVE_STEPS = 8  # قطع مستقيمة لكل منحنى تربيعي
+MAX_COMPONENT_DEPTH = 6  # تداخل المكوّنات (حرف مركّب مكوّنه مركّب) على الأكثر
+# أعلام مكوّن الحرف المركّب في `glyf`
+_ARG_WORDS = 0x0001  # الإزاحتان int16 لا int8
+_ARGS_ARE_XY = 0x0002  # إزاحة لا مطابقة نقاط
+_HAS_SCALE = 0x0008
+_MORE_COMPONENTS = 0x0020
+_HAS_XY_SCALE = 0x0040
+_HAS_TWO_BY_TWO = 0x0080
+_SCALED_OFFSET = 0x0800
 
 
 class GlyphError(ValueError):
@@ -133,19 +142,80 @@ class OutlineFont:
     @lru_cache(maxsize=256)  # noqa: B019 — الخط محمّل مرة لكل ملف (`_load`)، فالتخزين بقدر محارفه
     def _glyph(self, char: str) -> Glyph:
         gid = self.glyph_id(char)
+        span = self._span(gid)
+        if span is None:  # حرف بلا رسم (المسافة)
+            return Glyph(self._advance(gid), (), (0, 0, 0, 0))
+        x_min, y_min, x_max, y_max = struct.unpack(">hhhh", self.data[span[0] + 2 : span[0] + 10])
+        rings = self._rings(gid, char, 0)
+        return Glyph(
+            self._advance(gid),
+            tuple(_flatten(ring) for ring in rings if len(ring) >= 2),
+            (x_min, y_min, x_max, y_max),
+        )
+
+    def is_composite(self, char: str) -> bool:
+        """هل حرف المحرف مركّب من مكوّنات؟"""
+        span = self._span(self.glyph_id(char))
+        return span is not None and struct.unpack(">h", self.data[span[0] : span[0] + 2])[0] < 0
+
+    def _span(self, gid: int) -> tuple[int, int] | None:
+        """بداية بيانات الحرف في `glyf` ونهايتها، أو None لحرف بلا رسم."""
         loca, glyf, d = self.tables["loca"][0], self.tables["glyf"][0], self.data
         if self._long_loca:
             start, end = struct.unpack(">II", d[loca + 4 * gid : loca + 4 * gid + 8])
         else:
             a, b = struct.unpack(">HH", d[loca + 2 * gid : loca + 2 * gid + 4])
             start, end = 2 * a, 2 * b
-        if end <= start:  # حرف بلا رسم (المسافة)
-            return Glyph(self._advance(gid), (), (0, 0, 0, 0))
-        p = glyf + start
-        contours_count, x_min, y_min, x_max, y_max = struct.unpack(">hhhhh", d[p : p + 10])
-        if contours_count < 0:
-            raise GlyphError(f"حرف مركّب للمحرف {char!r}")
+        return None if end <= start else (glyf + start, glyf + end)
+
+    def _rings(self, gid: int, char: str, depth: int) -> list[list[tuple[float, float, bool]]]:
+        """كفافات الحرف نقاطًا خامًا (x وy ونقطة على المنحنى؟): البسيط من بياناته، والمركّب من مكوّناته (كل مكوّن حرف
+        آخر بمصفوفته وإزاحته)، فيُسطَّح الناتج بعد التحويل لا قبله."""
+        span = self._span(gid)
+        if span is None:
+            return []
+        d, p = self.data, span[0]
+        contours_count = struct.unpack(">h", d[p : p + 2])[0]
         p += 10
+        if contours_count < 0:
+            return self._component_rings(p, char, depth)
+        return self._simple_rings(p, contours_count)
+
+    def _component_rings(self, p: int, char: str, depth: int) -> list[list[tuple[float, float, bool]]]:
+        if depth > MAX_COMPONENT_DEPTH:
+            raise GlyphError(f"تداخل مكوّنات الحرف المركّب أعمق من المسموح للمحرف {char!r}")
+        d = self.data
+        rings: list[list[tuple[float, float, bool]]] = []
+        while True:
+            flags, component = struct.unpack(">HH", d[p : p + 4])
+            p += 4
+            if not flags & _ARGS_ARE_XY:
+                raise GlyphError(f"مكوّن بمطابقة نقاط للمحرف {char!r} غير مدعوم")
+            if flags & _ARG_WORDS:
+                dx, dy = struct.unpack(">hh", d[p : p + 4])
+                p += 4
+            else:
+                dx, dy = struct.unpack(">bb", d[p : p + 2])
+                p += 2
+            a, b, c, e = 1.0, 0.0, 0.0, 1.0  # x' = a·x + c·y ، y' = b·x + e·y
+            if flags & _HAS_SCALE:
+                a = e = struct.unpack(">h", d[p : p + 2])[0] / 16384
+                p += 2
+            elif flags & _HAS_XY_SCALE:
+                a, e = (v / 16384 for v in struct.unpack(">hh", d[p : p + 4]))
+                p += 4
+            elif flags & _HAS_TWO_BY_TWO:
+                a, b, c, e = (v / 16384 for v in struct.unpack(">hhhh", d[p : p + 8]))
+                p += 8
+            if flags & _SCALED_OFFSET:  # الإزاحة بمقياس المكوّن أيضًا (الافتراضي بلا)
+                dx, dy = a * dx + c * dy, b * dx + e * dy
+            for ring in self._rings(component, char, depth + 1):
+                rings.append([(a * x + c * y + dx, b * x + e * y + dy, on) for x, y, on in ring])
+            if not flags & _MORE_COMPONENTS:
+                return rings
+
+    def _simple_rings(self, p: int, contours_count: int) -> list[list[tuple[float, float, bool]]]:
+        d = self.data
         ends = struct.unpack(f">{contours_count}H", d[p : p + 2 * contours_count])
         p += 2 * contours_count
         p += 2 + struct.unpack(">H", d[p : p + 2])[0]  # تعليمات التلميح
@@ -160,13 +230,11 @@ class OutlineFont:
                 p += 1
         xs, p = _coords(d, p, flags, short=0x02, same=0x10)
         ys, p = _coords(d, p, flags, short=0x04, same=0x20)
-        contours, first = [], 0
+        rings, first = [], 0
         for last in ends:
-            points = [(xs[i], ys[i], bool(flags[i] & 0x01)) for i in range(first, last + 1)]
-            if len(points) >= 2:
-                contours.append(_flatten(points))
+            rings.append([(xs[i], ys[i], bool(flags[i] & 0x01)) for i in range(first, last + 1)])
             first = last + 1
-        return Glyph(self._advance(gid), tuple(contours), (x_min, y_min, x_max, y_max))
+        return rings
 
     def advance(self, text: str) -> int:
         return sum(self.glyph(ch).advance for ch in text)
