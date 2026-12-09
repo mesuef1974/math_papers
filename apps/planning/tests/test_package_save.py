@@ -32,6 +32,37 @@ def test_saving_twice_changes_nothing_and_a_new_digest_replaces(teacher):
     assert not Assignment.objects.filter(prep_digest="old").exists()
 
 
+def _sizes():
+    return {a.kind: a.items.count() for a in Assignment.objects.all()}
+
+
+@pytest.mark.django_db
+def test_a_gap_the_generators_now_fill_replaces_the_snapshot(teacher):
+    """قرار المالك 2026-12-09: اللقطة التي نقصها بند أو ورقة والتحضير كما هو تُعاد حين يملؤه التأليف الحالي."""
+    first = save_lesson_package(teacher, GRADE10_SLUG, "1.1", 2)
+    full = _sizes()
+    AssignmentItem.objects.filter(assignment=first[0], order=1).delete()
+    save_lesson_package(teacher, GRADE10_SLUG, "1.1", 2)
+    assert _sizes() == full
+    Assignment.objects.filter(kind=first[-1].kind).delete()
+    again = save_lesson_package(teacher, GRADE10_SLUG, "1.1", 2)
+    assert [a.kind for a in again] == [a.kind for a in first] and _sizes() == full
+
+
+@pytest.mark.django_db
+def test_a_complete_snapshot_stays_as_delivered(teacher):
+    """تغيّر الصياغة مع تساوي الأعداد، وزيادة اللقطة على التأليف، لا يعيدانها."""
+    first = save_lesson_package(teacher, GRADE10_SLUG, "1.1", 2)
+    item = AssignmentItem.objects.filter(assignment=first[0]).first()
+    AssignmentItem.objects.filter(pk=item.pk).update(snapshot={"delivered": True})
+    extra = AssignmentItem.objects.create(assignment=first[0], order=999, snapshot={"extra": True})
+    before = _rows()
+    save_lesson_package(teacher, GRADE10_SLUG, "1.1", 2)
+    assert _rows() == before
+    assert AssignmentItem.objects.get(pk=item.pk).snapshot == {"delivered": True}
+    assert AssignmentItem.objects.filter(pk=extra.pk).exists()
+
+
 @pytest.mark.django_db
 def test_print_payload_passes_the_schema_and_keeps_book_exercises_to_numbers(teacher):
     # الحصة الأخيرة من درس ممتلئ: هدف المثال 5 مع تدريبات الدرس كله، وفيها المصادر الثلاثة

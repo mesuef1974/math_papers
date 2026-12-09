@@ -100,6 +100,18 @@ class LessonPackage:
         return next((s for s in self.sheets if s.kind == kind), None)
 
 
+def sheet_sizes(package: LessonPackage) -> tuple[tuple[str, int], ...]:
+    """عدد بنود كل ورقة في الباقة بترتيبها: ما تقارن به اللقطةُ المحفوظة التأليفَ الحالي."""
+    return tuple((sheet.kind, len(sheet.entries)) for sheet in package.sheets)
+
+
+def fills_gaps(saved: Mapping[str, int], package: LessonPackage) -> bool:
+    """قرار المالك 2026-12-09: لقطة الباقة تبقى كما سُلّمت إلا أن يملأ التأليف الحالي نقصها، أي ورقة غابت عنها أو ورقة
+    فيها أكثر من بنود لقطتها (مثال صارت له صيغة، أو تمرين اعتُمد ربطه). تساوي الأعداد (تغيّر الصياغة) ونقصها لا يملآن.
+    `saved`: عدد بنود كل ورقة في اللقطة بنوعها."""
+    return any(size > saved.get(kind, 0) for kind, size in sheet_sizes(package))
+
+
 class _Composer:
     def __init__(self, prep: PeriodPrep, items: PeriodItems, blocked: Collection[int]):
         self.prep, self.items, self.blocked = prep, items, frozenset(blocked)

@@ -29,6 +29,7 @@ from apps.papers.selectors import print_profile
 from . import non_lesson_package, selectors, services
 from .domain.adaptive_prep import pins_digest
 from .domain.calendar_engine import PlanningError
+from .domain.lesson_package import sheet_sizes
 from .domain.non_lesson import NonLessonPrep
 from .domain.prep import prep_digest
 from .prep_word import prep_docx, prep_filename
@@ -170,7 +171,8 @@ def view(
     except PlanningError:
         deck = ""  # العرض لا يُبنى بعد (مقاطع غير منشورة): نشرها لاحقًا يجعل الباقة قديمة
     package = selectors.period_package(item, siblings)
-    parts = [prep_digest(item.prep), print_profile(owner), deck]
+    # عدد بنود كل ورقة (قرار المالك 2026-12-09): نقص تملؤه المولّدات يجعل الملف قديمًا فيُبنى بلقطة جديدة
+    parts = [prep_digest(item.prep), print_profile(owner), deck, sheet_sizes(package)]
     marks = selectors.plan_marks(course, lesson, item.period.week)
     if any(marks):  # بلا تأشير تبقى بصمة الباقات السابقة كما هي
         parts.append(marks)

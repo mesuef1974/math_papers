@@ -303,3 +303,18 @@ def test_drawn_exit_cards_per_page_follow_the_print_sizes():
     assert re.search(r"\.card \{[^}]*break-inside: avoid;", sheets)
     assert card <= page
     assert DRAWN_CARDS_PER_PAGE[EXIT] == math.floor(page / card) < CARDS_PER_PAGE[EXIT]
+
+
+def test_fills_gaps_only_when_a_sheet_or_an_item_was_missing():
+    """قرار المالك 2026-12-09: الأعداد المتساوية أو الأقل لا تملأ نقصًا، والورقة الغائبة أو الأكثر بنودًا تملؤه."""
+    from apps.planning.domain.lesson_package import LessonPackage, Sheet, fills_gaps, sheet_sizes
+
+    def sheet(kind, n):
+        return Sheet(kind, kind, tuple(object() for _ in range(n)), ())
+
+    package = LessonPackage("c", "1.1", 1, (sheet("basic", 3), sheet("homework", 1)), ())
+    assert sheet_sizes(package) == (("basic", 3), ("homework", 1))
+    assert not fills_gaps({"basic": 3, "homework": 1}, package)
+    assert not fills_gaps({"basic": 4, "homework": 1}, package)
+    assert fills_gaps({"basic": 2, "homework": 1}, package)
+    assert fills_gaps({"basic": 3}, package)
