@@ -1,6 +1,7 @@
 """كل جواب يُتحقق منه عدديًا بطريقة مستقلة عن طريقة بنائه، عبر بذور كثيرة."""
 
 import cmath
+import copy
 import dataclasses
 import functools
 import itertools
@@ -967,6 +968,238 @@ def assert_complex_scalar(c):
     else:
         raise AssertionError(op)
     assert_vector_value(got, c)
+
+
+# صيغ رسم الوحدة 7 (المستوى المركب، قرار المالك 2026-12-07): المعطيات من الرسم نفسه (`graph` كما في `as_dict`: النقاط
+# وتسمياتها والقطع وأسهمها والأقواس وزواياها والدائرة) ومن نص السؤال وحده، ثم الحساب المركّب بـ `cmath` لا بما بناه المولّد.
+UNIT7_AXES = ["حقيقي", "تخيلي"]
+ORDINAL_WORDS = {"الثالثة": 3, "الرابعة": 4, "الخامسة": 5, "السادسة": 6, "الثامنة": 8, "العاشرة": 10}
+QUADRANT_WORDS = {"الأول": 1, "الثاني": 2, "الثالث": 3, "الرابع": 4}
+
+
+def plane_of(graph):
+    """المستوى المركب: نافذة مربعة مقياسها واحد على المحورين واسما المحورين «حقيقي» و«تخيلي»."""
+    x0, x1, y0, y1 = graph["window"]
+    assert (x0, y0) == (-x1, -y1) and x1 == y1, graph["window"]
+    assert graph["axis_names"] == UNIT7_AXES
+
+
+def labelled(graph):
+    """{التسمية: العدد} للنقاط الموسومة، إحداثياها صحيحان إن طُلب."""
+    return {label: complex(px, py) for px, py, label in graph["dot_labels"]}
+
+
+def whole(number):
+    assert number.real == int(number.real) and number.imag == int(number.imag), number
+
+
+def segments_of(graph, arrow=None, dashed=None):
+    return [
+        ((x0, y0), (x1, y1))
+        for x0, y0, x1, y1, a, d in graph["segments"]
+        if (arrow is None or a == arrow) and (dashed is None or d == dashed)
+    ]
+
+
+def arc_end(graph, label):
+    """نهاية قوس موسوم عند الأصل بالدرجات، وبدايته المحور الحقيقي الموجب."""
+    arcs = [a for a in graph["angles"] if a[4] == label]
+    assert len(arcs) == 1, (label, graph["angles"])
+    vx, vy, start, end, _, _ = arcs[0]
+    assert (vx, vy, start) == (0, 0, 0)
+    return end
+
+
+def parse_standard(text):
+    """العدد بالصورة القياسية $a+bi$ من نص السؤال (جزآه صحيحان)."""
+    found = re.fullmatch(r"(-?\d+)([+-])(\d*)i", text)
+    assert found, text
+    return complex(int(found[1]), (1 if found[2] == "+" else -1) * int(found[3] or 1))
+
+
+def phase_degrees(number):
+    return math.degrees(cmath.phase(number)) % 360
+
+
+def assert_drawn_complex_point(c):
+    graph = c["graph"]
+    plane_of(graph)
+    shown = labelled(graph)
+    assert list(shown) == ["z"] and len(graph["dots"]) == 1
+    whole(shown["z"])
+    assert_vector_value((shown["z"].real, shown["z"].imag), c)
+
+
+def assert_drawn_complex_conjugate_options(c):
+    shown = parse_standard(re.search(r"العدد \$([^$]+)\$", c["stem"])[1])
+    assert cnum(c["z"]) == shown
+    points = []
+    for option in c["options"]:
+        plane_of(option)
+        assert len(option["dots"]) == 1 and list(labelled(option)) == ["A"]
+        points.append(labelled(option)["A"])
+    assert points[0] == shown.conjugate()
+    assert all(p != shown.conjugate() for p in points[1:])
+    assert len(set(points)) == len(points)
+    assert cnum(c["value"]) == shown.conjugate()
+
+
+def assert_drawn_complex_modulus(c):
+    graph = c["graph"]
+    plane_of(graph)
+    shown = labelled(graph)["z"]
+    assert list(labelled(graph)) == ["z"]
+    assert segments_of(graph) == [((0, 0), (shown.real, shown.imag))] and not segments_of(graph, arrow=True)
+    assert_vector_value(abs(shown), c)
+
+
+def assert_parallelogram_drawing(graph, names):
+    """ضلعان بسهمين من الأصل ومتقطعان يكملان متوازي الأضلاع والقطر سهم؛ تُعاد الرؤوس الثلاثة موسومةً بأسمائها."""
+    plane_of(graph)
+    shown = labelled(graph)
+    first, second, vertex = (shown[name] for name in names)
+    assert sorted(shown) == sorted(names)
+    assert (first * second.conjugate()).imag != 0  # الضلعان ليسا على استقامة واحدة مع الأصل
+    assert vertex == first + second
+    point = lambda number: (number.real, number.imag)  # noqa: E731
+    assert sorted(segments_of(graph, arrow=True)) == sorted(
+        [((0, 0), point(first)), ((0, 0), point(second)), ((0, 0), point(vertex))]
+    )
+    sides = {frozenset(s) for s in segments_of(graph, dashed=True)}
+    assert sides == {frozenset((point(first), point(vertex))), frozenset((point(second), point(vertex)))}
+    return first, second, vertex
+
+
+def assert_drawn_complex_parallelogram_sum(c):
+    first, second, _ = assert_parallelogram_drawing(c["graph"], ("z₁", "z₂", "z₁+z₂"))
+    total = first + second
+    assert_vector_value((total.real, total.imag), c)
+
+
+def assert_drawn_complex_parallelogram_difference(c):
+    z1, minus_z2, _ = assert_parallelogram_drawing(c["graph"], ("z₁", "−z₂", "z₁−z₂"))
+    gap = z1 - (-minus_z2)  # الرأس الثاني المرسوم هو $-z_2$
+    assert_vector_value((gap.real, gap.imag), c)
+
+
+def assert_drawn_complex_distance(c):
+    graph = c["graph"]
+    plane_of(graph)
+    shown = labelled(graph)
+    assert sorted(shown) == ["z₁", "z₂"]
+    ends = {frozenset(s) for s in segments_of(graph)}
+    assert ends == {frozenset(((shown["z₁"].real, shown["z₁"].imag), (shown["z₂"].real, shown["z₂"].imag)))}
+    assert not segments_of(graph, arrow=True) and not segments_of(graph, dashed=True)
+    assert_vector_value(abs(shown["z₁"] - shown["z₂"]), c)
+
+
+def assert_polar_value(c, expected):
+    """الصورة القطبية (مقياس، سعة بالراديان في الدورة الأولى) تعطي العدد المحسوب، وكل مشتتّ يعطي غيره."""
+    r, theta = (fv(v) for v in c["value"])
+    assert abs(cmath.rect(r, theta) - expected) < 1e-9, (c["value"], expected)
+    assert 0 <= theta < 2 * math.pi
+    for wrong in c["wrongs"]:
+        assert abs(cmath.rect(fv(wrong[0]), fv(wrong[1])) - expected) >= 1e-6, wrong
+
+
+def assert_drawn_complex_polar(c):
+    graph = c["graph"]
+    plane_of(graph)
+    shown = labelled(graph)["z"]
+    assert list(labelled(graph)) == ["z"] and shown != 0
+    whole(shown)
+    assert segments_of(graph) == [((0, 0), (shown.real, shown.imag))]
+    assert arc_end(graph, "θ") == pytest.approx(phase_degrees(shown), abs=1e-6)  # القوس سعة النقطة نفسها
+    assert_polar_value(c, shown)
+
+
+def assert_drawn_complex_product(c):
+    graph = c["graph"]
+    plane_of(graph)
+    shown = labelled(graph)
+    assert sorted(shown) == ["z₁", "z₂"]
+    for name, arc in (("z₁", "θ₁"), ("z₂", "θ₂")):
+        whole(shown[name])
+        assert arc_end(graph, arc) == pytest.approx(phase_degrees(shown[name]), abs=1e-6)
+    assert sorted(segments_of(graph)) == sorted(
+        ((0, 0), (shown[n].real, shown[n].imag)) for n in ("z₁", "z₂")
+    )
+    assert_polar_value(c, shown["z₁"] * shown["z₂"])
+
+
+def assert_drawn_complex_power(c):
+    graph = c["graph"]
+    plane_of(graph)
+    shown = labelled(graph)["z"]
+    assert list(labelled(graph)) == ["z"]
+    whole(shown)
+    assert segments_of(graph) == [((0, 0), (shown.real, shown.imag))]
+    assert arc_end(graph, f"{round(phase_degrees(shown))}°") == pytest.approx(phase_degrees(shown), abs=1e-6)
+    n = int(re.search(r"z\^\{(\d+)\}", c["stem"])[1])
+    assert c["n"] == n
+    got = shown**n
+    assert_vector_value((got.real, got.imag), c)
+
+
+def circle_dots(graph, radius):
+    """نقاط الجذور: كلها على دائرة مرسومة مركزها الأصل ونصف قطرها `radius` (العيّنات مقرَّبة لأربع منازل)."""
+    assert len(graph["curves"]) == 1
+    ring = graph["curves"][0]
+    assert ring[0] == ring[-1]
+    assert all(abs(math.hypot(px, py) - radius) < 1e-3 for px, py in ring)
+    return [complex(px, py) for px, py, _ in graph["dots"]]
+
+
+def assert_drawn_complex_negative_root(c):
+    graph = c["graph"]
+    plane_of(graph)
+    big = int(re.search(r"العدد \$-(\d+)\$", c["stem"])[1])
+    n = ORDINAL_WORDS[re.search(r"من الرتبة (\S+)،", c["stem"])[1]]
+    quarter = QUADRANT_WORDS[re.search(r"في الربع (\S+):", c["stem"])[1]]
+    given = int(re.search(r"\\theta=(\d+)\^\\circ", c["stem"])[1])  # السعة المكتوبة في السؤال
+    assert c["quadrant"] == quarter
+    radius = round(big ** (1 / n))
+    assert radius**n == big  # نصف قطر الدائرة مقياس الجذر، وهو مقروء
+    roots = circle_dots(graph, radius)
+    assert len(roots) == n
+    assert all(abs(w**n + big) < 1e-9 * big for w in roots)  # كل نقطة جذر للعدد السالب
+    assert sorted(round(phase_degrees(w), 6) for w in roots) == pytest.approx(
+        sorted((180 + 360 * k) / n % 360 for k in range(n))
+    )
+    root = labelled(graph)["w"]
+    assert list(labelled(graph)) == ["w"]
+    signs = {1: (1, 1), 2: (-1, 1), 3: (-1, -1), 4: (1, -1)}[quarter]
+
+    def inside(w):  # داخل الربع لا على محوره (الجذر على محور يقارب صفرًا بخطأ الفاصلة)
+        return w.real * signs[0] > 1e-9 and w.imag * signs[1] > 1e-9
+
+    assert inside(root)  # الجذر الموسوم في الربع الذي يذكره السؤال
+    assert sum(1 for w in roots if inside(w)) == 1  # وهو الوحيد فيه
+    degrees = arc_end(graph, "θ")
+    assert degrees == pytest.approx(phase_degrees(root), abs=1e-6) == pytest.approx(given, abs=1e-6)
+    assert segments_of(graph) == [((0, 0), (root.real, root.imag))]
+    expected = cmath.rect(radius, math.radians(degrees))  # الجذر من سعة قوسه ونصف قطر دائرته
+    assert_vector_value((expected.real, expected.imag), c)
+
+
+def assert_drawn_complex_unity_options(c):
+    n = int(re.search(r"z\^\{(\d+)\}", c["stem"])[1])
+
+    def holds(option):
+        plane_of(option)
+        points = circle_dots(option, 1) if option["curves"][0][0][0] == 1 else None
+        if points is None:  # دائرة بنصف قطر آخر
+            return False
+        return (
+            len(points) == n
+            and len({(round(p.real, 6), round(p.imag, 6)) for p in points}) == n
+            and all(abs(p**n - 1) < 5e-3 for p in points)
+        )
+
+    assert c["n"] == n
+    assert holds(c["options"][0])
+    assert not any(holds(option) for option in c["options"][1:])
+    assert len({tuple(map(tuple, o["dots"])) for o in c["options"]}) == len(c["options"])
 
 
 def assert_random_variable(c):
@@ -2788,12 +3021,60 @@ CHECKS = {
     "vector_scalar": assert_vector_scalar,
     "complex": assert_complex,
     "complex_scalar": assert_complex_scalar,
+    "drawn_complex_point": assert_drawn_complex_point,
+    "drawn_complex_conjugate_options": assert_drawn_complex_conjugate_options,
+    "drawn_complex_modulus": assert_drawn_complex_modulus,
+    "drawn_complex_parallelogram_sum": assert_drawn_complex_parallelogram_sum,
+    "drawn_complex_parallelogram_difference": assert_drawn_complex_parallelogram_difference,
+    "drawn_complex_distance": assert_drawn_complex_distance,
+    "drawn_complex_polar": assert_drawn_complex_polar,
+    "drawn_complex_product": assert_drawn_complex_product,
+    "drawn_complex_power": assert_drawn_complex_power,
+    "drawn_complex_negative_root": assert_drawn_complex_negative_root,
+    "drawn_complex_unity_options": assert_drawn_complex_unity_options,
     "random_variable": assert_random_variable,
     "discrete": assert_discrete,
     "binomial": assert_binomial,
     "binomial_setup": assert_binomial_setup,
     "normal": assert_normal,
 }
+
+
+DRAWN_COMPLEX = [fn for _, fn in ALL if fn.__module__.endswith("complex_graph_problems")]
+
+
+def test_every_complex_drawing_has_its_own_check_type():
+    """لكل صيغة رسم من الوحدة 7 نوع فحص `drawn_complex_*` مستقل، ورسمها باسمي المحورين «حقيقي» و«تخيلي»."""
+    assert len(DRAWN_COMPLEX) == 11
+    kinds = [fn(random.Random(0)).check["type"] for fn in DRAWN_COMPLEX]
+    assert len(set(kinds)) == len(kinds) and all(k.startswith("drawn_complex_") for k in kinds)
+    for fn in DRAWN_COMPLEX:
+        problem = fn(random.Random(1))
+        for drawing in (problem.graph, *problem.option_graphs):
+            if drawing:
+                assert drawing["axis_names"] == UNIT7_AXES
+
+
+@pytest.mark.parametrize("generator", DRAWN_COMPLEX, ids=[fn.__name__ for fn in DRAWN_COMPLEX])
+def test_complex_checks_reject_a_drawing_that_contradicts_the_question(generator):
+    """الفحص يقرأ الرسم فعلًا: ينقل أحد الرسم (نقطة أو قوس أو خيار) فيفشل، لا يمرّ لأن الجواب نفسه صحيح."""
+    problem = generator(random.Random(2))
+    check = problem.check
+    CHECKS[check["type"]](check)  # سليمة قبل العبث
+    broken = dict(check)
+    if "options" in check:  # يُبدَّل الخيار الصحيح بأول مشتتّ
+        options = list(check["options"])
+        options[0], options[1] = options[1], options[0]
+        broken["options"] = options
+    else:
+        drawing = copy.deepcopy(check["graph"])
+        if drawing.get("angles"):
+            drawing["angles"][0][3] = (drawing["angles"][0][3] + 45) % 360
+        else:  # لا قوس: تُزاح نقطة موسومة إلى موضع آخر
+            drawing["dot_labels"][-1][0] += 1
+        broken["graph"] = drawing
+    with pytest.raises(AssertionError):
+        CHECKS[check["type"]](broken)
 
 
 DRAWN_UNIT5 = [
@@ -3292,7 +3573,8 @@ def assert_graph_in_window(graph):
             assert x_min <= px <= x_max and y_min <= py <= y_max
         return
     margin = (y_max - y_min) * 0.021
-    assert graph["curves"], "رسم بلا منحنى"
+    # المستوى المركب (الوحدة 7) نقاط وقطع وأقواس بلا منحنى؛ وما سواه منحنى لا بد منه
+    assert graph["curves"] or (graph.get("axis_names") and graph["dots"]), "رسم بلا منحنى"
     for curve in graph["curves"]:
         for px, py in curve:
             assert x_min <= px <= x_max and y_min - margin <= py <= y_max + margin

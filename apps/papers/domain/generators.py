@@ -2672,4 +2672,5 @@ from . import definite_integral_problems  # noqa: E402, F401, I001
 from . import definite_integral_graph_problems  # noqa: E402, F401, I001
 from . import vector_problems  # noqa: E402, F401, I001
 from . import complex_problems  # noqa: E402, F401, I001
+from . import complex_graph_problems  # noqa: E402, F401, I001
 from . import probability_problems  # noqa: E402, F401, I001
