@@ -47,6 +47,7 @@ from apps.papers.domain.graphs import (
     TRIANGLE_SIDE,
     TRIANGLE_SIDE_COMPACT,
     Transversals,
+    arc_points,
     value_at,
 )
 from apps.papers.tests.figure_texts import TEXT_REACH, text_gaps
@@ -1275,7 +1276,8 @@ def assert_drawn_vector_equivalent(c):
     plane_of(graph, None)
     shown = labelled(graph)
     assert sorted(shown) == ["A", "B", "C"]
-    assert all(whole(p) is None for p in shown.values())
+    for point in shown.values():
+        whole(point)
     assert (
         segments_of(graph) == [(point_of(shown["A"]), point_of(shown["B"]))] == segments_of(graph, arrow=True)
     )
@@ -1358,7 +1360,8 @@ def assert_drawn_vector_combination_options(c):
 
 def assert_drawn_vector_parallelogram(c):
     first, second, vertex = assert_parallelogram_drawing(c["graph"], ("u", "v", "Q"), base="P", axes=None)
-    assert all(whole(p) is None for p in labelled(c["graph"]).values())
+    for point in labelled(c["graph"]).values():
+        whole(point)
     assert_vector_value(point_of(vertex), c)  # الرأس المقابل لـ P طرف المجموع، مقروء من الرسم
 
 
@@ -1370,6 +1373,7 @@ def assert_drawn_vector_boat(c):
         n: int(v)
         for n, v in zip("bc", re.search(r"وسرعتاهما \$(\d+)\$ و\$(\d+)\$ كم/س", stem).groups(), strict=True)
     }
+    assert re.search(r"ووحدة الشبكة \$1\$ كم/س", stem), stem  # طول السهم سرعته بالكيلومتر لكل ساعة
     shown = assert_arrows_from_origin(graph, ["b", "c", "b+c"])
     headings = {}
     for vx, vy, start, end, label, _ in graph["angles"]:
@@ -1389,7 +1393,8 @@ def assert_drawn_vector_boat(c):
 
 def assert_drawn_vector_difference(c):
     first, second, vertex = assert_parallelogram_drawing(c["graph"], ("u", "−v", "u−v"), axes=None)
-    assert all(whole(p) is None for p in labelled(c["graph"]).values())
+    for point in labelled(c["graph"]).values():
+        whole(point)
     assert_vector_value(abs(first + second), c)  # $|\mathbf{u}+(-\mathbf{v})|$ من طرفي الضلعين المرسومين
 
 
@@ -3843,8 +3848,8 @@ def assert_graph_in_window(graph):
             assert x_min <= px <= x_max and y_min <= py <= y_max
         return
     margin = (y_max - y_min) * 0.021
-    # المستوى المركب (الوحدة 7) نقاط وقطع وأقواس بلا منحنى؛ وما سواه منحنى لا بد منه
-    # رسم المستوى المركب بنقاط، ورسم المتجهات بأسهم وقطع: لا منحنى فيهما
+    # رسم المستوى المركب (الوحدة 7) نقاط وقطع وأقواس، ورسم المتجهات (الوحدة 6) أسهم وقطع: لا منحنى فيهما، وما سواهما
+    # منحنى لا بد منه
     assert graph["curves"] or (graph.get("axis_names") and graph["dots"]) or graph.get("segments"), (
         "رسم بلا منحنى"
     )
@@ -3853,6 +3858,12 @@ def assert_graph_in_window(graph):
             assert x_min <= px <= x_max and y_min - margin <= py <= y_max + margin
     for px, py, _ in graph["dots"]:
         assert x_min <= px <= x_max and y_min <= py <= y_max
+    for x0, y0, x1, y1, _, _ in graph.get("segments", []):
+        for px, py in ((x0, y0), (x1, y1)):
+            assert x_min <= px <= x_max and y_min <= py <= y_max, ("طرف قطعة خارج النافذة", px, py)
+    for vx, vy, start, end, _, radius in graph.get("angles", []):
+        for px, py in arc_points(vx, vy, radius, start, end):
+            assert x_min <= px <= x_max and y_min <= py <= y_max, ("قوس خارج النافذة", px, py)
 
 
 @pytest.mark.parametrize(
