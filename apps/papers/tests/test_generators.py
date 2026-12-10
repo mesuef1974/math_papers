@@ -3844,7 +3844,10 @@ def assert_graph_in_window(graph):
         return
     margin = (y_max - y_min) * 0.021
     # المستوى المركب (الوحدة 7) نقاط وقطع وأقواس بلا منحنى؛ وما سواه منحنى لا بد منه
-    assert graph["curves"] or (graph.get("axis_names") and graph["dots"]), "رسم بلا منحنى"
+    # رسم المستوى المركب بنقاط، ورسم المتجهات بأسهم وقطع: لا منحنى فيهما
+    assert graph["curves"] or (graph.get("axis_names") and graph["dots"]) or graph.get("segments"), (
+        "رسم بلا منحنى"
+    )
     for curve in graph["curves"]:
         for px, py in curve:
             assert x_min <= px <= x_max and y_min - margin <= py <= y_max + margin
