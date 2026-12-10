@@ -65,6 +65,29 @@ describe("ألوان الورق المطبوع", () => {
     expect(print).toContain("border-block-start: 0.9pt solid #8e2433");
     expect(print).toContain("print-color-adjust: exact");
   });
+
+  // صناديق هوامش @page (الترقيم) وشريط التذييل لا تقرأ متغيرات .sheet، ومتغيرات الجذر تتبع الوضع الليلي، فألوانها حرفية.
+  // كل لون حرفي في print.css قيمة لمتغير في الكتلة النهارية من tokens.css، فلا يبقى لون من لوحة قديمة (قرار المالك 2026-12-10).
+  // الاستثناء مسمّى بموضعه وسببه.
+  const PAPER_ONLY: Record<string, string> = {
+    "#f4eef0": "  --color-surface-sunken: #f4eef0;", // ترويسات جداول الورق بعنابي خفيف جدًا (قرار المالك 2026-11-12)
+  };
+
+  it("كل لون حرفي في print.css من ألوان الهوية النهارية", () => {
+    const day = new Set(light.values());
+    const raw = [...print.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((m) => m[0].toLowerCase());
+    expect([...new Set(raw.filter((color) => !day.has(color) && !(color in PAPER_ONLY)))]).toEqual([]);
+    for (const [color, line] of Object.entries(PAPER_ONLY)) {
+      expect(day.has(color)).toBe(false); // صار لونًا نهاريًا فلا حاجة للاستثناء
+      expect(print.split(color).length - 1).toBe(1);
+      expect(sheet).toContain(line);
+    }
+  });
+
+  it("رقم الصفحة بحبر النص النهاري كسطر الحقوق المجاور", () => {
+    const pageBox = print.slice(print.indexOf("@bottom-left {"), print.indexOf("}", print.indexOf("@bottom-left {")));
+    expect(pageBox).toContain(`color: ${light.get("--color-ink")};`);
+  });
 });
 
 describe("الورقة على الشاشة بقواعد الورق", () => {

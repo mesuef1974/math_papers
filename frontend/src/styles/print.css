@@ -8,12 +8,13 @@
 @page {
   size: A4;
   margin: 14mm 14mm 17mm;
-  /* ترقيم الصفحات يسارًا؛ وبقية التذييل (الشعار والعنوان وسطر الحقوق) في .print-foot لأن Chromium لا يرسم الصور في صناديق الهوامش */
+  /* ترقيم الصفحات يسارًا؛ وبقية التذييل (الشعار والعنوان وسطر الحقوق) في .print-foot لأن Chromium لا يرسم الصور في صناديق الهوامش.
+     الصندوق لا يقرأ متغيرات .sheet ومتغيرات الجذر تتبع الوضع الليلي، فلونه حرفي: حبر النص النهاري كسطر الحقوق (print.test.ts) */
   @bottom-left {
     content: "صفحة " counter(page) " من " counter(pages);
     font-family: var(--font-print);
     font-size: 8.5pt;
-    color: #14171c;
+    color: #2a1d1a;
     vertical-align: top;
     margin-top: 2mm;
   }
