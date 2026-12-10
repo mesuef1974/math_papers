@@ -21,6 +21,7 @@ CANDIDATE = re.compile(f"[{_CHARS}](?:[{_CHARS} ]*[{_CHARS}])?")
 _FUNCTION = re.compile(rf"(?<![A-Za-z])(?:{'|'.join(FUNCTION_NAMES)})(?![A-Za-z])")
 _CALL = re.compile(r"(?<![A-Za-z])[a-zA-Z]′?\(")
 _VARIABLE = re.compile(r"(?<![A-Za-z])[a-zA-Z](?![A-Za-z])")
+_WORD = re.compile(r"[A-Za-z]{3,}")
 
 
 def _trim(text: str, start: int, end: int) -> tuple[int, int]:
@@ -40,7 +41,15 @@ def _trim(text: str, start: int, end: int) -> tuple[int, int]:
     return start, end
 
 
+def is_prose(piece: str) -> bool:
+    """مقطع لاتيني فيه كلمة من ثلاثة حروف فأكثر ليست اسم دالة: عبارة إنجليزية (اسم المصطلح الإنجليزي «zeros of a function»)
+    لا معادلة. ولولاه لعُدّ الحرف «a» فيها متغيرًا فكُتبت العبارة كلها معادلة مائلة بلا مسافات."""
+    return any(word not in FUNCTION_NAMES for word in _WORD.findall(piece))
+
+
 def _is_math(piece: str) -> bool:
+    if is_prose(piece):
+        return False
     if any(c in _STRONG for c in piece) or _FUNCTION.search(piece) or _CALL.search(piece):
         return True
     return bool(_VARIABLE.search(piece))

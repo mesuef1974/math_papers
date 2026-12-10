@@ -347,16 +347,16 @@ def _math(body: str) -> str:
     return f'<m:oMath xmlns:m="{M_NS}" xmlns:w="{W_NS}">{body}</m:oMath>'
 
 
-def to_omml(latex: str, *, room_cm: float | None = None) -> str:
+def to_omml(latex: str, *, room_cm: float | None = None, pt: float | None = None) -> str:
     """معادلة سطرية كاملة: عنصر m:oMath جاهز للإلحاق بفقرة.
 
     room_cm عرض السطر المتاح لها في حاويها. Word يكسر المعادلة السطرية عند علامات العلاقة والعمليات، فكانت
     «$g(x)=x^2$» تنقسم بين سطرين عند «=». المعادلة التي يتسع لها السطر تُكتب في صندوق لا ينكسر (m:box بـ
     m:noBreak) فتنزل كاملة إلى السطر التالي؛ والأعرض من سطرها تبقى بلا صندوق فتنكسر داخله، لأن الصندوق الأعرض
     من حاويه يخرج عن الهامش ويُقصّ في الخلية (مقيس في Word). نظير `.math:not(.display)` في MathText.vue.
-    None: بلا صندوق (PPTX، وكل موضع لا يُعرف عرضه)."""
+    None: بلا صندوق (كل موضع لا يُعرف عرضه). pt حجم المعادلة حين يخالف متن Word (الشرائح)، والعرض يتناسب معه."""
     body = _xml(_Parser(latex).sequence())
-    if room_cm is not None and body and width_cm(_math(body)) <= room_cm:
+    if room_cm is not None and body and width_cm(_math(body), pt) <= room_cm:
         body = f'<m:box><m:boxPr><m:noBreak m:val="1"/></m:boxPr><m:e>{body}</m:e></m:box>'
     return _math(body)
 
@@ -406,9 +406,9 @@ def _em(node: ElementTree.Element) -> float:
     return sum(_em(child) for child in node)  # oMath وe وnum وbar وbox: عرض ما فيها متتاليًا
 
 
-def width_cm(omml: str) -> float:
-    """عرض معادلة OMML التقديري بالسنتيمتر في متن Word (حجم MATH_PT)."""
-    return _em(ElementTree.fromstring(omml)) * MATH_PT * _PT_CM  # noqa: S314 — النص من to_omml نفسه لا من الخارج
+def width_cm(omml: str, pt: float | None = None) -> float:
+    """عرض معادلة OMML التقديري بالسنتيمتر بحجم pt (افتراضًا متن Word، MATH_PT)."""
+    return _em(ElementTree.fromstring(omml)) * (pt or MATH_PT) * _PT_CM  # noqa: S314 — النص من to_omml نفسه لا من الخارج
 
 
 ARRAY = re.compile(r"^(.*?)\\begin\{array\}\{([^}]*)\}(.*?)\\end\{array\}(.*)$", re.S)
