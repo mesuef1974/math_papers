@@ -48,7 +48,7 @@ def test_equation_wider_than_its_line_stays_breakable():
 
 
 def test_no_known_room_means_no_box():
-    """PPTX وكل موضع بلا عرض: المعادلة كما كانت."""
+    """كل موضع بلا عرض: المعادلة كما كانت (الشرائح تذكر عرض مربعها، `test_slide_math.py`)."""
     assert not boxed(etree.fromstring(to_omml(EQUATION)))
     assert not boxed(etree.fromstring(to_omml(EQUATION, room_cm=None)))
 

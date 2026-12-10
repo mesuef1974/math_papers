@@ -9,12 +9,12 @@ import pytest
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers.domain.item_bank import ItemBankError, exit_ticket
 from apps.papers.word import omml
-from apps.planning.domain.deck import build_period_deck
+from apps.planning.domain.deck import BODY_PT, build_period_deck
 from apps.planning.domain.plain_math import MATH, convertible
 from apps.planning.domain.prep_checks import FAIL, PASS
-from apps.planning.domain.slide_math import segments, unicode_latex
+from apps.planning.domain.slide_math import is_prose, segments, unicode_latex
 from apps.planning.pptx_checks import s15_native_math
-from apps.planning.pptx_export import build_period_pptx
+from apps.planning.pptx_export import CONTENT_BOX, INK, _para, build_period_pptx
 from apps.planning.selectors import lesson_preps
 
 from .test_period_pptx import clips_for
@@ -34,10 +34,36 @@ def math_of(text: str) -> list[str]:
         ("فيها tan(ax) / (bx) وحد", [r"\tan (ax) / (bx)"]),
         ("حدّد الدالة $f(x)=-5x^2$ المتناقصة.", ["f(x)=-5x^2"]),
         ("حلّ تمارين الكتاب: 16-19 (DOK 2).", []),
+        ("الصيغة القياسية (standard form of a quadratic function)", []),
+        ("درجة معيارية (z-score)", []),
+        ("حلول المعادلة sin x = 0 و (zeros of a function)", [r"\sin  x = 0"]),
     ],
 )
 def test_segments_find_the_math_inside_arabic_text(text, expected):
     assert math_of(text) == expected
+
+
+def test_no_english_term_is_written_as_an_equation(loaded_courses):
+    """اسم المصطلح الإنجليزي عبارة لا معادلة في كل المقررات: شريحة «المصطلحات» تكتب «{ar} ({en})» بـ `segments`، والمعادلة
+    التي فيها كلمة إنجليزية تُرسم حروفًا مائلة ملتصقة بلا مسافات («standardformofaquadraticfunction»)."""
+    from apps.knowledge.models import Term
+
+    terms = set(Term.objects.values_list("en", flat=True))
+    assert terms
+    written = sorted(
+        (en, part) for en in terms for part in math_of(en) if is_prose(re.sub(r"\\[A-Za-z]+", "", part))
+    )
+    assert written == []
+
+
+def test_slide_equation_that_fits_its_line_does_not_break():
+    """نظير Word (`apps/papers/tests/test_inline_math_nobreak.py`): المعادلة في نص الشريحة التي يسعها سطر مربعها صندوق
+    لا ينكسر فتنزل كاملة إلى السطر التالي (كان «+ 33» من معادلة سؤال التذكّر ينزل وحده)، والأعرض من سطر مربعها تبقى
+    قابلة للكسر فلا تخرج عنه. العرض من المربع نفسه (`_Para.native(cx)`) فلا فقرة بلا عرض."""
+    para = _para("أوجد معادلة محور التماثل للدالة $f(x) = 3x^2 + 18x + 33$.", BODY_PT, INK, bullet=True)
+    assert "m:noBreak" in para.native(CONTENT_BOX[2])
+    assert "m:noBreak" not in para.native(1_500_000)
+    assert "m:noBreak" not in para.fallback
 
 
 def test_segments_keep_all_text_in_order():

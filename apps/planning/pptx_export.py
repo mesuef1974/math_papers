@@ -28,6 +28,9 @@ from .domain.slide_math import display, segments
 
 WIDTH, HEIGHT = 12192000, 6858000  # 13.333in × 7.5in
 EMU_PER_INCH = 914400
+EMU_PER_CM = 360000
+TEXT_INSET = 91440  # حاشية مربع النص يمينًا ويسارًا
+BULLET_MARGIN = 457200  # هامش فقرة النقطة من بدايتها
 BRAND, GOLD, INK, WHITE = "8E2433", "DB943C", "1F2430", "FFFFFF"  # BRAND = --color-brand في print.css
 PALETTE = frozenset({BRAND, GOLD, INK, WHITE})
 SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
@@ -102,19 +105,54 @@ def _run(text: str, pt: int, color: str, bold: bool = False, font: str = FONT) -
     return f"<a:r>{_props('a:rPr', pt, color, bold, font)}<a:t>{escape(text)}</a:t></a:r>"
 
 
-def _math(latex: str, pt: int, color: str, bold: bool) -> str:
-    """معادلة PowerPoint أصلية (`a14:m`): شجرة OMML نفسها التي في Word بخصائص تشغيلة DrawingML."""
+def _math(latex: str, pt: int, color: str, bold: bool, room_cm: float | None) -> str:
+    """معادلة PowerPoint أصلية (`a14:m`): شجرة OMML نفسها التي في Word بخصائص تشغيلة DrawingML. التي يسعها سطرها
+    (`room_cm`) في صندوق لا ينكسر فتنزل كاملة إلى السطر التالي (`to_omml`)، وPowerPoint يحترمه كما يحترمه Word."""
     props = _props("a:rPr", pt, color, bold, MATH_FONT, lang="en-US", extra=' i="0"')
-    omml = to_omml(latex).replace(f' xmlns:m="{M_NS}" xmlns:w="{W_NS}"', "").replace(WORD_RUN_PROPS, props)
+    omml = (
+        to_omml(latex, room_cm=room_cm, pt=pt)
+        .replace(f' xmlns:m="{M_NS}" xmlns:w="{W_NS}"', "")
+        .replace(WORD_RUN_PROPS, props)
+    )
     return f"<a14:m>{omml}</a14:m>"
 
 
 @dataclass(frozen=True)
 class _Para:
-    """فقرة بصيغتين: `native` بمعادلاتها الأصلية، و`fallback` نصًّا لقارئ لا يعرف `a14`."""
+    """فقرة بصيغتين: `native(cx)` بمعادلاتها الأصلية بعرض سطر مربعها، و`fallback` نصًّا لقارئ لا يعرف `a14`."""
 
-    native: str
-    fallback: str
+    text: str
+    pt: int
+    color: str
+    bold: bool
+    algn: str
+    bullet: bool
+    font: str
+
+    @property
+    def _ppr(self) -> str:
+        if self.bullet:
+            return (
+                f'<a:pPr marL="{BULLET_MARGIN}" indent="-342900" algn="{self.algn}" rtl="1"><a:spcBef><a:spcPts val="900"/>'
+                f'</a:spcBef><a:buClr><a:srgbClr val="{BRAND}"/></a:buClr><a:buFont typeface="{FONT}"/><a:buChar char="•"/>'
+                "</a:pPr>"
+            )
+        return f'<a:pPr algn="{self.algn}" rtl="1"><a:buNone/></a:pPr>'
+
+    def native(self, cx: int) -> str:
+        """`cx` عرض المربع الذي تُكتب فيه الفقرة: سطرها عرضه بلا حاشيتيه ولا هامش النقطة."""
+        room_cm = (cx - 2 * TEXT_INSET - (BULLET_MARGIN if self.bullet else 0)) / EMU_PER_CM
+        runs = "".join(
+            _math(part, self.pt, self.color, self.bold, room_cm)
+            if is_math
+            else _run(part, self.pt, self.color, self.bold, self.font)
+            for is_math, part in segments(self.text)
+        )
+        return f"<a:p>{self._ppr}{runs}</a:p>"
+
+    @property
+    def fallback(self) -> str:
+        return f"<a:p>{self._ppr}{_run(display(self.text), self.pt, self.color, self.bold, self.font)}</a:p>"
 
 
 def _para(
@@ -126,18 +164,7 @@ def _para(
     bullet: bool = False,
     font: str = FONT,
 ) -> _Para:
-    if bullet:
-        ppr = (
-            f'<a:pPr marL="457200" indent="-342900" algn="{algn}" rtl="1"><a:spcBef><a:spcPts val="900"/></a:spcBef>'
-            f'<a:buClr><a:srgbClr val="{BRAND}"/></a:buClr><a:buFont typeface="{FONT}"/><a:buChar char="•"/></a:pPr>'
-        )
-    else:
-        ppr = f'<a:pPr algn="{algn}" rtl="1"><a:buNone/></a:pPr>'
-    native = "".join(
-        _math(part, pt, color, bold) if is_math else _run(part, pt, color, bold, font)
-        for is_math, part in segments(text)
-    )
-    return _Para(f"<a:p>{ppr}{native}</a:p>", f"<a:p>{ppr}{_run(display(text), pt, color, bold, font)}</a:p>")
+    return _Para(text, pt, color, bold, algn, bullet, font)
 
 
 @dataclass
@@ -171,11 +198,11 @@ class _Canvas:
             return (
                 f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="{name} {i}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>'
                 f'<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-                f'<a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="91440" rIns="91440" rtlCol="1" anchor="{anchor}">'
+                f'<a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="{TEXT_INSET}" rIns="{TEXT_INSET}" rtlCol="1" anchor="{anchor}">'
                 f"<a:normAutofit/></a:bodyPr><a:lstStyle/>{body}</p:txBody></p:sp>"
             )
 
-        native = "".join(p.native for p in paragraphs)
+        native = "".join(p.native(cx) for p in paragraphs)
         if "<a14:m>" not in native:
             self.shapes.append(shape(native))
             return
