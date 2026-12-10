@@ -126,6 +126,18 @@ GATE = {
     (G12S2, "cone_volume_from_graph"): SLIDE,
     (G12S2, "net_gain_until_rates_meet_from_graph"): SLIDE,
     (G12S2, "limited_growth_from_graph"): SLIDE,
+    # الثاني عشر ف2، الوحدة 7 (قرار المالك 2026-12-07): المستوى المركب، السؤال فوق الرسم والخيارات أعداد قصيرة أو رسوم
+    (G12S2, "complex_point_from_graph"): SLIDE,
+    (G12S2, "conjugate_graph_choice"): SLIDE,
+    (G12S2, "modulus_from_graph"): SLIDE,
+    (G12S2, "parallelogram_sum_from_graph"): SLIDE,
+    (G12S2, "parallelogram_difference_from_graph"): SLIDE,
+    (G12S2, "distance_from_graph"): SLIDE,
+    (G12S2, "standard_to_polar_from_graph"): SLIDE,
+    (G12S2, "polar_product_from_graph"): SLIDE,
+    (G12S2, "de_moivre_power_from_graph"): SLIDE,
+    (G12S2, "negative_root_from_circle"): SLIDE,
+    (G12S2, "unity_roots_graph_choice"): SLIDE,
 }
 
 # الحصص التي تغيّرت بنودها منذ ما قبل فتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة. سبب كل سطر في
@@ -205,6 +217,21 @@ CHANGED = {
     (G12S2, "5.6", 3): ("exit",),  # خ
     (G12S2, "5.6", 4): ("formative", "warmup"),  # ب وت
     (G12S2, "6.1", 1): ("warmup",),  # ت (استرجاع من درس سابق بصيغة رسم)
+    # الثاني عشر ف2، الوحدة 7 (قرار المالك 2026-12-07، مقيس على رأس main بعد #358): صيغ المستوى المركب لأمثلة 7.2 إلى 7.4
+    (G12S2, "7.2", 1): ("formative", "exit"),  # ب وخ
+    (G12S2, "7.2", 2): ("warmup",),  # ت
+    (G12S2, "7.2", 3): ("formative", "exit"),  # ب وخ (بنود مثالها وسابقه 7.2/2 برسم الرسم أولًا)
+    (G12S2, "7.2", 4): ("warmup", "exit"),  # ت وخ
+    (G12S2, "7.2", 5): ("formative", "warmup"),  # ب وت
+    (G12S2, "7.3", 1): ("warmup", "exit"),  # ت وخ
+    (G12S2, "7.3", 2): ("warmup",),  # ت
+    (G12S2, "7.3", 3): ("exit",),  # خ
+    (G12S2, "7.3", 4): ("warmup",),  # ت
+    (G12S2, "7.3", 5): ("formative",),  # ب
+    (G12S2, "7.4", 1): ("formative",),  # ب
+    (G12S2, "7.4", 3): ("exit",),  # خ
+    (G12S2, "7.4", 4): ("formative", "warmup", "exit"),  # ب وت وخ، وف مع الصيغة المقالية
+    (G12S2, "7.4", 5): ("formative", "warmup"),  # ب وت، وف مع الصيغة المقالية
 }
 
 # الحصص التي تغيّرت بنودها بلا رسم: صيغة القاطع صارت تُحوَّل للشريحة برموز \sec و\csc في `plain_math` (2026-12-04)،
