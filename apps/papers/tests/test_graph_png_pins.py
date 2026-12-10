@@ -87,6 +87,18 @@ PINS = {
     ("g12-sci-s2", "7.4", "de_moivre_power_from_graph"): "7711d21c996c39b041036d54f60db57a400babe959ba5fd8088b7959354fa53e",  # pragma: allowlist secret
     ("g12-sci-s2", "7.4", "negative_root_from_circle"): "02c59fba2a366163722035abc7300dd712dd1a0d7c5fecfed821d7aa4024aaad",  # pragma: allowlist secret
     ("g12-sci-s2", "7.4", "unity_roots_graph_choice"): "50146f7095b481e386fb5c766d13de2589593b276faa7c7a2cc6baff824476c5",  # pragma: allowlist secret
+    # الوحدة 6 (قرار المالك 2026-12-07): صيغ المتجهات الجديدة، بصماتها عند إضافتها
+    ("g12-sci-s2", "6.1", "segment_form_from_graph"): "d58879a0cc0d69bfd3457d92e2ced1024f163ca0426c5eba02d821bf46ef5de3",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.1", "equivalent_segment_from_graph"): "5f0c064cd35b56b0d080ac6753c37088d15a05dc60b7e6a016beaeea102a2f4f",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.1", "components_from_arrow_with_angle"): "aa3730fd2aa5487fc323f29b31f69d5763feda7c4b17e2a9c64068e6e1e4a186",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.1", "velocity_from_heading_graph"): "2285e897c141c7642ef214445d7b8706499352584181c583a865a73cb7f79625",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.1", "direction_angle_from_graph"): "d28ca7a40772ba3a92eb128f18b4ddd739670c245aa0fb7a459394cb74e558b2",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.2", "linear_combination_from_graph"): "57ba8cf94203445df6106153a37f4d2e4b47945b8b239ebe858e48f0826a256d",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.2", "linear_combination_graph_choice"): "2815daea20ea0380f9fe2d74da367582e8a1f7093e703316f7e2a7120c0bc182",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.2", "parallelogram_vertex_from_graph"): "1bd0b23b53c37d0d0fc77f809a4fcb737e7b06b39422d1e5dd35ec10f7d33d3b",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.2", "boat_resultant_from_graph"): "901171ce05d33a9de2f7a97075be9aef731a7752ad4f17d0ff82b5cb6b699a85",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.2", "difference_magnitude_from_graph"): "7964f156b4e7f771d8e4d23d0338264786fa5242b4747022fc59526e63ea0d33",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.3", "angle_between_from_graph"): "acd00cf5d66b5f120f8f8eb9903ba4baa487357478887387c1de6589cf37795b",  # pragma: allowlist secret
 }  # fmt: skip
 
 # ورقة التظليل لـ Word: عشرة أسئلة بلا مفتاح، وعشرون بمفتاح (الجواب i % 4)

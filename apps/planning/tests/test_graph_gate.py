@@ -138,6 +138,18 @@ GATE = {
     (G12S2, "de_moivre_power_from_graph"): SLIDE,
     (G12S2, "negative_root_from_circle"): SLIDE,
     (G12S2, "unity_roots_graph_choice"): SLIDE,
+    # الثاني عشر ف2، الوحدة 6 (قرار المالك 2026-12-07): المتجهات في المستوى، السؤال فوق الرسم بسطرين على الأكثر
+    (G12S2, "segment_form_from_graph"): SLIDE,
+    (G12S2, "equivalent_segment_from_graph"): SLIDE,
+    (G12S2, "components_from_arrow_with_angle"): SLIDE,
+    (G12S2, "velocity_from_heading_graph"): SLIDE,
+    (G12S2, "direction_angle_from_graph"): SLIDE,
+    (G12S2, "linear_combination_from_graph"): SLIDE,
+    (G12S2, "linear_combination_graph_choice"): SLIDE,
+    (G12S2, "parallelogram_vertex_from_graph"): SLIDE,
+    (G12S2, "boat_resultant_from_graph"): SLIDE,
+    (G12S2, "difference_magnitude_from_graph"): SLIDE,
+    (G12S2, "angle_between_from_graph"): SLIDE,
 }
 
 # الحصص التي تغيّرت بنودها منذ ما قبل فتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة. سبب كل سطر في
@@ -216,7 +228,21 @@ CHANGED = {
     (G12S2, "5.5", 5): ("formative",),  # ب
     (G12S2, "5.6", 3): ("exit",),  # خ
     (G12S2, "5.6", 4): ("formative", "warmup"),  # ب وت
-    (G12S2, "6.1", 1): ("warmup",),  # ت (استرجاع من درس سابق بصيغة رسم)
+    (G12S2, "6.1", 1): ("formative", "warmup"),  # ب وت (استرجاع من درس سابق بصيغة رسم)
+    # الثاني عشر ف2، الوحدة 6 (قرار المالك 2026-12-07، مقيس على رأس main بعد #359): صيغ المتجهات لأمثلة 6.1 إلى 6.3
+    (G12S2, "6.1", 2): ("exit",),  # خ (بنود مثاله وسابقه 6.1/1 برسم الرسم أولًا)
+    (G12S2, "6.1", 3): ("warmup", "exit"),  # ت وخ
+    (G12S2, "6.1", 4): ("warmup", "exit"),  # ت وخ
+    (G12S2, "6.1", 5): ("formative", "warmup"),  # ب وت
+    (G12S2, "6.2", 1): ("formative", "warmup", "exit"),  # ب وت وخ
+    (G12S2, "6.2", 2): ("warmup", "exit"),  # ت وخ
+    (G12S2, "6.2", 3): ("warmup", "exit"),  # ت وخ
+    (G12S2, "6.2", 4): ("warmup", "exit"),  # ت وخ
+    (G12S2, "6.2", 5): ("formative", "warmup"),  # ب وت
+    (G12S2, "6.3", 1): ("warmup",),  # ت
+    (G12S2, "6.3", 3): ("exit",),  # خ
+    (G12S2, "6.3", 4): ("warmup",),  # ت
+    (G12S2, "6.3", 5): ("formative",),  # ب
     # الثاني عشر ف2، الوحدة 7 (قرار المالك 2026-12-07، مقيس على رأس main بعد #358): صيغ المستوى المركب لأمثلة 7.2 إلى 7.4
     (G12S2, "7.2", 1): ("formative", "exit"),  # ب وخ
     (G12S2, "7.2", 2): ("warmup",),  # ت

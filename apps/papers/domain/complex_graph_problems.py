@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 import sympy as sp
 
+from . import graph_scene
 from .complex_problems import (
     NEGATIVE_CASES,
     ORDINAL,
@@ -50,34 +50,20 @@ from .complex_problems import (
     zsub,
 )
 from .generators import Problem, tagged_wrongs
-from .graphs import Graph, Window
+from .graph_scene import ORIGIN, at, draw_parallelogram, extent_for
+from .graphs import Graph
 from .integration_problems import retry
 
 AXES = ("حقيقي", "تخيلي")
-ORIGIN = (0.0, 0.0)
 DIAGONAL_ANGLES = (45, 135, 225, 315)  # السعات بالدرجات لنقطة $(\pm k, \pm k)$
 DIAGONAL_SIGNS = ((1, 1), (-1, 1), (-1, -1), (1, -1))  # إشارتا الجزأين للسعات السابقة بالترتيب
 UNITY_ORDERS = (3, 4, 5, 6, 8, 10, 12)
 ORDINAL_UNITY = {**ORDINAL, 5: "الخامسة", 10: "العاشرة"}
 
 
-def extent_for(*numbers: Z) -> int:
-    """نصف عرض النافذة المربعة: أكبر قيمة مطلقة للإحداثيات ووحدة هامشًا، وأربع وحدات على الأقل."""
-    return max(4, max(int(abs(part)) for number in numbers for part in number) + 1)
-
-
 def scene(extent: int, draw: Callable[[Graph], None]) -> dict[str, Any] | None:
     """الرسم بنافذة مربعة مقياسها واحد وباسمي المحورين؛ None إن لم يتسع شيء أو لم يجد موضعًا لتسمية (يعيد retry)."""
-    graph = Graph(Window(-extent, extent, -extent, extent), label="", axis_names=AXES)
-    try:
-        draw(graph)
-        return graph.as_dict()
-    except ValueError:
-        return None
-
-
-def at(number: Z) -> tuple[float, float]:
-    return float(number[0]), float(number[1])
+    return graph_scene.scene(extent, draw, AXES)
 
 
 def finish(
@@ -91,22 +77,13 @@ def finish(
     mcq_stem: str = "",
 ) -> Problem:
     """مسألة برسم معطى؛ `given` ما يذكره السؤال، والرسم نفسه في `check` ليقرأ الاختبار منه المعطيات."""
-    return replace(
-        make(lesson, stem, made, steps, level, {**given, "graph": drawn, "stem": stem}, mcq_stem=mcq_stem),
-        graph=drawn,
-    )
+    return graph_scene.finish(make, lesson, stem, made, steps, level, drawn, given, mcq_stem)
 
 
 def drawn_check(
     kind: str, value: Any, pairs: Pairs, digits: int | None = None, **given: Any
 ) -> dict[str, Any]:
-    return {
-        "type": kind,
-        "value": _plain(value),
-        "wrongs": [_plain(v) for _, v in pairs],
-        "digits": digits,
-        **{key: _plain(v) for key, v in given.items()},
-    }
+    return graph_scene.drawn_check(_plain, kind, value, pairs, digits, **given)
 
 
 def cross(u: Z, v: Z) -> Any:
@@ -258,13 +235,7 @@ def parallelogram(
     made = pick(vertex, pairs, number_text)
 
     def draw(g: Graph) -> None:
-        for point in (first, second):
-            g.add_segment(ORIGIN, at(point), arrow=True)
-        g.add_segment(at(first), at(vertex), dashed=True)
-        g.add_segment(at(second), at(vertex), dashed=True)
-        g.add_segment(ORIGIN, at(vertex), arrow=True)
-        for name, point in zip(names, (first, second, vertex), strict=True):
-            g.add_dot(*at(point), label=name)
+        draw_parallelogram(g, ORIGIN, first, second, vertex, names)
 
     drawn = scene(extent_for(first, second, vertex), draw)
     return (u, v, vertex, pairs, made, drawn) if made and drawn else None

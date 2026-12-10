@@ -34,6 +34,8 @@ def test_drawn_lessons_cover_both_courses():
     assert {("g12-sci-s2", f"5.{n}") for n in range(2, 7)} <= set(DRAWN_LESSONS)
     # والوحدة 7: المستوى المركب في الدروس 7.2 إلى 7.4
     assert {("g12-sci-s2", f"7.{n}") for n in range(2, 5)} <= set(DRAWN_LESSONS)
+    # والوحدة 6: المتجهات في المستوى في الدروس 6.1 إلى 6.3
+    assert {("g12-sci-s2", f"6.{n}") for n in range(1, 4)} <= set(DRAWN_LESSONS)
 
 
 @pytest.mark.parametrize(("course", "lesson"), DRAWN_LESSONS)
