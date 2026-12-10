@@ -1328,7 +1328,7 @@ def assert_drawn_vector_direction(c):
     tip = tip_of_label(graph, "v")
     assert list(labelled(graph)) == ["v"]
     whole(tip)
-    assert segments_of(graph, arrow=True) == [((0, 0), point_of(tip))] and tip.imag < 0
+    assert segments_of(graph, arrow=True) == [((0, 0), point_of(tip))] and tip.imag < 0 and tip.real != 0
     assert_vector_value(phase_degrees(tip), c)
 
 
@@ -3850,7 +3850,7 @@ def assert_graph_in_window(graph):
     margin = (y_max - y_min) * 0.021
     # رسم المستوى المركب (الوحدة 7) نقاط وقطع وأقواس، ورسم المتجهات (الوحدة 6) أسهم وقطع: لا منحنى فيهما، وما سواهما
     # منحنى لا بد منه
-    assert graph["curves"] or (graph.get("axis_names") and graph["dots"]) or graph.get("segments"), (
+    assert graph["curves"] or (graph["dots"] and (graph.get("axis_names") or graph.get("segments"))), (
         "رسم بلا منحنى"
     )
     for curve in graph["curves"]:
@@ -3985,3 +3985,29 @@ def test_corner_graph_counts_the_interval_ends_and_offers_the_corners_alone_as_a
             assert corners in problem.wrong, (seed, problem.answer, problem.wrong)
             assert problem.wrong_kinds[problem.wrong.index(corners)] == "partial"
     assert with_end >= 30
+
+
+VECTOR_GRAPH_FORMS = [fn for _, fn in ALL if fn.__module__.endswith("vector_graph_problems")]
+
+
+@pytest.mark.parametrize("generator", VECTOR_GRAPH_FORMS, ids=lambda fn: fn.__name__)
+def test_vector_graph_steps_bracket_negative_numbers(generator):
+    """لا قوة لعدد سالب بلا قوسين («{-4.26^2») ولا «+-» في خطوات صيغ رسم المتجهات: العدد السالب يُكتب بين قوسين."""
+    for seed in SEEDS:
+        steps = " ".join(str(step) for step in generator(random.Random(seed)).steps)
+        assert not re.search(r"(?:^|[{(\s=])-\d+(?:\.\d+)?\^", steps) and "+-" not in steps, (
+            generator.__name__,
+            seed,
+            steps,
+        )
+
+
+def test_direction_angle_from_graph_reaches_both_quadrants():
+    """زاوية الاتجاه تحت المحور السيني تأتي في الربعين الثالث والرابع عبر البذور، لا في أحدهما وحده."""
+    (generator,) = [fn for fn in VECTOR_GRAPH_FORMS if fn.__name__ == "direction_angle_from_graph"]
+    signs = set()
+    for seed in range(60):
+        (px, _, label) = generator(random.Random(seed)).check["graph"]["dot_labels"][0]
+        assert label == "v"
+        signs.add(px > 0)
+    assert signs == {True, False}

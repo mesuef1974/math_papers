@@ -83,7 +83,7 @@ PINS = {
     "g12-sci-s2/6.1/equivalent_segment_from_graph": "6aa8742f2b754d1f",  # pragma: allowlist secret
     "g12-sci-s2/6.1/components_from_arrow_with_angle": "d48eda484162cbb4",  # pragma: allowlist secret
     "g12-sci-s2/6.1/velocity_from_heading_graph": "01b2c77b61a1dd72",  # pragma: allowlist secret
-    "g12-sci-s2/6.1/direction_angle_from_graph": "cbe176453c162c7f",  # pragma: allowlist secret
+    "g12-sci-s2/6.1/direction_angle_from_graph": "20cb8a787854e886",  # pragma: allowlist secret
     "g12-sci-s2/6.2/linear_combination_from_graph": "c241a8df3d5c2717",  # pragma: allowlist secret
     "g12-sci-s2/6.2/linear_combination_graph_choice": "0e675a9727c2b5be",  # pragma: allowlist secret
     "g12-sci-s2/6.2/parallelogram_vertex_from_graph": "4db259b4c5faad85",  # pragma: allowlist secret

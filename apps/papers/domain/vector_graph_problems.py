@@ -22,7 +22,7 @@ import sympy as sp
 
 from . import graph_scene
 from .generators import Problem, tagged_wrongs
-from .graph_scene import ORIGIN, at, draw_parallelogram, extent_for
+from .graph_scene import MIN_EXTENT, ORIGIN, at, draw_parallelogram, extent_for
 from .graphs import Graph
 from .integration_problems import retry
 from .vector_problems import (
@@ -44,6 +44,7 @@ from .vector_problems import (
     combo,
     coords,
     cos_deg,
+    dec_par,
     decimal_text,
     decimal_vector,
     degrees,
@@ -268,7 +269,7 @@ def velocity_from_heading_graph(rng: random.Random) -> Problem:
             heading_arc(g, leg)
             g.add_dot(px, py, label="v")
 
-        drawn = scene(tens + 1, draw, GEOGRAPHIC)
+        drawn = scene(max(MIN_EXTENT, tens + 1), draw, GEOGRAPHIC)
         return (speed, angle, toward, side, value, pairs, made, drawn) if made and drawn else None
 
     speed, angle, toward, side, value, pairs, made, drawn = retry(build)
@@ -303,9 +304,11 @@ def direction_angle_from_graph(rng: random.Random) -> Problem:
         value = rounded(360 - calculator, 1)
         reference = atan_deg(sp.Rational(abs(v[1]), abs(v[0])))
         mirror = 360 - reference if v[0] < 0 else 180 + reference
+        # في الربع الرابع ما تعطيه الحاسبة هو الزاوية المرجعية نفسها، فالمشتت المفهومي زاوية الربع الثاني (180 ناقصها)
+        concept = reference if v[0] < 0 else 180 - reference
         pairs = (
             ("direction", rounded(calculator, 1)),
-            ("concept", rounded(reference, 1)),
+            ("concept", rounded(concept, 1)),
             ("sign", rounded(mirror, 1)),
         )
         made = pick(value, pairs, angle_text)
@@ -532,7 +535,7 @@ def boat_resultant_from_graph(rng: random.Random) -> Problem:
         "نجعل الشرق اتجاه $x$ الموجب والشمال اتجاه $y$ الموجب، ونحلل كل سرعة بزاوية اتجاهها مع محور $x$",
         f"القارب $\\approx {show(b)}$، والتيار $\\approx {show(c)}$",
         f"المحصلة: المجموع $\\approx {show(total)}$",
-        f"مقدارها $\\approx\\sqrt{{{fixed(total[0], 2)}^2+{fixed(total[1], 2)}^2}}\\approx {fixed(value, 1)}$ كم/س",
+        f"مقدارها $\\approx\\sqrt{{{dec_par(total[0])}^2+{dec_par(total[1])}^2}}\\approx {fixed(value, 1)}$ كم/س",
     )
     return finish(
         "6.2",

@@ -92,7 +92,7 @@ PINS = {
     ("g12-sci-s2", "6.1", "equivalent_segment_from_graph"): "5f0c064cd35b56b0d080ac6753c37088d15a05dc60b7e6a016beaeea102a2f4f",  # pragma: allowlist secret
     ("g12-sci-s2", "6.1", "components_from_arrow_with_angle"): "aa3730fd2aa5487fc323f29b31f69d5763feda7c4b17e2a9c64068e6e1e4a186",  # pragma: allowlist secret
     ("g12-sci-s2", "6.1", "velocity_from_heading_graph"): "2285e897c141c7642ef214445d7b8706499352584181c583a865a73cb7f79625",  # pragma: allowlist secret
-    ("g12-sci-s2", "6.1", "direction_angle_from_graph"): "d28ca7a40772ba3a92eb128f18b4ddd739670c245aa0fb7a459394cb74e558b2",  # pragma: allowlist secret
+    ("g12-sci-s2", "6.1", "direction_angle_from_graph"): "0815ab8df98763a09d6b33c7b3c47ce1a7406a93ec1154ca86ff4694b259e071",  # pragma: allowlist secret
     ("g12-sci-s2", "6.2", "linear_combination_from_graph"): "57ba8cf94203445df6106153a37f4d2e4b47945b8b239ebe858e48f0826a256d",  # pragma: allowlist secret
     ("g12-sci-s2", "6.2", "linear_combination_graph_choice"): "2815daea20ea0380f9fe2d74da367582e8a1f7093e703316f7e2a7120c0bc182",  # pragma: allowlist secret
     ("g12-sci-s2", "6.2", "parallelogram_vertex_from_graph"): "1bd0b23b53c37d0d0fc77f809a4fcb737e7b06b39422d1e5dd35ec10f7d33d3b",  # pragma: allowlist secret
