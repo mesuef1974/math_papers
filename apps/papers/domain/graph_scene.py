@@ -29,7 +29,14 @@ def scene(
     extent: int, draw: Callable[[Graph], None], axis_names: tuple[str, str] | None = None
 ) -> dict[str, Any] | None:
     """الرسم بنافذة مربعة مقياسها واحد وباسمي المحورين إن وُجدا؛ None إن لم يتسع شيء أو لم يجد موضعًا لتسمية."""
-    graph = Graph(Window(-extent, extent, -extent, extent), label="", axis_names=axis_names)
+    return scene_in(Window(-extent, extent, -extent, extent), draw, axis_names)
+
+
+def scene_in(
+    window: Window, draw: Callable[[Graph], None], axis_names: tuple[str, str] | None = None
+) -> dict[str, Any] | None:
+    """الرسم بنافذة معطاة (غير مربعة كمنحنى كثافة التوزيع الطبيعي)؛ None إن لم يتسع شيء أو لم يجد موضعًا لتسمية."""
+    graph = Graph(window, label="", axis_names=axis_names)
     try:
         draw(graph)
         return graph.as_dict()
