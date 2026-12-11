@@ -111,13 +111,32 @@ def _fails(result: CheckResult) -> bool:
 # ---- الحصص الـ48 ----
 
 
+def _closing_overflow(prep, deck, result: CheckResult) -> bool:
+    """تنبيه S5 الوحيد المقبول: شرائح الغلق أكثر من دقائقه فبقيت منها شريحة بلا دقيقة. شريحة التقييم الذاتي تبقى في كل حصة
+    ذات أهداف، والزمن يُعاد توزيعه في المحور 3 (قرار المالك 2026-12-11)."""
+    closing = next(st.minutes for st in prep.stages if st.name == "closing")
+    slides = [s for s in deck.slides if s.phase == "closing"]
+    zero = [f"الشريحة {i} بلا دقائق" for i, s in enumerate(deck.slides, 1) if s.minutes < 1]
+    return (
+        result.code == "S5"
+        and len(slides) > closing
+        and list(result.details) == zero
+        and all(s.phase == "closing" for s in deck.slides if s.minutes < 1)
+    )
+
+
 @pytest.mark.django_db
 def test_forty_eight_decks_pass_every_check(built):
     assert len(built) == 48
+    overflow = 0
     for prep, prep_results, clips, deck in built:
         results = check_deck(deck, prep, clips, prep_results)
-        failed = [(r.code, r.details) for r in results if r.status != PASS]
+        overflow += sum(_closing_overflow(prep, deck, r) for r in results if r.status != PASS)
+        failed = [
+            (r.code, r.details) for r in results if r.status != PASS and not _closing_overflow(prep, deck, r)
+        ]
         assert not failed, (prep.lesson, prep.k, failed)
+    assert overflow == 3  # حصص الغلق المزدحم بعد شريحة التقييم الذاتي (كانت صفرًا قبلها): لا تزيد حتى المحور 3
 
 
 @pytest.mark.django_db

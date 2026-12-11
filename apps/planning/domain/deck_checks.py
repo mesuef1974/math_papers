@@ -1,7 +1,7 @@
 """معايير عرض الحصة على نموذج الشرائح قبل التصدير (`docs/lesson_prep_plan.md`، «معايير العرض»): حتمية، بلا Django.
 
-هنا S1 إلى S6 وS9 إلى S11 وS13 وS16 (رسم البند في النموذج). S7 (وضوح المقطع) وS8 (الهوية) وS12 (فتح الملف وحتميته)
-وS15 (المعادلات الأصلية) وS16 (صورة الرسم) على ملف PPTX الناتج في `apps/planning/pptx_checks.py`، وS14 يدوي. الحاجب الفاشل يمنع التصدير (`blocking_failures`)، والتنبيه (S5 وS11) يظهر للمعلم ولا يمنع.
+هنا S1 إلى S6 وS9 إلى S11 وS13 وS16 (رسم البند في النموذج) وS17 (تفاعل البند في النموذج). S7 (وضوح المقطع) وS8 (الهوية) وS12 (فتح الملف وحتميته)
+وS15 (المعادلات الأصلية) وS16 (صورة الرسم) وS17 (ظهور إطار الإجابة بالنقر) على ملف PPTX الناتج في `apps/planning/pptx_checks.py`، وS14 يدوي. الحاجب الفاشل يمنع التصدير (`blocking_failures`)، والتنبيه (S5 وS11) يظهر للمعلم ولا يمنع.
 """
 
 from __future__ import annotations
@@ -14,7 +14,14 @@ from apps.knowledge.domain.course_index import REPRESENTATIONS
 from apps.papers.domain.bidi import LRM, NB_HYPHEN, RLM, isolate_number_ranges, range_matches, strip_isolation
 from apps.papers.domain.item_bank import OPTION_COUNT
 
-from .check_items import PeriodItems, bullet_widths, item_words_source, period_items
+from .check_items import (
+    OPTION_LETTERS,
+    PeriodItems,
+    bullet_widths,
+    item_words_source,
+    option_fits,
+    period_items,
+)
 from .deck import (
     CLIP_KINDS,
     ITEM_KINDS,
@@ -26,7 +33,10 @@ from .deck import (
     MIN_TITLE_PT,
     MINUTES_PER_SLIDE,
     PERIOD_TEXT,
+    PROMPT_KINDS,
     REPRESENTATION_LABELS,
+    REVEAL_KINDS,
+    SELF_LEVELS,
     SLIDE_PHASE,
     ExampleClip,
     PeriodDeck,
@@ -44,7 +54,7 @@ from .slide_math import display
 
 KEY_PATTERN = re.compile(r"^decks/[\w-]+/[\w.]+-k\d+of\d+-p\d+-[0-9a-f]{16}\.pptx$")
 # رمز لكل نوع شريحة، والترتيب (S3): العنوان، الاستدعاء، الأهداف، ثم لكل مثال مقاطعه و«حاول أن تحل» والتدريب الصفي،
-# ثم الممارسة المستقلة والفحص وبطاقة الخروج واختبار الدرس والواجب
+# ثم الممارسة المستقلة والفحص وبطاقة الخروج والتقييم الذاتي واختبار الدرس والواجب
 KIND_CODE = {
     "title": "T",
     "recall": "R",
@@ -56,10 +66,11 @@ KIND_CODE = {
     "differentiation": "D",
     "check": "K",
     "exit": "X",
+    "selfcheck": "S",
     "quiz": "Q",
     "homework": "H",
 }
-ORDER = re.compile(r"^TR{1,2}O?V*(E+Y*C?)*D?K*X?Q?H?$")
+ORDER = re.compile(r"^TR{1,2}O?V*(E+Y*C?)*D?K*X?S?Q?H?$")
 TEACHER_MARKERS = ("DOK", "الطور", "الدقائق")
 WORD = re.compile(r"[^\W\d_]+")
 
@@ -172,25 +183,33 @@ def s3_order(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
     return _result("S3", problems)
 
 
-def s4_objectives(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
-    """شريحة الأهداف تحمل أهداف الحصة بترتيبها ونصوصها، لا أهداف الدرس."""
-    problems = []
-    slides = [s for s in deck.slides if s.kind == "objectives"]
-    if not prep.objectives:
-        if slides:
-            problems.append("شريحة أهداف لحصة بلا أهداف")
-        return _result("S4", problems)
-    if len(slides) != 1:
-        return _result("S4", [f"{len(slides)} شرائح أهداف بدل واحدة"])
-    slide = slides[0]
+def _objectives_problems(slide: PeriodSlide, prep: PeriodPrep, name: str) -> list[str]:
     expected = tuple(o.example for o in prep.objectives)
     own = {e.n for e in prep.examples}
+    problems = []
     if slide.refs != expected:
-        problems.append(f"أهداف الأمثلة {slide.refs} بدل {expected}")
-    problems += [f"هدف لمثال خارج الحصة: {n}" for n in slide.refs if n not in own]
+        problems.append(f"{name}: أهداف الأمثلة {slide.refs} بدل {expected}")
+    problems += [f"{name}: هدف لمثال خارج الحصة: {n}" for n in slide.refs if n not in own]
     bullets = tuple(objective_bullet(prep, i) for i in range(len(prep.objectives)))
     if slide.bullets != bullets:
-        problems.append("نصوص الأهداف لا تطابق أهداف الحصة")
+        problems.append(f"{name}: نصوص الأهداف لا تطابق أهداف الحصة")
+    return problems
+
+
+def s4_objectives(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
+    """شريحة الأهداف وشريحة التقييم الذاتي في الغلق تحملان أهداف الحصة بترتيبها ونصوصها، لا أهداف الدرس: واحدة لكل منهما
+    لحصة ذات أهداف، ولا شيء لحصة بلا أهداف."""
+    problems = []
+    closing = any(stage.name == "closing" for stage in prep.stages)
+    for kind, name in (("objectives", "شريحة الأهداف"), ("selfcheck", "شريحة التقييم الذاتي")):
+        slides = [s for s in deck.slides if s.kind == kind]
+        if not prep.objectives or (kind == "selfcheck" and not closing):
+            if slides:
+                problems.append(f"{name} لحصة بلا أهداف أو بلا غلق")
+        elif len(slides) != 1:
+            problems.append(f"{len(slides)} من {name} بدل واحدة")
+        else:
+            problems += _objectives_problems(slides[0], prep, name)
     return _result("S4", problems)
 
 
@@ -231,7 +250,8 @@ def _lines(text: str, width: int = LINE_CHARS) -> int:
 
 
 def s6_density(deck: PeriodDeck) -> CheckResult:
-    """ست نقاط على الأكثر وكل نقطة سطران على الأكثر، والعنوان سطر واحد، وخط النص 24pt فأكثر والعنوان 32pt فأكثر."""
+    """ست نقاط على الأكثر وكل نقطة سطران على الأكثر، وكل بديل في أسطر خانته بتخطيطه، والعنوان سطر واحد، وخط النص
+    والبدائل 24pt فأكثر والعنوان 32pt فأكثر."""
     problems = []
     for i, s in enumerate(deck.slides, 1):
         if len(s.bullets) > MAX_BULLETS:
@@ -248,6 +268,10 @@ def s6_density(deck: PeriodDeck) -> CheckResult:
             for b, width in zip(s.bullets, widths, strict=True)
             if _lines(b, width) > MAX_LINES
         ]
+        if s.option_cols and not option_fits(s.options, (s.option_cols, s.option_pt), given=s.given_graph):
+            problems.append(f"الشريحة {i}: بديل لا تسعه خانته بتخطيط {s.option_cols} × {s.option_pt}pt")
+        if s.option_cols and s.option_pt < MIN_BODY_PT:
+            problems.append(f"الشريحة {i}: خط البدائل {s.option_pt}pt")
         if _lines(s.title) > 1:
             problems.append(f"الشريحة {i}: العنوان أطول من سطر")
         if s.body_pt < MIN_BODY_PT:
@@ -313,7 +337,7 @@ def s11_notes(deck: PeriodDeck) -> CheckResult:
         problems += [
             f"الشريحة {i}: «{m}» على الشريحة"
             for m in TEACHER_MARKERS
-            if any(m in t for t in (s.title, *s.bullets))
+            if any(m in t for t in (s.title, *s.bullets, s.prompt, *s.levels))
         ]
     return _result("S11", problems)
 
@@ -390,6 +414,42 @@ def s16_item_graph(deck: PeriodDeck) -> CheckResult:
     return _result("S16", problems)
 
 
+def _is_item(slide: PeriodSlide) -> bool:
+    """شريحة بند موضوعي: بدائله في خانات (نصية أو رسومية)."""
+    return bool(slide.option_cols or slide.option_graphs)
+
+
+def s17_item_interaction(deck: PeriodDeck) -> CheckResult:
+    """تفاعل البند (قرار المالك 2026-12-11): كل بند موضوعي بدائله في خانات؛ وفي التذكّر والتحقّق وحدهما سطر «اختر ثم برّر»
+    وإطار الإجابة الذي يظهر بالنقر على البديل نفسه الذي في ملاحظات المتحدث؛ وسلّم التقييم الذاتي في شريحته وحدها."""
+    problems = []
+    justify = PERIOD_TEXT["justify_prompt"]
+    levels = tuple(PERIOD_TEXT[f"level_{level}"] for level in SELF_LEVELS)
+    keys = {PERIOD_TEXT["answer_note"].format(letter=letter) for letter in OPTION_LETTERS}
+    for i, s in enumerate(deck.slides, 1):
+        item = _is_item(s)
+        if not item and any(n in keys for n in s.notes):  # بند موضوعي (مفتاحه في الملاحظات) بدائله نقاط
+            problems.append(f"الشريحة {i}: بدائل بند بلا خانات")
+        reveal = item and s.kind in REVEAL_KINDS
+        if reveal != (s.answer is not None):
+            problems.append(f"الشريحة {i}: كشف الإجابة في غير موضعه ({s.kind})")
+        if s.answer is not None:
+            if not 0 <= s.answer < len(OPTION_LETTERS):
+                problems.append(f"الشريحة {i}: موضع إجابة غير صالح {s.answer}")
+            elif PERIOD_TEXT["answer_note"].format(letter=OPTION_LETTERS[s.answer]) not in s.notes:
+                problems.append(f"الشريحة {i}: إطار الإجابة على غير البديل الذي في الملاحظات")
+        if s.kind == "selfcheck":
+            if s.prompt != PERIOD_TEXT["selfcheck_prompt"] or s.levels != levels:
+                problems.append(f"الشريحة {i}: سلّم التقييم الذاتي ناقص")
+        else:
+            expected = justify if item and s.kind in PROMPT_KINDS else ""
+            if s.prompt != expected:
+                problems.append(f"الشريحة {i}: سطر «اختر ثم برّر» في غير موضعه ({s.kind})")
+            if s.levels:
+                problems.append(f"الشريحة {i}: سلّم تقييم ذاتي في غير شريحته")
+    return _result("S17", problems)
+
+
 def check_deck(
     deck: PeriodDeck,
     prep: PeriodPrep,
@@ -411,4 +471,5 @@ def check_deck(
         s11_notes(deck),
         s13_no_guide_text(deck, prep, items),
         s16_item_graph(deck),
+        s17_item_interaction(deck),
     )
