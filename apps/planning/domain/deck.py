@@ -94,7 +94,7 @@ class ExampleClip:
 # ---- عرض الحصة من تحضيرها ----
 
 # الإعداد: أرقام التصميم في مكان واحد (افتراضات تُراجع بعد أول تجربة في الصف)
-PERIOD_DECK_FORMAT = 27  # 27: البدائل شبكة 2×2 بخط أكبر والطويلة صفوف بقياس PowerPoint للرموز الطويلة، وإطار الإجابة يظهر بالنقر وسطر «اختر ثم برّر» في التذكّر والتحقّق، وشريحة تقييم ذاتي بالأهداف بعد بطاقة الخروج (قرار المالك 2026-12-11)؛ 26: مثال الكتاب خطوات بعرض منطقة المحتوى تحت شريط أرق بلا صف المراحل، وS7 هندسي (قرار المالك 2026-12-11)؛ 25: المصطلح الإنجليزي عبارة لا معادلة، والمعادلة التي يسعها سطر مربعها لا تنكسر بين سطرين (قرار المالك 2026-12-10)؛ 24: سطر الحقوق «© قسم الرياضيات» (قرار المالك 2026-12-09)؛ 23: بطاقة الخروج بصيغة الرسم أولًا وبقياس السؤال فوق الرسم، وصيغة البنائي غير صيغتها دائمًا؛ 22: الرسم أولًا في بنود التقييم البنائي وسؤال التهيئة، والسؤال بعرض الشريحة فوق الرسم؛ 21: «اختر الرسم الصحيح» بشبكة خيارات 2×2، و«مثّل بيانيًا» سؤالًا مفتوحًا بشبكته؛ 20: بنود الرسم المعطى تدخل شرائح البنود (فُتحت البوابة)؛ 19:نص البند ببدائل «أيّ مما يأتي …؟» (الصياغة من المولّد لا من التحضير، فلا يتغير المفتاح بتغيرها وحدها)؛ 18: صيغ الرسم في بنك العاشر؛ 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
+PERIOD_DECK_FORMAT = 28  # 28: دقائق كل شريحة بحد أدنى لنوعها، وخطوات المثال الواحد وحدة زمن واحدة بدقائقها، والتحقّق في الممارسة المستقلة، والحصة بلا مثال كورقة التحضير (قرار المالك 2026-12-11)؛ 27:البدائل شبكة 2×2 بخط أكبر والطويلة صفوف بقياس PowerPoint للرموز الطويلة، وإطار الإجابة يظهر بالنقر وسطر «اختر ثم برّر» في التذكّر والتحقّق، وشريحة تقييم ذاتي بالأهداف بعد بطاقة الخروج (قرار المالك 2026-12-11)؛ 26: مثال الكتاب خطوات بعرض منطقة المحتوى تحت شريط أرق بلا صف المراحل، وS7 هندسي (قرار المالك 2026-12-11)؛ 25: المصطلح الإنجليزي عبارة لا معادلة، والمعادلة التي يسعها سطر مربعها لا تنكسر بين سطرين (قرار المالك 2026-12-10)؛ 24: سطر الحقوق «© قسم الرياضيات» (قرار المالك 2026-12-09)؛ 23: بطاقة الخروج بصيغة الرسم أولًا وبقياس السؤال فوق الرسم، وصيغة البنائي غير صيغتها دائمًا؛ 22: الرسم أولًا في بنود التقييم البنائي وسؤال التهيئة، والسؤال بعرض الشريحة فوق الرسم؛ 21: «اختر الرسم الصحيح» بشبكة خيارات 2×2، و«مثّل بيانيًا» سؤالًا مفتوحًا بشبكته؛ 20: بنود الرسم المعطى تدخل شرائح البنود (فُتحت البوابة)؛ 19:نص البند ببدائل «أيّ مما يأتي …؟» (الصياغة من المولّد لا من التحضير، فلا يتغير المفتاح بتغيرها وحدها)؛ 18: صيغ الرسم في بنك العاشر؛ 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
 MINUTES_PER_SLIDE = 2
 TITLE_PT, BODY_PT = 36, 28
 MIN_TITLE_PT, MIN_BODY_PT = 32, 24
@@ -112,12 +112,34 @@ SLIDE_PHASE = {
     "try": "guided",
     "classwork": "guided",
     "differentiation": "independent",
-    "check": "closing",
+    "check": "independent",  # كعمود «التحقق من الفهم» في ورقة التحضير (قرار المالك 2026-12-11)
     "exit": "closing",
     "selfcheck": "closing",
     "quiz": "closing",
     "homework": "closing",
 }
+# الحصة بلا مثال (الأخيرة: مراجعة الدرس) كصفها في ورقة التحضير (قرار المالك 2026-12-11): المراجعة بالمسارين في زمن التعليم
+# المباشر، ومتابعة الأداء بالتحقّق في زمن الممارسة الموجهة، واختبار الدرس في زمن الممارسة المستقلة
+REVIEW_PHASE = {"differentiation": "direct", "check": "guided", "quiz": "independent"}
+# الحد الأدنى لدقائق كل نوع شريحة (قرار المالك 2026-12-11): لكل خطوة في شرائح المقاطع، ولكل سؤال في اختبار الدرس، ولكل وحدة
+# زمن في غيرهما. وما يفضل في المرحلة بعد حدودها يذهب إلى نشاطها (`ELASTIC_KINDS`) بالتساوي، أو إلى شرائحها كلها إن لم يكن فيها
+# نشاط؛ والمرحلة التي لا تسع حدودها تُوزَّع ما أمكن وينبّه S5 باسمها، ولا تستعير من غيرها
+MIN_MINUTES = {
+    "title": 1,
+    "recall": 2,
+    "objectives": 1,
+    "terms": 1,
+    "example": 1,
+    "try": 1,
+    "classwork": 3,
+    "differentiation": 3,
+    "check": 2,
+    "exit": 3,
+    "selfcheck": 1,
+    "quiz": 2,
+    "homework": 1,
+}
+ELASTIC_KINDS = frozenset({"example", "try", "classwork", "differentiation"})
 # شريط المراحل على كل شريحة بعد العنوان: اسم قصير لكل مرحلة، وشارة دقائق المرحلة الحالية (قرار المالك 2026-11-24: شارة ثابتة بلا
 # برمجة؛ جانب الوقت في الملاحظات يبقى كما هو)
 STAGE_SHORT = {
@@ -210,7 +232,7 @@ class PeriodSlide:
     refs: tuple[int, ...] = ()
     clip: ExampleClip | None = None
     alt: str = ""
-    minutes: int = 0
+    minutes: int = 0  # دقائق وحدة زمنها (`time_units`): المثال بخطواته كلها
     notes: tuple[str, ...] = ()
     title_pt: int = TITLE_PT
     body_pt: int = BODY_PT
@@ -627,22 +649,99 @@ def _draft_slides(
                 notes=(*_exercise_notes(prep, prep.homework), *_generated_notes(prep, homework=True)),
             )
         )
+    if not prep.examples:
+        slides = [replace(s, phase=slide_phase(prep, s.kind)) for s in slides]
     return slides
 
 
-def _timed(prep: PeriodPrep, slides: Sequence[PeriodSlide]) -> tuple[PeriodSlide, ...]:
-    """دقائق كل مرحلة تتوزع على شرائحها، وتُكتب مع اسم الطور أولَ ملاحظات المتحدث."""
-    shares = {
-        stage.name: split_minutes(stage.minutes, sum(1 for s in slides if s.phase == stage.name))
-        for stage in prep.stages
-    }
-    out = []
+def slide_phase(prep: PeriodPrep, kind: str) -> str:
+    """مرحلة شريحة النوع `kind` في الحصة: مرحلة نوعها (`SLIDE_PHASE`)، وفي الحصة بلا مثال مرحلتها في المراجعة (`REVIEW_PHASE`)."""
+    return REVIEW_PHASE.get(kind, SLIDE_PHASE[kind]) if not prep.examples else SLIDE_PHASE[kind]
+
+
+def continues(previous: PeriodSlide, slide: PeriodSlide) -> bool:
+    """`slide` تُتمّ ما قبلها في الزمن فتُعدّ معها وحدةً واحدة: خطوة تالية من مقطع المثال نفسه (القاعدة الجديدة؛ تتمات القاعدة
+    الأولى شرائح تُعدّ)، أو شريحة مصطلحات تالية."""
+    if slide.kind == "terms":
+        return previous.kind == "terms"
+    a, b = previous.clip, slide.clip
+    return (
+        a is not None
+        and b is not None
+        and b.rule != LEGACY_CUT_RULE
+        and (a.kind, a.n, a.rule) == (b.kind, b.n, b.rule)
+        and b.part == a.part + 1
+    )
+
+
+def time_units(slides: Sequence[PeriodSlide]) -> tuple[tuple[PeriodSlide, ...], ...]:
+    """الشرائح وحداتِ زمن بترتيبها: كل شريحة ومعها ما يُتمّها (`continues`). المصدر الواحد لتوزيع الدقائق وعدّ S5."""
+    units: list[list[PeriodSlide]] = []
     for s in slides:
-        if s.phase not in shares:
-            raise DeckError(f"مرحلة {s.phase} ليست في التحضير")
-        m = shares[s.phase].pop(0)
-        head = (_t("phase_note", phase=STAGE_LABELS[s.phase]), _t("minutes_note", minutes=m))
-        out.append(replace(s, minutes=m, notes=(*head, *s.notes)))
+        if units and continues(units[-1][-1], s):
+            units[-1].append(s)
+        else:
+            units.append([s])
+    return tuple(tuple(u) for u in units)
+
+
+def unit_floor(prep: PeriodPrep, unit: Sequence[PeriodSlide]) -> int:
+    """الحد الأدنى لدقائق وحدة زمن (`MIN_MINUTES`): لكل خطوة في شرائح المقاطع، ولكل سؤال في اختبار الدرس."""
+    kind = unit[0].kind
+    if kind in CLIP_KINDS:
+        count = len(unit)
+    elif kind == "quiz":
+        count = len(prep.quiz)
+    else:
+        count = 1
+    return MIN_MINUTES[kind] * max(count, 1)
+
+
+def _stage_split(total: int, floors: Sequence[int], elastic: Sequence[bool]) -> list[int]:
+    """دقائق المرحلة `total` على وحداتها: كل وحدة حدها، والفاضل بالتساوي على النشاط (`elastic`) أو على الوحدات كلها بلا نشاط،
+    والزيادة للأولى. وإن لم تسع المرحلة حدودها: دقيقة لكل وحدة ثم الباقي بنسبة ما فوق الدقيقة من حدها بأكبر الباقي."""
+    count = len(floors)
+    if sum(floors) <= total:
+        out = list(floors)
+        targets = [i for i in range(count) if elastic[i]] or list(range(count))
+        for i, extra in zip(targets, split_minutes(total - sum(floors), len(targets)), strict=True):
+            out[i] += extra
+        return out
+    if total < count:
+        return split_minutes(total, count)
+    rest, weights = total - count, [f - 1 for f in floors]
+    whole = sum(weights)
+    if not whole:
+        return [1 + m for m in split_minutes(rest, count)]
+    out = [1 + rest * w // whole for w in weights]
+    order = sorted(range(count), key=lambda i: (-(rest * weights[i] % whole), i))
+    for i in order[: total - sum(out)]:
+        out[i] += 1
+    return out
+
+
+def _timed(prep: PeriodPrep, slides: Sequence[PeriodSlide]) -> tuple[PeriodSlide, ...]:
+    """دقائق كل مرحلة على وحدات الزمن فيها بحدودها (`_stage_split`)، وكل شريحة بدقائق وحدتها، وتُكتب مع اسم الطور أولَ
+    ملاحظات المتحدث. مجموع وحدات كل مرحلة ذات شرائح دقائقُها في التحضير."""
+    stages = {stage.name: stage.minutes for stage in prep.stages}
+    units = time_units(slides)
+    minutes: dict[int, int] = {}
+    for name, total in stages.items():
+        mine = [i for i, u in enumerate(units) if u[0].phase == name]
+        split = _stage_split(
+            total,
+            [unit_floor(prep, units[i]) for i in mine],
+            [units[i][0].kind in ELASTIC_KINDS for i in mine],
+        )
+        minutes.update(zip(mine, split, strict=True))
+    out = []
+    for i, unit in enumerate(units):
+        for s in unit:
+            if s.phase not in stages:
+                raise DeckError(f"مرحلة {s.phase} ليست في التحضير")
+            m = minutes[i]
+            head = (_t("phase_note", phase=STAGE_LABELS[s.phase]), _t("minutes_note", minutes=m))
+            out.append(replace(s, minutes=m, notes=(*head, *s.notes)))
     return tuple(out)
 
 

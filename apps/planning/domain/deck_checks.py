@@ -25,7 +25,6 @@ from .check_items import (
 from .deck import (
     CLIP_KINDS,
     ITEM_KINDS,
-    LEGACY_CUT_RULE,
     LINE_CHARS,
     MAX_BULLETS,
     MAX_LINES,
@@ -44,7 +43,10 @@ from .deck import (
     example_alt,
     objective_bullet,
     period_deck_key,
+    slide_phase,
+    time_units,
     try_alt,
+    unit_floor,
 )
 from .plain_math import plain_math
 from .prep import STAGE_NAMES, PeriodPrep, Recall
@@ -134,25 +136,31 @@ def s2_examples(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
 
 
 def s3b_phases(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
-    """كل شريحة في مرحلة واحدة من مراحل التحضير هي مرحلة نوعها، ولا مرحلة ذات محتوى بلا شريحة."""
+    """كل شريحة في مرحلة واحدة من مراحل التحضير هي مرحلة نوعها في الحصة (`slide_phase`)، ولكل محتوى في التحضير شريحة نوعه
+    (فلا تخفيه شرائح نوع آخر في مرحلته)."""
     problems = []
     stages = {s.name for s in prep.stages}
     for i, s in enumerate(deck.slides, 1):
         if s.phase not in STAGE_NAMES or s.phase not in stages:
             problems.append(f"الشريحة {i}: مرحلة {s.phase} ليست في التحضير")
-        elif SLIDE_PHASE.get(s.kind) != s.phase:
+        elif s.kind not in SLIDE_PHASE or slide_phase(prep, s.kind) != s.phase:
             problems.append(f"الشريحة {i}: النوع {s.kind} ليس في مرحلة {s.phase}")
     content = {
-        "warmup": True,
+        "recall": True,
         "objectives": bool(prep.objectives),
-        "direct": bool(prep.examples),
-        "guided": bool(prep.classwork),
-        "independent": bool(prep.basic or prep.advanced or prep.generated_practice),
-        "closing": bool(prep.formative or prep.exit_ticket or prep.quiz or prep.has_homework),
+        "example": bool(prep.examples),
+        "classwork": bool(prep.classwork),
+        "differentiation": bool(prep.basic or prep.advanced or prep.generated_practice),
+        "check": bool(prep.formative),
+        "exit": bool(prep.exit_ticket),
+        "quiz": bool(prep.quiz),
+        "homework": bool(prep.has_homework),
     }
-    present = {s.phase for s in deck.slides}
+    present = {s.kind for s in deck.slides}
     problems += [
-        f"مرحلة {name} ذات محتوى بلا شريحة" for name, has in content.items() if has and name not in present
+        f"مرحلة {slide_phase(prep, kind)} ذات محتوى بلا شريحة {kind}"
+        for kind, has in content.items()
+        if has and kind not in present
     ]
     return _result("S3b", problems)
 
@@ -213,33 +221,35 @@ def s4_objectives(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
     return _result("S4", problems)
 
 
-def _step_after(previous: PeriodSlide, slide: PeriodSlide) -> bool:
-    """شريحة خطوة تالية من مقطع المثال نفسه (القاعدة الجديدة): تُعدّ مع مثالها في الإيقاع، فالخطوة نقرة لا شريحة شرح."""
-    a, b = previous.clip, slide.clip
-    return (
-        a is not None
-        and b is not None
-        and b.rule != LEGACY_CUT_RULE
-        and (a.kind, a.n, a.rule) == (b.kind, b.n, b.rule)
-        and b.part == a.part + 1
-    )
-
-
 def s5_pace(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
-    """عدد الشرائح لا يتجاوز دقائق الحصة ÷ 2 (وخطوات مقطع المثال الواحد شريحة واحدة)، ولكل شريحة طورها ودقائقها في
-    ملاحظات المتحدث."""
+    """عدد وحدات الزمن (`time_units`: خطوات مقطع المثال الواحد وشرائح المصطلحات المتتالية وحدة) لا يتجاوز دقائق الحصة ÷ 2،
+    ولكل شريحة طورها ودقائق وحدتها في ملاحظات المتحدث، وشرائح الوحدة بدقائق واحدة. ومجموع وحدات كل مرحلة دقائقها في التحضير،
+    وكل مرحلة تسع الحد الأدنى لشرائحها (`MIN_MINUTES`، قرار المالك 2026-12-11): المرحلة الضيقة تنبيه باسمها."""
     problems = []
     limit = prep.minutes // MINUTES_PER_SLIDE
-    slides = deck.slides
-    count = sum(1 for i, s in enumerate(slides) if not (i and _step_after(slides[i - 1], s)))
-    if count > limit:
-        problems.append(f"{count} شريحة والحد {limit}")
+    units = time_units(deck.slides)
+    if len(units) > limit:
+        problems.append(f"{len(units)} شريحة والحد {limit}")
     for i, s in enumerate(deck.slides, 1):
         if s.minutes < 1:
             problems.append(f"الشريحة {i} بلا دقائق")
         if s.notes[:2] != _phase_note(s):
             problems.append(f"الشريحة {i}: الطور والدقائق ليسا أول الملاحظات")
-    total = sum(s.minutes for s in deck.slides)
+    problems += [
+        f"شرائح {u[0].kind} المتتالية بدقائق مختلفة" for u in units if len({s.minutes for s in u}) > 1
+    ]
+    for stage in prep.stages:
+        mine = [u for u in units if u[0].phase == stage.name]
+        if not mine:
+            continue
+        used = sum(u[0].minutes for u in mine)
+        least = sum(unit_floor(prep, u) for u in mine)
+        label = STAGE_LABELS.get(stage.name, stage.name)
+        if used != stage.minutes:
+            problems.append(f"{label}: مجموع دقائق شرائحها {used} وفي التحضير {stage.minutes}")
+        if least > stage.minutes:
+            problems.append(f"{label}: الحد الأدنى لشرائحها {least} دقيقة وزمنها {stage.minutes}")
+    total = sum(u[0].minutes for u in units)
     if total > prep.minutes:
         problems.append(f"مجموع الدقائق {total} أكثر من {prep.minutes}")
     return _result("S5", problems)

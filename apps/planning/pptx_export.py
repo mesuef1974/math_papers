@@ -414,7 +414,7 @@ def _stage_strip(c: _Canvas, slide: PeriodSlide, phases: tuple[str, ...]) -> Non
 
 
 def _minutes_badge(c: _Canvas, slide: PeriodSlide, height: int) -> None:
-    """شارة دقائق المرحلة على يسار العنوان بارتفاع سطره."""
+    """شارة دقائق الشريحة على يسار العنوان بارتفاع سطره: دقائق وحدة زمنها (`time_units`)، فخطوات المثال الواحد بدقائقه."""
     c.text(
         CONTENT_BOX[0],
         0,
