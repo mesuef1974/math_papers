@@ -53,13 +53,20 @@ POINTS = tuple(F(k) for k in range(-3, 4))  # حدّان صحيحان يُقرآ
 NONZERO = tuple(z for z in POINTS if z)
 LEGIBLE = F(3, 2)  # أبعد نقطة من المنطقة عن الصفر: ارتفاع المنحنى عندها 1.3 فما فوق فيُرى التظليل
 MIN_GAP = F(1, 50)  # أقل فرق بين احتمال المنطقة المشتتة والجواب
+MIN_WIDTH = F(
+    1, 2
+)  # أضيق عرض لمنطقة مظلّلة بوحدات z: ما دونه شريحة شبه خفية في الصورة (يفحصه الاختبار بالقيمة نفسها)
 Region = tuple[F, F]
 Regions = tuple[Region, ...]
 
 
 def legible(regions: Regions) -> bool:
-    """كل منطقة أقرب نقطة منها إلى الصفر في `LEGIBLE`: ما وراء ذلك (ذيل عند ±3) شريحة لا تُرى في الصورة."""
-    return all((0 if low <= 0 <= high else min(abs(low), abs(high))) <= LEGIBLE for low, high in regions)
+    """كل منطقة أقرب نقطة منها إلى الصفر في `LEGIBLE` وعرضها `MIN_WIDTH` فأكثر: ما وراء الأول (ذيل عند ±3) والأضيق
+    من الثاني (كمشتتّ القسمة على التباين) شريحة لا تُرى في الصورة."""
+    return all(
+        (0 if low <= 0 <= high else min(abs(low), abs(high))) <= LEGIBLE and high - low >= MIN_WIDTH
+        for low, high in regions
+    )
 
 
 def density(z: float) -> float:
@@ -106,12 +113,15 @@ def clean(regions: Regions) -> Regions | None:
     return ordered
 
 
-def alternatives(answer: Regions, candidates: list[tuple[str, Regions]], count: int = 3) -> tuple | None:
-    """أول `count` مناطق مشتتة صالحة تخالف الجواب شكلًا واحتمالًا (بفرق `MIN_GAP`)، أو None."""
+def alternatives(
+    rng: random.Random, answer: Regions, candidates: list[tuple[str, Regions]], count: int = 3
+) -> tuple | None:
+    """`count` مناطق مشتتة صالحة تخالف الجواب شكلًا واحتمالًا (بفرق `MIN_GAP`) تُختار من القائمة كلها بلا انحياز لترتيبها
+    (فلا يبقى مشتتّ آخر القائمة غير مبلَّغ أبدًا)، أو None."""
     chosen: list[tuple[str, Regions]] = []
     seen = [answer]
     target = mass(answer)
-    for kind, regions in candidates:
+    for kind, regions in rng.sample(candidates, len(candidates)):
         cleaned = clean(regions)
         if (
             cleaned is None
@@ -143,12 +153,18 @@ def graph_choice(
     return graph_scene.option_problem(plain, "8.4", stem, shown, drawings, steps, level, kind)
 
 
+def finite_bounds(regions: Regions) -> tuple[F, ...]:
+    """حدود المناطق التي ليست حافة النافذة، بلا تكرار وبترتيب."""
+    return tuple(sorted({z for region in regions for z in region if abs(z) < EDGE}))
+
+
 def options_of(answer: Regions, extras: tuple | None) -> tuple[tuple, tuple] | None:
     """(الجواب ومشتتاته موسومة، رسومها) أو None إن لم تكتمل الرسوم."""
     if extras is None:
         return None
     shown = (("", answer), *extras)
-    drawings = tuple(shade(regions) for _, regions in shown)
+    # كل حد منتهٍ في كل خيار معلَّم على المحور فيُقرأ (وإلا بدا $P(-1<Z<3)$ كـ $P(Z>-1)$)
+    drawings = tuple(shade(regions, finite_bounds(regions)) for _, regions in shown)
     return (shown, drawings) if all(drawings) else None
 
 
@@ -160,7 +176,20 @@ def _cases(points: tuple[F, ...]) -> tuple[tuple[str, Regions, tuple[F, ...]], .
     return tuple(case for case in found if legible(case[1]))
 
 
-GIVEN_CASES = _cases(POINTS)
+def _region(*bounds: int) -> Regions:
+    return ((F(bounds[0]), F(bounds[1])),)
+
+
+# مناطق مساحتها قرب 0.5 أو 1 فمشتتات الجدول فيها تتلاصق (أقل من `TABLE_UNITS` من الجواب أو من بعضها) أو تخرج من
+# [0.001, 0.999]: لا ثلاثة مشتتات مقروءة لها (ولا يحلّها مشتتّ آخر دون تكلّف)، فتُحذف من صيغتي الرسم المعطى بجوابه من
+# الجدول لا من صيغتي الخيارات (مشتتاتهما مناطق لا أعداد)
+NO_TABLE_DISTRACTORS = frozenset(
+    _region(*b) for b in ((-4, 0), (-4, 3), (-3, 0), (-3, 3), (-3, 4), (0, 3), (0, 4))
+)
+UNITS_NO_DISTRACTORS = frozenset(
+    _region(*b) for b in ((-3, 0), (0, 3))
+)  # الفترتان من هذه بحدّ صفر: السبب نفسه
+GIVEN_CASES = tuple(case for case in _cases(POINTS) if case[1] not in NO_TABLE_DISTRACTORS)
 CHOICE_CASES = tuple((case, regions) for case, regions, _ in _cases(NONZERO))
 
 
@@ -197,6 +226,10 @@ def shaded_standard_area(rng: random.Random) -> Problem:
                 ("sign", cum(-high)),
                 ("nearby", cum(up) if (up := near_row(high, F(1, 10))) is not None else None),
             ]
+        # المساحة كلها على جانب الوسط (نصف المنحنى) مشتتّ للمناطق التي تقارب مساحتها 1 أو تحدّها الصفر
+        pool.append(("coefficient", F(1, 2)))
+        if case != "right":
+            pool.append(("concept" if case == "between" else "formula", abs(cum(high) - F(1, 2))))
         found, drawn = z_pick(value, pool), shade(regions, marks)
         return (case, regions, found, drawn) if found and drawn else None
 
@@ -263,7 +296,9 @@ def shaded_standard_area_choice(rng: random.Random) -> Problem:
                 ("concept", ((F(0), high),) if high > 0 else ((low, F(0)),)),
                 ("nearby", ((low, high + 1),)),
             ]
-        built = options_of(answer, alternatives(answer, pool))
+        # الجواب القريب من 1 (أو من حافة النافذة) لا يتسع له مشتتّ مقروء من الأربعة: نصف المنحنى مساحة من الوسط
+        pool += [("concept", ((-EDGE, F(0)),)), ("concept", ((F(0), EDGE),)), ("concept", ((F(-1), F(1)),))]
+        built = options_of(answer, alternatives(rng, answer, pool))
         return (answer, *built) if built else None
 
     answer, shown, drawings = retry(build)
@@ -346,12 +381,16 @@ def units_shaded_area(rng: random.Random) -> Problem:
                 ("partial", cum(za)),
                 ("formula", 2 * (1 - cum(zb))),
                 ("sign", 1 - (cum(zb) - cum(-za))),
+                # المساحة من الوسط إلى حدّ واحد: تبقى للذيلين المتناظرين مشتتّ يخالف الجواب
+                ("concept", cum(zb) - F(1, 2)),
+                ("coefficient", F(1, 2) - cum(za)),
             ]
         else:
             regions = ((za, zb),)
-            if not legible(regions):
+            if not legible(regions) or regions in UNITS_NO_DISTRACTORS:
                 return None
             pool = between_pool(za, zb, inside, variance_z(F(da), s), variance_z(F(db), s))
+            pool += [("concept", cum(zb) - F(1, 2)), ("formula", F(1, 2) - cum(za))]
         drawn = shade(regions, (za, zb))
         picked = z_pick(mass(regions), pool)
         return (setting, tails, za, zb, inside, picked, drawn) if picked and drawn else None
@@ -412,7 +451,8 @@ def units_shaded_choice(rng: random.Random) -> Problem:
                 ("square", ((low, high),)),
                 ("nearby", ((za, zb + 1),)),
             ]
-        built = options_of(answer, alternatives(answer, pool))
+        pool += [("concept", ((-EDGE, F(0)),)), ("concept", ((F(0), EDGE),)), ("concept", ((F(-1), F(1)),))]
+        built = options_of(answer, alternatives(rng, answer, pool))
         return (setting, tails, za, zb, *built) if built else None
 
     setting, tails, za, zb, shown, drawings = retry(build)

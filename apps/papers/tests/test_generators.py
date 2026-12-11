@@ -50,6 +50,20 @@ from apps.papers.domain.graphs import (
     arc_points,
     value_at,
 )
+from apps.papers.domain.normal_graph_problems import (
+    CHOICE_CASES,
+    GIVEN_CASES,
+    MIN_WIDTH,
+    NO_TABLE_DISTRACTORS,
+    UNITS_NO_DISTRACTORS,
+    legible,
+    shade,
+    shaded_standard_area,
+    shaded_standard_area_choice,
+    units_shaded_area,
+    units_shaded_choice,
+)
+from apps.papers.domain.normal_graph_problems import POINTS as NORMAL_POINTS
 from apps.papers.tests.figure_texts import TEXT_REACH, text_gaps
 
 SEEDS = range(120)
@@ -1451,6 +1465,7 @@ def drawn_regions(graph):
         tops, bottoms = polygon[:half], polygon[half:-1][::-1]
         assert polygon[-1] == polygon[0] and len(tops) == len(bottoms) > 2
         assert max(top_y for _, top_y in tops) >= MIN_VISIBLE_HEIGHT  # شريحة أرق من ذلك لا تُرى في الصورة
+        assert tops[-1][0] - tops[0][0] >= float(MIN_WIDTH), (tops[0][0], tops[-1][0])  # وأضيق من ذلك لا تُرى
         for (top_x, top_y), (bottom_x, bottom_y) in zip(tops, bottoms, strict=True):
             assert top_x == bottom_x and bottom_y == 0
             assert abs(top_y - k * float(mpmath.npdf(top_x))) < CURVE_TOLERANCE
@@ -1481,6 +1496,11 @@ def assert_options_against(c, want):
     """الشكل الأول منطقته المطلوبة بحدّيها، والباقي مناطق مختلفة احتمالها يخالف الجواب."""
     options = [drawn_regions(option) for option in c["options"]]
     assert len(options) == 4 and len({repr(o) for o in options}) == 4
+    for option, found in zip(
+        c["options"], options, strict=True
+    ):  # كل حد منتهٍ في كل خيار معلَّم على المحور فيُقرأ
+        finite = {v for region in found for v in region if abs(v) < NORMAL_EDGE}
+        assert {dot[0] for dot in option["dots"]} == finite, (found, option["dots"])
     assert options[0] == want, (options[0], want)
     exact = region_probability(want)
     for other in options[1:]:
@@ -3528,6 +3548,58 @@ def test_normal_checks_read_the_drawing_across_seeds(generator):
     check = generator(random.Random(2)).check
     with pytest.raises(AssertionError):
         CHECKS[check["type"]](contradicted(check))
+
+
+def test_a_hairline_region_fails_the_drawn_check():
+    """منطقة بين 0.42 و0.46 (مشتتّ القسمة على التباين في ناتج #365 للبذرة 47) شريحة شبه خفية: يفشل فحص الرسم، ويرفضها المولّد."""
+    narrow = ((Fraction(42, 100), Fraction(46, 100)),)
+    assert not legible(narrow)
+    with pytest.raises(AssertionError):
+        drawn_regions(shade(narrow))
+    problem = units_shaded_choice(random.Random(47))
+    CHECKS[problem.check["type"]](problem.check)
+
+
+def reached(generator, wanted, limit=4000):
+    """المناطق (مرتبة، بحدود عددية) التي ولّدتها `generator` من بين `wanted` على بذور متتالية، وتتوقف حين تكتمل."""
+    wanted = {tuple((float(a), float(b)) for a, b in regions) for regions in wanted}
+    found, kinds = set(), set()
+    for seed in range(limit):
+        problem = generator(random.Random(seed))
+        found.add(tuple(drawn_regions(problem.graph or problem.option_graphs[0])))
+        kinds.update(problem.wrong_kinds)
+        if wanted <= found and seed >= 600:
+            break
+    return wanted - found, kinds
+
+
+def unit_cases():
+    """كل فترة أو ذيلين حدّاهما من نقاط الرسم ومقروءان، كما يولّدهما المثال 4."""
+    cases = []
+    for a, b in itertools.combinations(NORMAL_POINTS, 2):
+        for regions in (((a, b),), ((-NORMAL_EDGE_F, a), (b, NORMAL_EDGE_F))):
+            if legible(regions):
+                cases.append(regions)
+    return cases
+
+
+NORMAL_EDGE_F = Fraction(NORMAL_EDGE)
+
+
+def test_every_listed_normal_case_is_generated():
+    """كل حالة مدرجة تُولَّد (أو محذوفة صراحة بسببها): الحالات الـ21 للخيارات، وحالات الرسم المعطى، وحالات المثال 4."""
+    assert reached(shaded_standard_area_choice, [regions for _, regions in CHOICE_CASES])[0] == set()
+    assert reached(shaded_standard_area, [regions for _, regions, _ in GIVEN_CASES])[0] == set()
+    assert not any(regions in NO_TABLE_DISTRACTORS for _, regions, _ in GIVEN_CASES)
+    listed = [regions for regions in unit_cases() if regions not in UNITS_NO_DISTRACTORS]
+    assert reached(units_shaded_area, listed)[0] == set()
+    assert reached(units_shaded_choice, unit_cases())[0] == set()
+
+
+def test_every_listed_distractor_kind_of_the_unit_options_appears():
+    """مشتتّات الذيلين والفترة في «اختر الشكل» تُختار من قائمتها كلها لا من أول ثلاثة: كل نوع مدرج يظهر."""
+    _, kinds = reached(units_shaded_choice, [], limit=1200)
+    assert kinds == {"direction", "coefficient", "partial", "sign", "formula", "square", "nearby", "concept"}
 
 
 DRAWN_UNIT5 = [
