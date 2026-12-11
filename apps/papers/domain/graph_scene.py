@@ -88,6 +88,35 @@ def drawn_check(
     }
 
 
+def option_problem(
+    plain: Callable[[Any], Any],
+    lesson: str,
+    stem: str,
+    shown: Sequence[tuple[str, Any]],
+    drawings: tuple[dict[str, Any], ...],
+    steps: tuple[str, ...],
+    level: str,
+    kind: str,
+) -> Problem:
+    """«اختر الرسم الصحيح»: `shown[0]` الجواب (نوعه فارغ) والباقي مشتتات موسومة بنوع خطئها، ورسومها `drawings` الخيارات
+    بالترتيب نفسه؛ والفحص يحمل الخيارات ونص السؤال ليقرأ الاختبار منها المعطيات."""
+    from .generators import Problem, tagged_wrongs  # noqa: PLC0415 — generators يستورد صيغ الرسم في آخره فيدور الاستيراد
+
+    wrong, kinds = tagged_wrongs("graph:0", *((k, f"graph:{i}") for i, (k, _) in enumerate(shown) if i))
+    return Problem(
+        lesson,
+        stem,
+        "graph:0",
+        wrong,
+        steps,
+        level,
+        {**drawn_check(plain, kind, shown[0][1], shown[1:]), "stem": stem, "options": list(drawings)},
+        option_graphs=drawings,
+        wrong_kinds=kinds,
+        essay_ok=False,
+    )
+
+
 def finish(
     make: Callable[..., Problem],
     lesson: str,

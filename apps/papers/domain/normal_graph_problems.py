@@ -1,6 +1,6 @@
 """صيغ رسم لمثالي الوحدة 8 من الثاني عشر العلمي، الفصل الثاني، البيانيين (8.4/2 و8.4/4، قرار المالك 2026-12-07).
 
-المنحنى المرسوم هو منحنى كثافة التوزيع الطبيعي المعياري $k\\,\\varphi(z)$ بثابت واحد $k=4\\sqrt{2\\pi}$ (`K`) تقع به قمته على
+المنحنى المرسوم هو منحنى كثافة التوزيع الطبيعي المعياري k·φ(z) بثابت واحد k=4√(2π) (`K`) تقع به قمته على
 الشبكة عند $4$، والمحور الأفقي هو الدرجة المعيارية $z$ (اسما المحورين «z» و«f»)، والنافذة بأعداد صحيحة من $-4$ إلى $4$:
 الذيل منطقة إلى حافتها. المنطقة المظلّلة بين المنحنى نفسه والمحور الأفقي لا غير، وحدّاها أعداد صحيحة على الشبكة تُقرأ
 منها (ومعلَّمة بنقطتين على المحور في صيغ الرسم المعطى)، وغير الصحيح (كـ 1.25) يُكتب في السؤال لا يُقرأ.
@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import math
 import random
+from itertools import combinations
 from typing import Any
 
 from . import graph_scene
-from .generators import Problem, tagged_wrongs
+from .generators import Problem
 from .graphs import Graph, Window
 from .integration_problems import retry
 from .probability_problems import (
@@ -45,18 +46,24 @@ from .probability_problems import (
 
 EDGE = F(4)  # حافة النافذة: الذيل منطقة إليها
 PEAK = 4  # قمة المنحنى على الشبكة
-K = PEAK * math.sqrt(2 * math.pi)  # الثابت الواحد: $k\varphi(0)=4$
+K = PEAK * math.sqrt(2 * math.pi)  # الثابت الواحد: k·φ(0)=4
 WINDOW = Window(-int(EDGE), int(EDGE), -1, 5)
 AXES = ("z", "f")
-POINTS = tuple(F(k) for k in range(-3, 4))  # حدّان يُقرآن من الرسم
-QUARTERS = tuple(F(k, 4) for k in range(-11, 12) if k)  # حدّان يُكتبان في السؤال ولا يُقرآن
+POINTS = tuple(F(k) for k in range(-3, 4))  # حدّان صحيحان يُقرآن من الرسم
+NONZERO = tuple(z for z in POINTS if z)
+LEGIBLE = F(3, 2)  # أبعد نقطة من المنطقة عن الصفر: ارتفاع المنحنى عندها 1.3 فما فوق فيُرى التظليل
 MIN_GAP = F(1, 50)  # أقل فرق بين احتمال المنطقة المشتتة والجواب
 Region = tuple[F, F]
 Regions = tuple[Region, ...]
 
 
+def legible(regions: Regions) -> bool:
+    """كل منطقة أقرب نقطة منها إلى الصفر في `LEGIBLE`: ما وراء ذلك (ذيل عند ±3) شريحة لا تُرى في الصورة."""
+    return all((0 if low <= 0 <= high else min(abs(low), abs(high))) <= LEGIBLE for low, high in regions)
+
+
 def density(z: float) -> float:
-    """$k\\varphi(z)=k\\,e^{-z^{2}/2}/\\sqrt{2\\pi}$."""
+    """k·φ(z) = k·e^(-z²/2)/√(2π)."""
     return K * math.exp(-z * z / 2) / math.sqrt(2 * math.pi)
 
 
@@ -106,7 +113,12 @@ def alternatives(answer: Regions, candidates: list[tuple[str, Regions]], count: 
     target = mass(answer)
     for kind, regions in candidates:
         cleaned = clean(regions)
-        if cleaned is None or cleaned in seen or abs(mass(cleaned) - target) < MIN_GAP:
+        if (
+            cleaned is None
+            or cleaned in seen
+            or not legible(cleaned)
+            or abs(mass(cleaned) - target) < MIN_GAP
+        ):
             continue
         chosen.append((kind, cleaned))
         seen.append(cleaned)
@@ -128,24 +140,7 @@ def event_text(regions: Regions) -> str:
 def graph_choice(
     stem: str, shown: tuple, drawings: tuple, steps: tuple[str, ...], level: str, kind: str
 ) -> Problem:
-    """اختر الرسم الصحيح: الأول `shown[0]` هو الجواب والباقي مشتتات موسومة، ورسومها خيارات."""
-    wrong, kinds = tagged_wrongs("graph:0", *((k, f"graph:{i}") for i, (k, _) in enumerate(shown) if i))
-    return Problem(
-        "8.4",
-        stem,
-        "graph:0",
-        wrong,
-        steps,
-        level,
-        {
-            **graph_scene.drawn_check(plain, kind, shown[0][1], shown[1:]),
-            "stem": stem,
-            "options": list(drawings),
-        },
-        option_graphs=drawings,
-        wrong_kinds=kinds,
-        essay_ok=False,
-    )
+    return graph_scene.option_problem(plain, "8.4", stem, shown, drawings, steps, level, kind)
 
 
 def options_of(answer: Regions, extras: tuple | None) -> tuple[tuple, tuple] | None:
@@ -157,6 +152,18 @@ def options_of(answer: Regions, extras: tuple | None) -> tuple[tuple, tuple] | N
     return (shown, drawings) if all(drawings) else None
 
 
+def _cases(points: tuple[F, ...]) -> tuple[tuple[str, Regions, tuple[F, ...]], ...]:
+    """كل منطقة (فترة أو ذيل يمين أو يسار) حدّاها من `points` ومقروءة في الصورة: (نوعها، مناطقها، حدّاها المعلَّمان)."""
+    found = [("between", ((a, b),), (a, b)) for a, b in combinations(points, 2)]
+    found += [("right", ((a, EDGE),), (a,)) for a in points]
+    found += [("left", ((-EDGE, b),), (b,)) for b in points]
+    return tuple(case for case in found if legible(case[1]))
+
+
+GIVEN_CASES = _cases(POINTS)
+CHOICE_CASES = tuple((case, regions) for case, regions, _ in _cases(NONZERO))
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # 8.4 مثال 2: احتمالات المتغير الطبيعي المعياري من جدول المساحات
 
@@ -166,37 +173,29 @@ def shaded_standard_area(rng: random.Random) -> Problem:
     """منطقة مظلّلة تحت المنحنى المعياري حدّاها نقطتان على المحور: الفترة بالفرق، والذيل بالمتممة أو بالتناظر."""
 
     def build() -> tuple | None:
-        case = rng.choice(("between", "right", "left"))
+        case, regions, marks = rng.choice(GIVEN_CASES)
+        ((low, high),), value = regions, mass(regions)
         if case == "between":
-            a, b = sorted(rng.sample(POINTS, 2))
-            regions, marks = ((a, b),), (a, b)
-            value = mass(regions)
             pool = [
-                ("partial", cum(b)),
+                ("partial", cum(high)),
                 ("direction", 1 - value),
-                ("sign", cum(b) - cum(-a)),
-                ("formula", cum(b) + cum(a)),
-                ("nearby", cum(up) - cum(a) if (up := near_row(b, F(1, 10))) is not None else None),
+                ("sign", cum(high) - cum(-low)),
+                ("formula", cum(high) + cum(low)),
+                ("nearby", cum(up) - cum(low) if (up := near_row(high, F(1, 10))) is not None else None),
             ]
         elif case == "right":
-            a = rng.choice(POINTS)
-            regions, marks = ((a, EDGE),), (a,)
-            value = mass(regions)
             pool = [
-                ("direction", cum(a)),
-                ("concept", abs(cum(a) - F(1, 2))),
-                ("sign", 1 - cum(-a)),
-                ("nearby", 1 - cum(up) if (up := near_row(a, F(1, 10))) is not None else None),
+                ("direction", cum(low)),
+                ("concept", abs(cum(low) - F(1, 2))),
+                ("sign", 1 - cum(-low)),
+                ("nearby", 1 - cum(up) if (up := near_row(low, F(1, 10))) is not None else None),
             ]
         else:
-            b = rng.choice(POINTS)
-            regions, marks = ((-EDGE, b),), (b,)
-            value = mass(regions)
             pool = [
                 ("direction", 1 - value),
-                ("concept", abs(cum(b) - F(1, 2))),
-                ("sign", cum(-b)),
-                ("nearby", cum(up) if (up := near_row(b, F(1, 10))) is not None else None),
+                ("concept", abs(cum(high) - F(1, 2))),
+                ("sign", cum(-high)),
+                ("nearby", cum(up) if (up := near_row(high, F(1, 10))) is not None else None),
             ]
         found, drawn = z_pick(value, pool), shade(regions, marks)
         return (case, regions, found, drawn) if found and drawn else None
@@ -238,39 +237,31 @@ def shaded_standard_area(rng: random.Random) -> Problem:
 @unit8("8.4", example=2)
 def shaded_standard_area_choice(rng: random.Random) -> Problem:
     """اختر الرسم الذي تمثل منطقته المظلّلة $P(\\dots)$: المتممة والجهة المعكوسة والإشارة المعكوسة والمساحة من الوسط."""
-    half = F(1, 2)
 
     def build() -> tuple | None:
-        case = rng.choice(("left", "right", "between"))
+        case, answer = rng.choice(CHOICE_CASES)
+        ((low, high),) = answer
         if case == "left":
-            b = rng.choice(QUARTERS)
-            answer = ((-EDGE, b),)
             pool = [
-                ("direction", ((b, EDGE),)),
-                ("sign", ((-EDGE, -b),)),
-                ("concept", ((min(b, F(0)), max(b, F(0))),)),
-                ("nearby", ((-EDGE, b + half),)),
+                ("direction", ((high, EDGE),)),
+                ("sign", ((-EDGE, -high),)),
+                ("concept", ((min(high, F(0)), max(high, F(0))),)),
+                ("nearby", ((-EDGE, high + 1),)),
             ]
         elif case == "right":
-            a = rng.choice(QUARTERS)
-            answer = ((a, EDGE),)
             pool = [
-                ("direction", ((-EDGE, a),)),
-                ("sign", ((-a, EDGE),)),
-                ("concept", ((min(a, F(0)), max(a, F(0))),)),
-                ("nearby", ((a - half, EDGE),)),
+                ("direction", ((-EDGE, low),)),
+                ("sign", ((-low, EDGE),)),
+                ("concept", ((min(low, F(0)), max(low, F(0))),)),
+                ("nearby", ((low - 1, EDGE),)),
             ]
         else:
-            a, b = sorted(rng.sample(QUARTERS, 2))
-            if b - a < 1:
-                return None
-            answer = ((a, b),)
             pool = [
-                ("partial", ((-EDGE, b),)),
-                ("direction", ((-EDGE, a), (b, EDGE))),
-                ("sign", ((min(-a, b), max(-a, b)),)),
-                ("concept", ((F(0), b),) if b > 0 else ((a, F(0)),)),
-                ("nearby", ((a, b + half),)),
+                ("partial", ((-EDGE, high),)),
+                ("direction", ((-EDGE, low), (high, EDGE))),
+                ("sign", ((min(-low, high), max(-low, high)),)),
+                ("concept", ((F(0), high),) if high > 0 else ((low, F(0)),)),
+                ("nearby", ((low, high + 1),)),
             ]
         built = options_of(answer, alternatives(answer, pool))
         return (answer, *built) if built else None
@@ -289,8 +280,14 @@ def shaded_standard_area_choice(rng: random.Random) -> Problem:
         f"${event}$ هي المساحة تحت المنحنى {where}",
         "الشكل الصحيح هو الذي تبدأ منطقته المظلّلة وتنتهي عند هذين الحدّين بالجهة نفسها",
     )
+    if low == -EDGE:
+        words = f"احتمال أن تقل $Z$ عن ${dec(high)}$"
+    elif high == EDGE:
+        words = f"احتمال أن تزيد $Z$ على ${dec(low)}$"
+    else:
+        words = f"احتمال أن تقع $Z$ بين ${dec(low)}$ و${dec(high)}$"
     return graph_choice(
-        f"{Z_INTRO} اختر الشكل الذي تمثل منطقته المظلّلة ${event}$.",
+        f"{Z_INTRO} اختر الشكل الذي تمثل منطقته المظلّلة {words if rng.random() < 0.5 else f'${event}$'}.",
         shown,
         drawings,
         steps,
@@ -334,6 +331,8 @@ def units_shaded_area(rng: random.Random) -> Problem:
         inside = cum(zb) - cum(za)
         if tails:
             regions = ((-EDGE, za), (zb, EDGE))
+            if not legible(regions):
+                return None
             pool = [
                 ("direction", inside),
                 ("partial", 1 - cum(zb)),
@@ -343,6 +342,8 @@ def units_shaded_area(rng: random.Random) -> Problem:
             ]
         else:
             regions = ((za, zb),)
+            if not legible(regions):
+                return None
             pool = between_pool(za, zb, inside, variance_z(F(da), s), variance_z(F(db), s))
         drawn = shade(regions, (za, zb))
         picked = z_pick(mass(regions), pool)
@@ -381,8 +382,12 @@ def units_shaded_choice(rng: random.Random) -> Problem:
         low, high = half_up(za / s, 2), half_up(zb / s, 2)  # التقسيم على التباين بدل الانحراف المعياري
         if tails:
             answer = ((-EDGE, za), (zb, EDGE))
+            if not legible(answer):
+                return None
             pool = [
                 ("direction", ((za, zb),)),
+                # القيمتان بالوحدة الكبرى بلا توحيد: درجتاهما دون -4 فالمظلَّل المنحنى كله (وفي الفترة منطقة فارغة لا تُرسم)
+                ("coefficient", ((-EDGE, EDGE),)),
                 ("partial", ((-EDGE, za),)),
                 ("sign", ((-EDGE, za), (-zb, EDGE))),
                 ("sign", ((-EDGE, -za), (zb, EDGE))),
@@ -391,6 +396,8 @@ def units_shaded_choice(rng: random.Random) -> Problem:
             ]
         else:
             answer = ((za, zb),)
+            if not legible(answer):
+                return None
             pool = [
                 ("partial", ((-EDGE, zb),)),
                 ("direction", ((-EDGE, za), (zb, EDGE))),

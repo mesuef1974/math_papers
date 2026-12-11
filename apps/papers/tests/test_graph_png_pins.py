@@ -99,10 +99,10 @@ PINS = {
     ("g12-sci-s2", "6.2", "boat_resultant_from_graph"): "901171ce05d33a9de2f7a97075be9aef731a7752ad4f17d0ff82b5cb6b699a85",  # pragma: allowlist secret
     ("g12-sci-s2", "6.2", "difference_magnitude_from_graph"): "7964f156b4e7f771d8e4d23d0338264786fa5242b4747022fc59526e63ea0d33",  # pragma: allowlist secret
     ("g12-sci-s2", "6.3", "angle_between_from_graph"): "acd00cf5d66b5f120f8f8eb9903ba4baa487357478887387c1de6589cf37795b",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "shaded_standard_area"): "533328155d78c0de92245eebcc8a5707c81094555d9e9e1951a3cc0d2563b7ae",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "shaded_standard_area_choice"): "e827d56273b147c32d603f2eb69d9f3d0ba6f2f2dd7b935c1df69e46c4d0e96c",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "units_shaded_area"): "af12556d81ba5c2cb7c733bfb0864ea823b3ab18de4fc6be91d974958ee7f0b0",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "units_shaded_choice"): "a228846344e710fd049f3915ee4a6c36e00d57ffd35521382fe5b05780d222e0",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "shaded_standard_area"): "ca2b72947dbdc8543a3bb8f2fd2582bc8eeee2f15d22d13c209be12178869bb8",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "shaded_standard_area_choice"): "d011ebe778efc4333db757eaf93a3ac1ee080315a5bc44fad6dc68a9a083e22a",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "units_shaded_area"): "75276bd2e2cc73b6f53c258fe83326afd52b3ba66f5923019b2cdb208ebb7e02",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "units_shaded_choice"): "bf2599229a99b695ffb96804683fc81e28b1a1669cf695fe635463fbf2b996ad",  # pragma: allowlist secret
 }  # fmt: skip
 
 # ورقة التظليل لـ Word: عشرة أسئلة بلا مفتاح، وعشرون بمفتاح (الجواب i % 4)

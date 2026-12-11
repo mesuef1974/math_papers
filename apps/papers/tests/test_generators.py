@@ -1421,6 +1421,9 @@ def assert_drawn_vector_angle(c):
 NORMAL_AXES = ["z", "f"]
 NORMAL_WINDOW = [-4, 4, -1, 5]
 NORMAL_EDGE = 4
+MIN_VISIBLE_HEIGHT = (
+    1.0  # أقل ارتفاع للمنطقة المظلّلة عند أقرب نقطة منها إلى الصفر (من 6 وحدات في ارتفاع النافذة)
+)
 CURVE_TOLERANCE = 3e-4  # عيّنات المنحنى مقرَّبة لأربع منازل في x وy، وميله حتى 2.5
 TABLE_TOLERANCE = 3e-4  # تقريب مدخلات الجدول (ثلاث وحدات من المنزلة الرابعة)
 OTHER_REGION_GAP = 0.01  # أقل فرق بين احتمال منطقة مشتتة والجواب
@@ -1447,6 +1450,7 @@ def drawn_regions(graph):
         half = (len(polygon) - 1) // 2
         tops, bottoms = polygon[:half], polygon[half:-1][::-1]
         assert polygon[-1] == polygon[0] and len(tops) == len(bottoms) > 2
+        assert max(top_y for _, top_y in tops) >= MIN_VISIBLE_HEIGHT  # شريحة أرق من ذلك لا تُرى في الصورة
         for (top_x, top_y), (bottom_x, bottom_y) in zip(tops, bottoms, strict=True):
             assert top_x == bottom_x and bottom_y == 0
             assert abs(top_y - k * float(mpmath.npdf(top_x))) < CURVE_TOLERANCE
@@ -1498,6 +1502,12 @@ def assert_drawn_normal_shaded(c):
 
 def stated_event(stem):
     """المنطقة التي يذكرها سؤال «اختر الشكل» بالرمز $P(\\dots)$ كما كُتب."""
+    if found := re.search(r"أن تقل \$Z\$ عن \$(-?[\d.]+)\$", stem):
+        return [(-NORMAL_EDGE, float(found[1]))]
+    if found := re.search(r"أن تزيد \$Z\$ على \$(-?[\d.]+)\$", stem):
+        return [(float(found[1]), NORMAL_EDGE)]
+    if found := re.search(r"أن تقع \$Z\$ بين \$(-?[\d.]+)\$ و\$(-?[\d.]+)\$", stem):
+        return [(float(found[1]), float(found[2]))]
     if found := re.search(r"P\((-?[\d.]+)<Z<(-?[\d.]+)\)", stem):
         return [(float(found[1]), float(found[2]))]
     if found := re.search(r"P\(Z<(-?[\d.]+)\)", stem):
