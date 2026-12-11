@@ -37,8 +37,8 @@ class PublishReport:
     updated: int = 0
     repaired: int = 0  # الفهرس سليم والملف مفقود من التخزين فأُعيد رفعه
     unchanged: int = 0
-    recut: int = 0  # أصل لم يتغير ملفه وحُسبت له مواضع القص
-    uncut: list[str] = field(default_factory=list)  # مقاطع طويلة بلا فراغ آمن للقص (تُعرض كما هي)
+    recut: int = 0  # أصل لم يتغير ملفه وحُسبت له مواضع القص بالقاعدة الجارية
+    blocks: list[str] = field(default_factory=list)  # مقاطع فيها كتلة بلا فراغ أبيض لا تُعرض بعرض الشريحة
     unmatched: list[str] = field(default_factory=list)  # ملفات PNG بأسماء لا تطابق النمط (لم تُنشر)
     orphans: int = 0  # أصول مفهرسة لم تعد في المصدر (تبقى)
 
@@ -103,13 +103,14 @@ def asset_key(course: Course, clip: Clip, sha256: str) -> str:
 
 
 def publish_assets(course_slug: str, source: Path, storage: Storage | None = None) -> PublishReport:
-    from apps.planning.example_clips import find_cuts  # هندسة الشريحة في التخطيط، وهو يقرأ الأصول
+    # هندسة الشريحة في التخطيط، وهو يقرأ الأصول
+    from apps.planning.domain.deck import CUT_RULE
+    from apps.planning.example_clips import blocks, find_cuts
 
-    def cuts_of(data: bytes, name: str) -> list[int] | None:
+    def cuts_of(data: bytes, name: str) -> list[int]:
         cuts = find_cuts(data)
-        if cuts is None:
-            report.uncut.append(name)
-            return None
+        if blocks(*png_size(data), cuts):
+            report.blocks.append(name)
         return list(cuts)
 
     storage = storage or get_storage()
@@ -142,10 +143,12 @@ def publish_assets(course_slug: str, source: Path, storage: Storage | None = Non
         if existing is not None:
             seen.add(existing.pk)
             if existing.sha256 == sha:
-                cuts = existing.cuts if existing.cuts is not None else cuts_of(data, clip.path.name)
-                if cuts != existing.cuts:
-                    existing.cuts = cuts
-                    existing.save(update_fields=["cuts", "updated_at"])
+                if (
+                    existing.cut_rule != CUT_RULE
+                ):  # قُصّ بقاعدة سابقة: يُعاد قصّه بالجارية (قرار المالك 2026-12-11)
+                    existing.cuts = cuts_of(data, clip.path.name)
+                    existing.cut_rule = CUT_RULE
+                    existing.save(update_fields=["cuts", "cut_rule", "updated_at"])
                     report.recut += 1
                     if not storage.exists(existing.key):
                         storage.put(existing.key, data, "image/png")
@@ -160,6 +163,7 @@ def publish_assets(course_slug: str, source: Path, storage: Storage | None = Non
         )  # الملف قبل الفهرس: فشل بينهما يترك ملفًا يتيمًا لا فهرسًا يشير إلى فراغ
         wanted = {"key": key, "sha256": sha, "size": len(data), "width": width, "height": height}
         wanted["cuts"] = cuts_of(data, clip.path.name)
+        wanted["cut_rule"] = CUT_RULE
         old_key = ""
         with transaction.atomic():
             if existing is None:

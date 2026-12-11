@@ -10,6 +10,8 @@ from apps.assets.tests.conftest import make_png
 from apps.core.models import AuditLog
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.knowledge.services import load_course
+from apps.planning.domain.deck import CUT_RULE, LEGACY_CUT_RULE
+from apps.planning.png_stack import _encode
 
 pytestmark = pytest.mark.django_db
 
@@ -59,6 +61,29 @@ def test_publish_creates_then_second_run_changes_nothing(clips):
     assert (second.changed, second.unchanged) == (0, 5)
     assert Asset.objects.count() == 5
     assert AuditLog.objects.filter(action="assets.publish").count() == 1  # الثاني بلا تغيير فلا تدقيق
+
+
+def lines_png(width: int = 200) -> bytes:
+    """ستة أسطر حبر (30 صفًّا) بينها فراغات بيضاء (10): تُقص خطوات عند 75 و155."""
+    ink, blank = b"\x00" + b"\x00" * (3 * width), b"\x00" + b"\xff" * (3 * width)
+    rows = [row for i in range(6) for row in [ink] * 30 + ([blank] * 10 if i < 5 else [])]
+    return _encode(width, rows)
+
+
+def test_publish_cuts_by_the_current_rule_and_recuts_what_an_older_rule_cut(clips):
+    (clips / "1.1_m1_p28.png").write_bytes(lines_png())
+    first = publish_assets(GRADE10_SLUG, clips)
+    rows = {a.number if a.lesson.code == "1.1" else -1: a for a in Asset.objects.filter(part=0)}
+    assert set(Asset.objects.values_list("cut_rule", flat=True)) == {CUT_RULE}
+    assert rows[1].cuts == [75, 155]
+    assert "1.1_m1_p28.png" not in first.blocks  # خطوات كلها بعرض الشريحة
+    assert len(first.blocks) == 4  # 4×3 أطول من خطوة بعرضه ولا فراغ فيه: كتلة تُبلَّغ
+    Asset.objects.update(cut_rule=LEGACY_CUT_RULE, cuts=None)  # ما نُشر بالقاعدة الأولى
+    second = publish_assets(GRADE10_SLUG, clips)
+    assert (second.recut, second.unchanged, second.created, second.updated) == (5, 0, 0, 0)
+    assert set(Asset.objects.values_list("cut_rule", flat=True)) == {CUT_RULE}
+    assert Asset.objects.get(pk=rows[1].pk).cuts == [75, 155]
+    assert publish_assets(GRADE10_SLUG, clips).changed == 0
 
 
 def test_publish_repairs_a_missing_blob_and_updates_a_changed_clip(clips):
@@ -121,6 +146,7 @@ def test_command_reports_counts_and_errors(clips, capsys):
     call_command("publish_assets", GRADE10_SLUG, "--source", str(clips))
     out = capsys.readouterr().out
     assert "جديد 5" in out and "بلا تغيير 5" in out
+    assert "كتلة بلا فراغ أبيض" in out
     with pytest.raises(CommandError, match="لا مقرر"):
         call_command("publish_assets", "nope", "--source", str(clips))
 

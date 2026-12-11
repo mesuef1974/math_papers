@@ -158,10 +158,11 @@ def rgb_rows(png: bytes) -> tuple[int, list[bytes]]:
     return width, rows
 
 
-def stack_png(parts: Sequence[bytes], gap: int) -> tuple[bytes, int, int]:
-    """الصور بترتيبها من أعلى إلى أسفل في PNG واحدة (RGB) وبينها `gap` صفًّا أبيض: (الصورة، عرضها، ارتفاعها)."""
+def stack_png(parts: Sequence[bytes], gap: int, width: int = 0) -> tuple[bytes, int, int]:
+    """الصور بترتيبها من أعلى إلى أسفل في PNG واحدة (RGB) وبينها `gap` صفًّا أبيض: (الصورة، عرضها، ارتفاعها). عرضها أعرضها، أو
+    `width` إن زاد عليه (تُوسَّع الصورة الواحدة ببياض يسارها)."""
     decoded = [rgb_rows(part) for part in parts]
-    width = max(w for w, _ in decoded)
+    width = max(width, *(w for w, _ in decoded))
     blank = b"\x00" + b"\xff" * (3 * width)
     lines: list[bytes] = []
     for i, (w, rows) in enumerate(decoded):

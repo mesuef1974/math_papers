@@ -18,6 +18,7 @@ from .check_items import PeriodItems, bullet_widths, item_words_source, period_i
 from .deck import (
     CLIP_KINDS,
     ITEM_KINDS,
+    LEGACY_CUT_RULE,
     LINE_CHARS,
     MAX_BULLETS,
     MAX_LINES,
@@ -29,6 +30,7 @@ from .deck import (
     SLIDE_PHASE,
     ExampleClip,
     PeriodDeck,
+    PeriodSlide,
     example_alt,
     objective_bullet,
     period_deck_key,
@@ -192,12 +194,27 @@ def s4_objectives(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
     return _result("S4", problems)
 
 
+def _step_after(previous: PeriodSlide, slide: PeriodSlide) -> bool:
+    """شريحة خطوة تالية من مقطع المثال نفسه (القاعدة الجديدة): تُعدّ مع مثالها في الإيقاع، فالخطوة نقرة لا شريحة شرح."""
+    a, b = previous.clip, slide.clip
+    return (
+        a is not None
+        and b is not None
+        and b.rule != LEGACY_CUT_RULE
+        and (a.kind, a.n, a.rule) == (b.kind, b.n, b.rule)
+        and b.part == a.part + 1
+    )
+
+
 def s5_pace(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
-    """عدد الشرائح لا يتجاوز دقائق الحصة ÷ 2، ولكل شريحة طورها ودقائقها في ملاحظات المتحدث."""
+    """عدد الشرائح لا يتجاوز دقائق الحصة ÷ 2 (وخطوات مقطع المثال الواحد شريحة واحدة)، ولكل شريحة طورها ودقائقها في
+    ملاحظات المتحدث."""
     problems = []
     limit = prep.minutes // MINUTES_PER_SLIDE
-    if len(deck.slides) > limit:
-        problems.append(f"{len(deck.slides)} شريحة والحد {limit}")
+    slides = deck.slides
+    count = sum(1 for i, s in enumerate(slides) if not (i and _step_after(slides[i - 1], s)))
+    if count > limit:
+        problems.append(f"{count} شريحة والحد {limit}")
     for i, s in enumerate(deck.slides, 1):
         if s.minutes < 1:
             problems.append(f"الشريحة {i} بلا دقائق")

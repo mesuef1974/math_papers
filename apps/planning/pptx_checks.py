@@ -22,13 +22,18 @@ from .pptx_export import (
     EMU_PER_INCH,
     GOLD,
     GRAPH_PREFIX,
+    MIN_CLIP_DPI,
     PALETTE,
+    STEP_BOX,
+    STEP_PREFIX,
     TITLE_FONT,
     WHITE,
+    fills_width,
 )
 
-MIN_CLIP_SHARE = 0.6  # ارتفاع المقطع من ارتفاع منطقة المحتوى
-MIN_CLIP_DPI = 150  # بكسل لكل بوصة عند العرض بملء الشاشة
+MIN_CLIP_SHARE = (
+    0.6  # القاعدة الأولى: ارتفاع المقطع من ارتفاع منطقة المحتوى (خطوات القاعدة الجديدة تُقاس بعرض منطقتها)
+)
 # رسم البند في نصف الشريحة: خط الأعداد عريض قصير (نحو 10% من الارتفاع)، والرسم خطوط حادة تكفيها دقة الشاشة القياسية
 MIN_GRAPH_SHARE = 0.08
 MIN_GRAPH_DPI = 96
@@ -82,31 +87,57 @@ def _box(element: ET.Element) -> tuple[int, int, int, int] | None:
     return int(off.get("x")), int(off.get("y")), int(ext.get("cx")), int(ext.get("cy"))
 
 
-def _clarity(data: bytes, prefix: str, label: str, min_share: float, min_dpi: int) -> list[str]:
-    """مشكلات صور الأشكال ذات البادئة: ارتفاعها المعروض من منطقة المحتوى ودقتها بملء الشاشة."""
-    problems = []
-    content_cy = CONTENT_BOX[3]
+def _pictures(data: bytes, prefix: str):
+    """صور الأشكال ذات البادئة: (رقم الشريحة، اسم الشكل، عرضه وارتفاعه المعروضان، عرض الصورة وارتفاعها بالبكسل)."""
     with zipfile.ZipFile(BytesIO(data)) as z:
         for k, name in enumerate(_slide_names(z), 1):
             rels = _rels(z, name)
             root = _xml(z.read(name))
             for pic in root.iter(f"{{{P}}}pic"):
-                if not pic.find(".//p:cNvPr", NS).get("name", "").startswith(prefix):
+                shape = pic.find(".//p:cNvPr", NS).get("name", "")
+                if not shape.startswith(prefix):
                     continue
                 _, _, cx, cy = _box(pic.find("p:spPr", NS))
-                if cy < min_share * content_cy:
-                    problems.append(f"الشريحة {k}: {label} {cy / content_cy:.0%} من ارتفاع منطقة المحتوى")
                 blip = pic.find(".//a:blip", NS).get(f"{{{R}}}embed")
-                width_px, height_px = png_size(z.read(rels[blip]))
-                dpi = min(width_px / (cx / EMU_PER_INCH), height_px / (cy / EMU_PER_INCH))
-                if dpi < min_dpi:
-                    problems.append(f"الشريحة {k}: دقة {label} {dpi:.0f} بكسل لكل بوصة")
+                yield (k, shape, cx, cy, *png_size(z.read(rels[blip])))
+
+
+def _dpi(k: int, label: str, cx: int, cy: int, width_px: int, height_px: int, min_dpi: int) -> list[str]:
+    dpi = min(width_px / (cx / EMU_PER_INCH), height_px / (cy / EMU_PER_INCH))
+    return [f"الشريحة {k}: دقة {label} {dpi:.0f} بكسل لكل بوصة"] if dpi < min_dpi else []
+
+
+def _clarity(data: bytes, prefix: str, label: str, min_share: float, min_dpi: int) -> list[str]:
+    """مشكلات صور الأشكال ذات البادئة: ارتفاعها المعروض من منطقة المحتوى ودقتها بملء الشاشة."""
+    problems = []
+    content_cy = CONTENT_BOX[3]
+    for k, _, cx, cy, width_px, height_px in _pictures(data, prefix):
+        if cy < min_share * content_cy:
+            problems.append(f"الشريحة {k}: {label} {cy / content_cy:.0%} من ارتفاع منطقة المحتوى")
+        problems += _dpi(k, label, cx, cy, width_px, height_px, min_dpi)
     return problems
 
 
+def _step_problems(k: int, cx: int, cy: int, width_px: int, height_px: int) -> list[str]:
+    """الخطوة بعرض منطقتها كله، والكتلة التي لا يسعها ذلك (بلا فراغ أبيض يُقص عنده) بارتفاع منطقتها كله."""
+    _, _, box_cx, box_cy = STEP_BOX
+    if fills_width(width_px, height_px):
+        return [f"الشريحة {k}: الخطوة {cx / box_cx:.0%} من عرض منطقتها"] if cx < box_cx - 1 else []
+    return [f"الشريحة {k}: الكتلة {cy / box_cy:.0%} من ارتفاع منطقتها"] if cy < box_cy - 1 else []
+
+
 def s7_clip_clarity(data: bytes) -> CheckResult:
-    """وضوح المقطع: ارتفاعه المعروض 60% من منطقة المحتوى فأكثر، ودقته 150 بكسل لكل بوصة فأكثر بملء الشاشة."""
-    return _result("S7", _clarity(data, CLIP_PREFIX, "المقطع", MIN_CLIP_SHARE, MIN_CLIP_DPI))
+    """وضوح المقطع (قرار المالك 2026-12-11): خطوة المثال تُعرض بعرض منطقتها كله، والكتلة بلا فراغ أبيض بارتفاعها كله؛ وما
+    قُصّ بالقاعدة الأولى ارتفاعه المعروض 60% من منطقة المحتوى فأكثر. والدقة 150 بكسل لكل بوصة فأكثر بملء الشاشة."""
+    problems = []
+    content_cy = CONTENT_BOX[3]
+    for k, shape, cx, cy, width_px, height_px in _pictures(data, CLIP_PREFIX):
+        if shape.startswith(STEP_PREFIX):
+            problems += _step_problems(k, cx, cy, width_px, height_px)
+        elif cy < MIN_CLIP_SHARE * content_cy:
+            problems.append(f"الشريحة {k}: المقطع {cy / content_cy:.0%} من ارتفاع منطقة المحتوى")
+        problems += _dpi(k, "المقطع", cx, cy, width_px, height_px, MIN_CLIP_DPI)
+    return _result("S7", problems)
 
 
 def s16_graph_clarity(data: bytes) -> CheckResult:

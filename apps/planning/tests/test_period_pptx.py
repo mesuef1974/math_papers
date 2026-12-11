@@ -15,7 +15,7 @@ from apps.assets.tests.conftest import make_png
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers.word.graph_png import render_graph
 from apps.planning.domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS
-from apps.planning.domain.deck import DeckError, ExampleClip, build_period_deck
+from apps.planning.domain.deck import LEGACY_CUT_RULE, DeckError, ExampleClip, build_period_deck
 from apps.planning.domain.prep_checks import FAIL, PASS
 from apps.planning.example_clips import load_example_clips
 from apps.planning.pptx_checks import (
@@ -32,9 +32,12 @@ from apps.planning.pptx_export import (
     CONTENT_BOX,
     GRAPH_PREFIX,
     INK,
+    STEP_BAR_H,
+    STEP_PREFIX,
     WHITE,
     build_period_pptx,
     fit,
+    is_step,
 )
 from apps.planning.selectors import lesson_preps
 from apps.planning.tests.test_period_deck import GRAPHS, with_graph_slide
@@ -44,9 +47,11 @@ P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 CLEAR = make_png(1600, 900)
 
 
-def clips_for(prep, png: bytes = CLEAR, width: int = 1600, height: int = 900) -> tuple[ExampleClip, ...]:
+def clips_for(
+    prep, png: bytes = CLEAR, width: int = 1600, height: int = 900, **rule
+) -> tuple[ExampleClip, ...]:
     return tuple(
-        ExampleClip(n=e.n, png=png, width_px=width, height_px=height, part=part)
+        ExampleClip(n=e.n, png=png, width_px=width, height_px=height, part=part, **rule)
         for e in prep.examples
         for part in range(1, (e.continuations or 1) + 1)
     )
@@ -173,16 +178,43 @@ def test_brand_pairs_meet_contrast():
 
 
 @pytest.mark.django_db
-def test_s7_fails_for_low_resolution_and_for_short_clip(loaded_courses):
+def test_s7_fails_for_low_resolution_and_for_short_legacy_clip(loaded_courses):
     prep = next(r.prep for r in lesson_preps(GRADE10_SLUG) if r.prep.examples)
     small = build_period_deck(prep, clips_for(prep, make_png(160, 90), 160, 90))
     result = s7_clip_clarity(build_period_pptx(small))
     assert result.status == FAIL and any("دقة" in d for d in result.details)
-    wide = build_period_deck(prep, clips_for(prep, make_png(4000, 300), 4000, 300))
+    wide = build_period_deck(prep, clips_for(prep, make_png(4000, 300), 4000, 300, rule=LEGACY_CUT_RULE))
     result = s7_clip_clarity(build_period_pptx(wide))
     assert result.status == FAIL and any("ارتفاع منطقة المحتوى" in d for d in result.details)
     _, _, cx, cy = CONTENT_BOX
     assert fit(4000, 300, cx, cy)[1] < 0.6 * cy
+    # الخطوة نفسها بالقاعدة الجديدة تُقاس بعرض منطقتها فتجتاز
+    step = build_period_deck(prep, clips_for(prep, make_png(4000, 300), 4000, 300))
+    assert s7_clip_clarity(build_period_pptx(step)).status == PASS
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("size", "message"),
+    [((4000, 300), "من عرض منطقتها"), ((1600, 900), "من ارتفاع منطقتها")],
+    ids=["step", "block"],
+)
+def test_s7_fails_for_a_step_or_block_shown_smaller_than_its_box(loaded_courses, size, message):
+    prep = next(r.prep for r in lesson_preps(GRADE10_SLUG) if r.prep.examples)
+    data = build_period_pptx(build_period_deck(prep, clips_for(prep, make_png(*size), *size)))
+    assert s7_clip_clarity(data).status == PASS
+    k, pic = next(
+        (k, pic)
+        for k, root in enumerate(_slides(_parts(data)), start=1)
+        for pic in root.iter(f"{P}pic")
+        if pic.find(f".//{P}cNvPr").get("name").startswith(STEP_PREFIX)
+    )
+    ext = pic.find(f".//{A}ext")
+    cx, cy = int(ext.get("cx")), int(ext.get("cy"))
+    old = f'<a:ext cx="{cx}" cy="{cy}"/>'.encode()
+    smaller = f'<a:ext cx="{cx * 9 // 10}" cy="{cy * 9 // 10}"/>'.encode()
+    result = s7_clip_clarity(_tamper(data, f"ppt/slides/slide{k}.xml", old, smaller))
+    assert result.status == FAIL and any(message in d for d in result.details)
 
 
 def _tamper(data: bytes, part: str, old: bytes, new: bytes) -> bytes:
@@ -390,6 +422,11 @@ def test_stage_strip_marks_the_current_phase_and_badge_shows_its_minutes(sample)
         if slide.kind == "title":
             assert not labels and not badges
             continue
+        if is_step(slide):  # شريط الخطوة: العنوان والدقائق في سطر بلا صف المراحل
+            assert not labels and "".join(badges[0].itertext()) == f"{slide.minutes} د", k
+            bar = next(sp for sp in root.iter(f"{P}sp") if sp.find(f".//{A}srgbClr") is not None)
+            assert int(bar.find(f".//{A}ext").get("cy")) == STEP_BAR_H, k
+            continue
         assert ["".join(sp.itertext()) for sp in labels] == [STAGE_SHORT[p] for p in phases], k
         bold = [sp for sp in labels if sp.find(f".//{A}rPr").get("b") == "1"]
         assert ["".join(sp.itertext()) for sp in bold] == [STAGE_SHORT[slide.phase]], k
@@ -489,12 +526,12 @@ def test_s16_fails_for_a_picture_below_the_limits(sample):
 # الباقية تجزئاتها كما كانت ومفاتيحها وحدها تغيّرت بالصيغة. التجزئة على محتوى الأجزاء لا على الأرشيف المضغوط فلا تتبع
 # إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
 PINNED = [
-    ("g10-s1", 0, "1.1-k1of3-p45-0716400baba2f1b0","3f1870c9db678259f9ac96e4b8f36e5358350e6b3cf83a2064696a5d6eb91300"),  # pragma: allowlist secret
-    ("g10-s1", 24, "2.6-k1of3-p45-a2ad199be2865af8","9bc712f9575706e9f182bdfa42f46714ac3ced3d5deea5f82ddb70ed59fcae46"),  # pragma: allowlist secret
-    ("g10-s1", 47, "3.5-k3of3-p45-1473be7684d9bfcc","4749de9864ec668f5d9b25120abb83a027b82391fca2c973537cf776fca475d5"),  # pragma: allowlist secret
-    ("g12-sci-s1", 0, "1.1-k1of4-p45-81c4f9a14524f9aa","14e88bc70f58ddc4cda43f37788c721fc30746f81552d6996949916e560753b5"),  # pragma: allowlist secret
-    ("g12-sci-s1", 32, "2.6-k2of3-p45-4527e341cbf1d516","e2b231f8b138f8f47a70c292c989e67ecb336615d917542fd54f48766e79bc3b"),  # pragma: allowlist secret
-    ("g12-sci-s1", 63, "3.5-k4of4-p45-3bfb8e714e6217a0","d132fe949e269a86342853ae4ca187e2f19b53d2c61a1aa22fccab4038200d38"),  # pragma: allowlist secret
+    ("g10-s1", 0, "1.1-k1of3-p45-23a3691592d32c32","40854947df47650a085e5cd7ca1c75617da7f2962d2e3538a1e87a2c49b3e5cc"),  # pragma: allowlist secret
+    ("g10-s1", 24, "2.6-k1of3-p45-bc3665049592ba42","296ecd03ddd6564b10ac6132cc44ead18b5e93bca3d341c99c45fe906d4510e5"),  # pragma: allowlist secret
+    ("g10-s1", 47, "3.5-k3of3-p45-19aa264bde39bee8","4749de9864ec668f5d9b25120abb83a027b82391fca2c973537cf776fca475d5"),  # pragma: allowlist secret
+    ("g12-sci-s1", 0, "1.1-k1of4-p45-6047efc344778223","abf59e97f967d0d9cf0a17ca72e4733f7a40c033c0c84f68cffa51980d4e3825"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-0e6e2c7af0bed668","9e8b52855b0a60fe3eb081234093134f94d6655c5310056e8381499d3a81b6a0"),  # pragma: allowlist secret
+    ("g12-sci-s1", 63, "3.5-k4of4-p45-0446387997899e3d","d132fe949e269a86342853ae4ca187e2f19b53d2c61a1aa22fccab4038200d38"),  # pragma: allowlist secret
 ]  # fmt: skip
 STALE_DECKS = (
     "تغيّرت بايتات عرض قائم ومفتاحه كما هو: العروض المخزَّنة بهذا المفتاح تُعاد قديمة. "

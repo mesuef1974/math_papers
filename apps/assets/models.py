@@ -27,8 +27,11 @@ class Asset(models.Model):
     width = models.PositiveSmallIntegerField(verbose_name="العرض")
     height = models.PositiveSmallIntegerField(verbose_name="الارتفاع")
     content_type = models.CharField(max_length=40, default="image/png", verbose_name="نوع المحتوى")
-    # صفوف قص المقطع الطويل في شرائح العرض؛ NULL لم تُحسب أو لا فراغ آمن للقص، و[] لا يحتاج قصًّا
+    # صفوف قص المقطع في شرائح العرض؛ [] لا يحتاج قصًّا، وNULL بالقاعدة الأولى لم تُحسب أو لا فراغ آمن للقص
     cuts = models.JSONField(null=True, blank=True, verbose_name="مواضع القص")
+    # القاعدة التي حُسبت بها `cuts` (`planning.domain.deck.CUT_RULE`): 1 الأولى (ما نُشر قبلها يبقى عليها حتى يُعاد قصّه
+    # بالنشر)، و2 خطوات بعرض الشريحة (قرار المالك 2026-12-11). النشر يكتبها صراحة
+    cut_rule = models.PositiveSmallIntegerField(default=1, verbose_name="قاعدة القص")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="أُنشئ في")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="حُدِّث في")
 
