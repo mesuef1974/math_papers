@@ -11,8 +11,9 @@ from apps.curriculum.models import Lesson
 from apps.knowledge.services import load_course
 from apps.planning.domain.calendar_engine import PlanningError
 from apps.planning.domain.feedback import ClassOutcome
-from apps.planning.domain.lesson_run import advance, skip, start
-from apps.planning.domain.strategies import PHASES, build_flow
+from apps.planning.domain.lesson_run import advance, plan_of, skip, start
+from apps.planning.domain.prep import STAGE_BOUNDS, STAGES
+from apps.planning.domain.prep_sheet import STAGE_LABELS, StageRow
 from apps.planning.models import ClassOutcomeRecord, LessonRunRecord
 from apps.planning.selectors import decision_of, outcome_of, outcome_records, run_reports
 from apps.planning.services import record_outcome, save_run_report
@@ -20,6 +21,17 @@ from apps.planning.services import record_outcome, save_run_report
 pytestmark = pytest.mark.django_db
 
 T0 = datetime(2026, 11, 16, 7, 0, tzinfo=UTC)
+
+
+class _Sheet:
+    """مراحل تحضير الدرس الافتراضية بدقائقها (ما يقرؤه `plan_of`)."""
+
+    stages = tuple(StageRow(name, STAGE_LABELS[name], m, "") for name, m, *_ in STAGES)
+    minutes = 45
+
+
+PLAN = plan_of(_Sheet, STAGE_BOUNDS)
+PHASES = tuple(s.name for s in PLAN.stages)
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +68,7 @@ def test_unknown_lesson_is_rejected_before_writing(teacher):
     with pytest.raises(PlanningError, match="غير موجود في المقرر"):
         record_outcome(teacher, "10/3", ClassOutcome("9.9", 30, 12))
     with pytest.raises(PlanningError, match="غير موجود في المقرر"):
-        save_run_report(teacher, "10/3", "9.9", start(build_flow(45), 1000.0), T0)
+        save_run_report(teacher, "10/3", "9.9", start(PLAN, 1000.0), T0)
     assert not ClassOutcomeRecord.objects.exists() and not LessonRunRecord.objects.exists()
 
 
@@ -108,10 +120,10 @@ def test_decision_is_derived_from_the_record_with_current_thresholds(teacher):
 
 
 def test_run_report_stores_planned_versus_actual_and_is_idempotent(teacher):
-    flow = build_flow(45)
-    run = start(flow, 1000.0)
-    run = advance(run, 1000.0 + flow.steps[0].minutes * 60)
-    run = skip(run, 1000.0 + (flow.steps[0].minutes + 1) * 60)
+    first = PLAN.stages[0].minutes
+    run = start(PLAN, 1000.0)
+    run = advance(run, 1000.0 + first * 60)
+    run = skip(run, 1000.0 + (first + 1) * 60)
     record, created = save_run_report(teacher, "10/3", "1.1", run, T0)
     again, created_again = save_run_report(teacher, "10/3", "1.1", run, T0)
     assert created and not created_again and LessonRunRecord.objects.count() == 1
@@ -119,8 +131,8 @@ def test_run_report_stores_planned_versus_actual_and_is_idempotent(teacher):
     assert [p["phase"] for p in again.phases] == list(PHASES[:2])
     assert again.phases[0] == {
         "phase": PHASES[0],
-        "planned": flow.steps[0].minutes,
-        "actual": float(flow.steps[0].minutes),
+        "planned": first,
+        "actual": float(first),
         "skipped": False,
     }
     assert again.phases[1]["skipped"] is True
@@ -128,7 +140,7 @@ def test_run_report_stores_planned_versus_actual_and_is_idempotent(teacher):
 
 
 def test_a_later_start_is_a_separate_report(teacher):
-    run = start(build_flow(45), 1000.0)
+    run = start(PLAN, 1000.0)
     save_run_report(teacher, "10/3", "1.1", run, T0)
     save_run_report(teacher, "10/3", "1.1", run, T0.replace(day=17))
     assert LessonRunRecord.objects.count() == 2

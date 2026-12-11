@@ -143,7 +143,7 @@ def save_run_report(
         lesson=_lesson(course, lesson_code),
         started_at=started_at,
         defaults={
-            "period_minutes": run.flow.period_minutes,
+            "period_minutes": run.plan.period_minutes,
             "finished": run.finished,
             "phases": [
                 {"phase": c.phase, "planned": c.planned, "actual": round(c.actual, 2), "skipped": c.skipped}
