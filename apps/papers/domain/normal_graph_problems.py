@@ -276,9 +276,16 @@ def shaded_standard_area_choice(rng: random.Random) -> Problem:
         if high == EDGE
         else f"بين $z={dec(low)}$ و$z={dec(high)}$"
     )
+    edge = (
+        f"تبدأ منطقته المظلّلة من الطرف الأيسر للمنحنى وتنتهي عند $z={dec(high)}$"
+        if low == -EDGE
+        else f"تبدأ منطقته المظلّلة عند $z={dec(low)}$ وتمتد إلى الطرف الأيمن للمنحنى"
+        if high == EDGE
+        else f"تبدأ منطقته المظلّلة عند $z={dec(low)}$ وتنتهي عند $z={dec(high)}$"
+    )
     steps = (
         f"${event}$ هي المساحة تحت المنحنى {where}",
-        "الشكل الصحيح هو الذي تبدأ منطقته المظلّلة وتنتهي عند هذين الحدّين بالجهة نفسها",
+        f"الشكل الصحيح هو الذي {edge}",
     )
     if low == -EDGE:
         words = f"احتمال أن تقل $Z$ عن ${dec(high)}$"

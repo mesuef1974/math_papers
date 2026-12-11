@@ -21,7 +21,7 @@ from typing import Any
 import sympy as sp
 
 from . import graph_scene
-from .generators import Problem, tagged_wrongs
+from .generators import Problem
 from .graph_scene import MIN_EXTENT, ORIGIN, at, draw_parallelogram, extent_for
 from .graphs import Graph
 from .integration_problems import retry
@@ -424,7 +424,6 @@ def linear_combination_graph_choice(rng: random.Random) -> Problem:
         return (u, v, p, q, shown, drawings) if all(drawings) else None
 
     u, v, p, q, shown, drawings = retry(build)
-    wrong, kinds = tagged_wrongs("graph:0", *((kind, f"graph:{i}") for i, (kind, _) in enumerate(shown) if i))
     value = shown[0][1]
     steps = (
         f"${p}{bold('u')}={vec(scale(p, u))}$، و${combo(((q, 'v'),))}={vec(scale(q, v))}$",
@@ -434,21 +433,8 @@ def linear_combination_graph_choice(rng: random.Random) -> Problem:
         f"إذا كان ${given('u', u)}$ و${given('v', v)}$، فأي الأشكال الآتية يمثل ${combo(((p, 'u'), (q, 'v')))}$ "
         "بسهم من نقطة الأصل؟"
     )
-    return Problem(
-        "6.2",
-        stem,
-        "graph:0",
-        wrong,
-        steps,
-        "K",
-        {
-            **drawn_check("drawn_vector_combination_options", value, shown[1:]),
-            "stem": stem,
-            "options": list(drawings),
-        },
-        option_graphs=drawings,
-        wrong_kinds=kinds,
-        essay_ok=False,
+    return graph_scene.option_problem(
+        _plain, "6.2", stem, shown, drawings, steps, "K", "drawn_vector_combination_options"
     )
 
 

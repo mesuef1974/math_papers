@@ -139,28 +139,13 @@ def conjugate_graph_choice(rng: random.Random) -> Problem:
         return (u, shown, drawings) if all(drawings) else None
 
     u, shown, drawings = retry(build)
-    wrong, kinds = tagged_wrongs("graph:0", *((kind, f"graph:{i}") for i, (kind, _) in enumerate(shown) if i))
     steps = (
         f"مرافق ${cx(u)}$ هو ${cx(zconj(u))}$، فنقطته $({t(u[0])}, {t(-u[1])})$",
         "هي صورة نقطة العدد بالانعكاس حول المحور الحقيقي (الأفقي)",
     )
     stem = f"أي الأشكال الآتية تمثل فيه النقطة $A$ مرافق العدد ${cx(u)}$؟"
-    return Problem(
-        "7.2",
-        stem,
-        "graph:0",
-        wrong,
-        steps,
-        "A",
-        {
-            **drawn_check("drawn_complex_conjugate_options", zconj(u), shown[1:]),
-            "stem": stem,
-            "z": _plain(u),
-            "options": list(drawings),
-        },
-        option_graphs=drawings,
-        wrong_kinds=kinds,
-        essay_ok=False,
+    return graph_scene.option_problem(
+        _plain, "7.2", stem, shown, drawings, steps, "A", "drawn_complex_conjugate_options", z=u
     )
 
 
