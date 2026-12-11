@@ -1416,6 +1416,139 @@ def assert_drawn_vector_angle(c):
     assert_vector_value(theta, c)
 
 
+# صيغ رسم الوحدة 8 (المساحة تحت المنحنى الطبيعي 8.4/2 و8.4/4، قرار المالك 2026-12-07): المنحنى والمناطق المظلّلة وحدّاها
+# من الرسم نفسه (`graph` كما في `as_dict`) ومن نص السؤال وحده، والاحتمال بالدالة التراكمية في mpmath لا بالجدول.
+NORMAL_AXES = ["z", "f"]
+NORMAL_WINDOW = [-4, 4, -1, 5]
+NORMAL_EDGE = 4
+MIN_VISIBLE_HEIGHT = (
+    1.0  # أقل ارتفاع للمنطقة المظلّلة عند أقرب نقطة منها إلى الصفر (من 6 وحدات في ارتفاع النافذة)
+)
+CURVE_TOLERANCE = 3e-4  # عيّنات المنحنى مقرَّبة لأربع منازل في x وy، وميله حتى 2.5
+TABLE_TOLERANCE = 3e-4  # تقريب مدخلات الجدول (ثلاث وحدات من المنزلة الرابعة)
+OTHER_REGION_GAP = 0.01  # أقل فرق بين احتمال منطقة مشتتة والجواب
+LARGE_UNITS = {"م": 100, "كجم": 1000, "لتر": 1000, "دقيقة": 60}  # الوحدة الكبرى بوحدات التوزيع الصغرى
+
+
+def normal_curve_constant(graph):
+    """النافذة واسما المحورين، والمنحنى $k\\varphi(z)$ بثابت واحد قمته على الشبكة؛ يعيد $k$ من القمة المرسومة."""
+    assert graph["window"] == NORMAL_WINDOW and graph.get("axis_names") == NORMAL_AXES
+    (curve,) = graph["curves"]
+    assert (curve[0][0], curve[-1][0]) == (-NORMAL_EDGE, NORMAL_EDGE)
+    peak = dict(map(tuple, curve))[0.0]
+    assert peak == int(peak) and 0 < peak <= NORMAL_WINDOW[3] - 1, peak  # القمة عدد صحيح على الشبكة
+    k = peak * math.sqrt(2 * math.pi)
+    assert all(abs(py - k * float(mpmath.npdf(px))) < CURVE_TOLERANCE for px, py in curve)
+    return k
+
+
+def drawn_regions(graph):
+    """(الحد الأدنى، الحد الأعلى) لكل منطقة مظلّلة، بعد التحقق من أن حدّها العلوي على المنحنى والسفلي على المحور."""
+    k = normal_curve_constant(graph)
+    found = []
+    for polygon in graph["regions"]:
+        half = (len(polygon) - 1) // 2
+        tops, bottoms = polygon[:half], polygon[half:-1][::-1]
+        assert polygon[-1] == polygon[0] and len(tops) == len(bottoms) > 2
+        assert max(top_y for _, top_y in tops) >= MIN_VISIBLE_HEIGHT  # شريحة أرق من ذلك لا تُرى في الصورة
+        for (top_x, top_y), (bottom_x, bottom_y) in zip(tops, bottoms, strict=True):
+            assert top_x == bottom_x and bottom_y == 0
+            assert abs(top_y - k * float(mpmath.npdf(top_x))) < CURVE_TOLERANCE
+        found.append((tops[0][0], tops[-1][0]))
+    return sorted(found)
+
+
+def region_probability(regions):
+    """احتمال المناطق بالدالة التراكمية؛ حافة النافذة مالانهاية فالذيل منطقة إليها."""
+    total = mpmath.mpf(0)
+    for low, high in regions:
+        lo = -mpmath.inf if low <= -NORMAL_EDGE else low
+        hi = mpmath.inf if high >= NORMAL_EDGE else high
+        total += mpmath.ncdf(hi) - mpmath.ncdf(lo)
+    return float(total)
+
+
+def assert_normal_answer(c, exact):
+    value = c["value"]
+    assert abs(value * 1e4 - round(value * 1e4)) < 1e-6  # أربع منازل ثابتة
+    assert abs(value - exact) <= TABLE_TOLERANCE, (value, exact)
+    assert len({value, *c["wrongs"]}) == 4
+    for wrong in c["wrongs"]:
+        assert abs(wrong - exact) > TABLE_TOLERANCE, (wrong, exact)
+
+
+def assert_options_against(c, want):
+    """الشكل الأول منطقته المطلوبة بحدّيها، والباقي مناطق مختلفة احتمالها يخالف الجواب."""
+    options = [drawn_regions(option) for option in c["options"]]
+    assert len(options) == 4 and len({repr(o) for o in options}) == 4
+    assert options[0] == want, (options[0], want)
+    exact = region_probability(want)
+    for other in options[1:]:
+        assert abs(region_probability(other) - exact) > OTHER_REGION_GAP, (other, want)
+
+
+def assert_drawn_normal_shaded(c):
+    graph, stem = c["graph"], c["stem"]
+    ((low, high),) = regions = drawn_regions(graph)
+    finite = [v for v in (low, high) if abs(v) < NORMAL_EDGE]
+    assert finite and all(v == int(v) for v in finite)  # حدّان صحيحان يُقرآن من الرسم
+    assert sorted(graph["dots"]) == sorted([float(v), 0.0, True] for v in finite)  # معلَّمان على المحور
+    right, left = high == NORMAL_EDGE, low == -NORMAL_EDGE
+    assert not (right and left)
+    assert ("يمين النقطة" in stem) == right and ("يسار النقطة" in stem) == left
+    assert ("بين النقطتين" in stem) == (not right and not left) and len(finite) == 2 - (right or left)
+    assert_normal_answer(c, region_probability(regions))
+
+
+def stated_event(stem):
+    """المنطقة التي يذكرها سؤال «اختر الشكل» بالرمز $P(\\dots)$ كما كُتب."""
+    if found := re.search(r"أن تقل \$Z\$ عن \$(-?[\d.]+)\$", stem):
+        return [(-NORMAL_EDGE, float(found[1]))]
+    if found := re.search(r"أن تزيد \$Z\$ على \$(-?[\d.]+)\$", stem):
+        return [(float(found[1]), NORMAL_EDGE)]
+    if found := re.search(r"أن تقع \$Z\$ بين \$(-?[\d.]+)\$ و\$(-?[\d.]+)\$", stem):
+        return [(float(found[1]), float(found[2]))]
+    if found := re.search(r"P\((-?[\d.]+)<Z<(-?[\d.]+)\)", stem):
+        return [(float(found[1]), float(found[2]))]
+    if found := re.search(r"P\(Z<(-?[\d.]+)\)", stem):
+        return [(-NORMAL_EDGE, float(found[1]))]
+    found = re.search(r"P\(Z>(-?[\d.]+)\)", stem)
+    return [(float(found[1]), NORMAL_EDGE)]
+
+
+def unit_event(stem):
+    """(المناطق بالدرجات المعيارية، حدّاها) من وسط التوزيع وانحرافه وقيمتين بالوحدة الكبرى في السؤال بعد توحيد الوحدات."""
+    mu, var = map(int, re.search(r"X\\sim N\((\d+), (\d+)\)", stem).groups())
+    sigma = math.isqrt(var)
+    assert sigma * sigma == var
+    found = re.search(
+        r"(?:تكون بين ([\d.]+) و([\d.]+)|تقل عن ([\d.]+) أو تزيد على ([\d.]+)) (\S+?)(?:\. |؟)", stem
+    )
+    tails = found[3] is not None
+    scale = LARGE_UNITS[found[5]]
+    zs = [(float(v) * scale - mu) / sigma for v in (found[3] or found[1], found[4] or found[2])]
+    assert all(abs(z - round(z)) < 1e-9 for z in zs), zs  # درجتان صحيحتان تُقرآن من الرسم
+    low, high = (round(z) for z in zs)
+    return ([(-NORMAL_EDGE, low), (high, NORMAL_EDGE)] if tails else [(low, high)]), (low, high)
+
+
+def assert_drawn_normal_options(c):
+    assert_options_against(c, stated_event(c["stem"]))
+
+
+def assert_drawn_normal_units_shaded(c):
+    graph = c["graph"]
+    want, (low, high) = unit_event(c["stem"])
+    regions = drawn_regions(graph)
+    assert regions == want, (regions, want)
+    assert sorted(graph["dots"]) == sorted([float(v), 0.0, True] for v in (low, high))
+    assert_normal_answer(c, region_probability(regions))
+
+
+def assert_drawn_normal_units_options(c):
+    assert_options_against(c, unit_event(c["stem"])[0])
+
+
 def assert_random_variable(c):
     """قيم المتغير الممكنة من معطاه في السؤال: عدد من 0 إلى n مجموعة تُعدّ فهو منفصل، وقياس يملأ فترة فهو متصل."""
     space = c["space"]
@@ -3257,6 +3390,10 @@ CHECKS = {
     "drawn_vector_boat": assert_drawn_vector_boat,
     "drawn_vector_difference": assert_drawn_vector_difference,
     "drawn_vector_angle": assert_drawn_vector_angle,
+    "drawn_normal_shaded": assert_drawn_normal_shaded,
+    "drawn_normal_options": assert_drawn_normal_options,
+    "drawn_normal_units_shaded": assert_drawn_normal_units_shaded,
+    "drawn_normal_units_options": assert_drawn_normal_units_options,
     "random_variable": assert_random_variable,
     "discrete": assert_discrete,
     "binomial": assert_binomial,
@@ -3291,6 +3428,8 @@ def contradicted(check):
         drawing = copy.deepcopy(check["graph"])
         if drawing.get("angles"):
             drawing["angles"][0][3] = (drawing["angles"][0][3] + 45) % 360
+        elif drawing.get("regions"):  # تُزاح المنطقة المظلّلة وحدها فيفارق حدّها العلوي المنحنى
+            drawing["regions"][0] = [[px + 1, py] for px, py in drawing["regions"][0]]
         else:  # لا قوس: تُزاح نقطة موسومة إلى موضع آخر
             drawing["dot_labels"][-1][0] += 1
         broken["graph"] = drawing
@@ -3348,6 +3487,45 @@ def test_vector_checks_reject_a_drawing_that_contradicts_the_question(generator)
     """الفحص يقرأ الرسم فعلًا: ينقل أحد الرسم (نقطة أو قوس أو خيار) فيفشل، لا يمرّ لأن الجواب نفسه صحيح."""
     check = generator(random.Random(2)).check
     CHECKS[check["type"]](check)  # سليمة قبل العبث
+    with pytest.raises(AssertionError):
+        CHECKS[check["type"]](contradicted(check))
+
+
+DRAWN_NORMAL = [fn for _, fn in ALL if fn.__module__.endswith("normal_graph_problems")]
+# المثال الذي تقيسه كل صيغة رسم من الوحدة 8 (المثالان البيانيان)
+DRAWN_NORMAL_EXAMPLES = {
+    ("8.4", 2): {"shaded_standard_area", "shaded_standard_area_choice"},
+    ("8.4", 4): {"units_shaded_area", "units_shaded_choice"},
+}
+
+
+def test_every_normal_drawing_has_its_own_check_type():
+    """لكل صيغة رسم من الوحدة 8 نوع فحص `drawn_normal_*` مستقل، ومنحناها كثافة معيارية بنافذة صحيحة تحوي $[-4, 4]$
+    واسما محورها «z» و«f»، ولكل من المثالين البيانيين صيغتان منها."""
+    assert len(DRAWN_NORMAL) == 4
+    kinds = [fn(random.Random(0)).check["type"] for fn in DRAWN_NORMAL]
+    assert len(set(kinds)) == len(kinds) and all(k.startswith("drawn_normal_") for k in kinds)
+    for fn in DRAWN_NORMAL:
+        problem = fn(random.Random(1))
+        drawings = [d for d in (problem.graph, *problem.option_graphs) if d]
+        assert drawings and (problem.graph is None) == bool(problem.option_graphs)
+        for drawing in drawings:
+            normal_curve_constant(drawing)
+    by_example = {}
+    for lesson, fn in ALL:
+        if fn.__module__.endswith("normal_graph_problems"):
+            by_example.setdefault((lesson, skill_example(GRADE12_S2_SLUG, lesson, fn.__name__)), set()).add(
+                fn.__name__
+            )
+    assert by_example == DRAWN_NORMAL_EXAMPLES
+
+
+@pytest.mark.parametrize("generator", DRAWN_NORMAL, ids=[fn.__name__ for fn in DRAWN_NORMAL])
+def test_normal_checks_read_the_drawing_across_seeds(generator):
+    """الفحص يجتاز على بذور كثيرة، ويفشل برسم يخالف السؤال (منطقة مزاحة أو خيار مبدَّل)."""
+    for seed in range(40):
+        CHECKS[generator(random.Random(seed)).check["type"]](generator(random.Random(seed)).check)
+    check = generator(random.Random(2)).check
     with pytest.raises(AssertionError):
         CHECKS[check["type"]](contradicted(check))
 

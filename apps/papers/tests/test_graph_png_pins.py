@@ -99,6 +99,10 @@ PINS = {
     ("g12-sci-s2", "6.2", "boat_resultant_from_graph"): "901171ce05d33a9de2f7a97075be9aef731a7752ad4f17d0ff82b5cb6b699a85",  # pragma: allowlist secret
     ("g12-sci-s2", "6.2", "difference_magnitude_from_graph"): "7964f156b4e7f771d8e4d23d0338264786fa5242b4747022fc59526e63ea0d33",  # pragma: allowlist secret
     ("g12-sci-s2", "6.3", "angle_between_from_graph"): "acd00cf5d66b5f120f8f8eb9903ba4baa487357478887387c1de6589cf37795b",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "shaded_standard_area"): "ca2b72947dbdc8543a3bb8f2fd2582bc8eeee2f15d22d13c209be12178869bb8",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "shaded_standard_area_choice"): "d011ebe778efc4333db757eaf93a3ac1ee080315a5bc44fad6dc68a9a083e22a",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "units_shaded_area"): "75276bd2e2cc73b6f53c258fe83326afd52b3ba66f5923019b2cdb208ebb7e02",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "units_shaded_choice"): "bf2599229a99b695ffb96804683fc81e28b1a1669cf695fe635463fbf2b996ad",  # pragma: allowlist secret
 }  # fmt: skip
 
 # ورقة التظليل لـ Word: عشرة أسئلة بلا مفتاح، وعشرون بمفتاح (الجواب i % 4)

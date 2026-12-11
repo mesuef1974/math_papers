@@ -150,6 +150,11 @@ GATE = {
     (G12S2, "boat_resultant_from_graph"): SLIDE,
     (G12S2, "difference_magnitude_from_graph"): SLIDE,
     (G12S2, "angle_between_from_graph"): SLIDE,
+    # الثاني عشر ف2، الوحدة 8 (قرار المالك 2026-12-07): المساحة تحت المنحنى الطبيعي، السؤال فوق الرسم بسطرين على الأكثر
+    (G12S2, "shaded_standard_area"): SLIDE,
+    (G12S2, "shaded_standard_area_choice"): SLIDE,
+    (G12S2, "units_shaded_area"): SLIDE,
+    (G12S2, "units_shaded_choice"): SLIDE,
 }
 
 # الحصص التي تغيّرت بنودها منذ ما قبل فتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة. سبب كل سطر في

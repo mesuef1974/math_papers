@@ -2675,3 +2675,4 @@ from . import vector_graph_problems  # noqa: E402, F401, I001
 from . import complex_problems  # noqa: E402, F401, I001
 from . import complex_graph_problems  # noqa: E402, F401, I001
 from . import probability_problems  # noqa: E402, F401, I001
+from . import normal_graph_problems  # noqa: E402, F401, I001

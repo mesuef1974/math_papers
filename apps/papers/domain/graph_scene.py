@@ -29,7 +29,14 @@ def scene(
     extent: int, draw: Callable[[Graph], None], axis_names: tuple[str, str] | None = None
 ) -> dict[str, Any] | None:
     """الرسم بنافذة مربعة مقياسها واحد وباسمي المحورين إن وُجدا؛ None إن لم يتسع شيء أو لم يجد موضعًا لتسمية."""
-    graph = Graph(Window(-extent, extent, -extent, extent), label="", axis_names=axis_names)
+    return scene_in(Window(-extent, extent, -extent, extent), draw, axis_names)
+
+
+def scene_in(
+    window: Window, draw: Callable[[Graph], None], axis_names: tuple[str, str] | None = None
+) -> dict[str, Any] | None:
+    """الرسم بنافذة معطاة (غير مربعة كمنحنى كثافة التوزيع الطبيعي)؛ None إن لم يتسع شيء أو لم يجد موضعًا لتسمية."""
+    graph = Graph(window, label="", axis_names=axis_names)
     try:
         draw(graph)
         return graph.as_dict()
@@ -79,6 +86,42 @@ def drawn_check(
         "digits": digits,
         **{key: plain(v) for key, v in given.items()},
     }
+
+
+def option_problem(
+    plain: Callable[[Any], Any],
+    lesson: str,
+    stem: str,
+    shown: Sequence[tuple[str, Any]],
+    drawings: tuple[dict[str, Any], ...],
+    steps: tuple[str, ...],
+    level: str,
+    kind: str,
+    **given: Any,
+) -> Problem:
+    """«اختر الرسم الصحيح»: `shown[0]` الجواب (نوعه فارغ) والباقي مشتتات موسومة بنوع خطئها، ورسومها `drawings` الخيارات
+    بالترتيب نفسه؛ والفحص يحمل الخيارات ونص السؤال وما يذكره السؤال (`given`) ليقرأ الاختبار منها المعطيات.
+    المصدر الواحد لصيغ «اختر الرسم الصحيح» في ملفات الرسم كلها."""
+    from .generators import Problem, tagged_wrongs  # noqa: PLC0415 — generators يستورد صيغ الرسم في آخره فيدور الاستيراد
+
+    wrong, kinds = tagged_wrongs("graph:0", *((k, f"graph:{i}") for i, (k, _) in enumerate(shown) if i))
+    return Problem(
+        lesson,
+        stem,
+        "graph:0",
+        wrong,
+        steps,
+        level,
+        {
+            **drawn_check(plain, kind, shown[0][1], shown[1:]),
+            "stem": stem,
+            **{k: plain(v) for k, v in given.items()},
+            "options": list(drawings),
+        },
+        option_graphs=drawings,
+        wrong_kinds=kinds,
+        essay_ok=False,
+    )
 
 
 def finish(
