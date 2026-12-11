@@ -90,7 +90,7 @@ from .domain.strategies import (
     build_flow,
     load_library,
 )
-from .example_clips import merge_groups, piece_sizes
+from .example_clips import Piece, merge_groups, piece_sizes
 from .models import (
     ClassOutcomeRecord,
     DeckBuild,
@@ -959,7 +959,11 @@ def deck_key(prep: PeriodPrep, assets: Sequence[Asset]) -> str:
     """مفتاح عرض الحصة من فهرس الأصول وحده (تجزئة كل مقطع مخزَّنة معه) فلا تُقرأ الصور لمعرفة الحالة."""
 
     def digests(kind: str):
-        return ((a.number, a.part + 1, content_digest(a.sha256, a.cuts)) for a in assets if a.kind == kind)
+        return (
+            (a.number, a.part + 1, content_digest(a.sha256, a.cuts, a.cut_rule))
+            for a in assets
+            if a.kind == kind
+        )
 
     return deck_key_of(prep, digests(Asset.Kind.EXAMPLE), digests(Asset.Kind.PRACTICE))
 
@@ -980,6 +984,7 @@ def clips_of(assets: Sequence[Asset], storage: Storage | None = None) -> tuple[E
             part=a.part + 1,
             kind=a.kind,
             cuts=tuple(a.cuts or ()),
+            rule=a.cut_rule,
         )
         for a in assets
     )
@@ -999,15 +1004,15 @@ class PreparedPeriod:
     exercise_pages: Mapping[int, int] = field(default_factory=dict)  # تمارين الدرس كلها، ومنها المحذوفة
 
 
-def _example_clips(course: str) -> dict[str, dict[int, list[list[tuple[int, int]]]]] | None:
-    """لكل مثال مقاطعه (الأصل فتتماته بترتيبها)، ولكل مقطع أبعاد أجزائه بعد قصّه، من فهرس الأصول؛ None إن لم يُنشر للمقرر أصل بعد (فالمقطع معلَّق لا مفقود)."""
+def _example_clips(course: str) -> dict[str, dict[int, list[list[Piece]]]] | None:
+    """لكل مثال مقاطعه (الأصل فتتماته بترتيبها)، ولكل مقطع أجزاؤه بعد قصّه بقاعدته، من فهرس الأصول؛ None إن لم يُنشر للمقرر أصل بعد (فالمقطع معلَّق لا مفقود)."""
     rows = Asset.objects.filter(course__slug=course, kind=Asset.Kind.EXAMPLE).order_by("part")
     if not rows.exists():
         return None
-    clips: dict[str, dict[int, list[list[tuple[int, int]]]]] = {}
-    fields = ("lesson__code", "number", "width", "height", "cuts")
-    for code, number, width, height, cuts in rows.values_list(*fields):
-        clips.setdefault(code, {}).setdefault(number, []).append(piece_sizes(width, height, cuts))
+    clips: dict[str, dict[int, list[list[Piece]]]] = {}
+    fields = ("lesson__code", "number", "width", "height", "cuts", "cut_rule")
+    for code, number, width, height, cuts, rule in rows.values_list(*fields):
+        clips.setdefault(code, {}).setdefault(number, []).append(piece_sizes(width, height, cuts, rule))
     return clips
 
 

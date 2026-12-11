@@ -1,4 +1,5 @@
-"""دمج التتمة القصيرة: مقطع «تابع المثال» الذي لا يبلغ وحده حد S7 يُضمّ تحت صورة ما قبله فيُعرضان في شريحة واحدة.
+"""دمج التتمة القصيرة بالقاعدة الأولى (`LEGACY_CUT_RULE`، ما نُشر قبل خطوات 2026-12-11 حتى يُعاد قصّه): مقطع «تابع المثال»
+الذي لا يبلغ وحده حد S7 القديم يُضمّ تحت صورة ما قبله فيُعرضان في شريحة واحدة. ضمّ الخطوات في `test_clip_split.py`.
 
 الحالات الثلاث على ملف العرض نفسه (تتمة قصيرة تُدمج وتجتاز S7، تتمة طويلة تبقى شريحتها، مثال بلا تتمة لا يتغير)، وقارئ PNG
 الذي يضمّ الصور بلا مكتبة: مرشّحات الأسطر وأنواع الألوان، والناتج يُقرأ هنا بـzlib مباشرةً لا بالقارئ نفسه.
@@ -18,9 +19,10 @@ from apps.assets.tests.conftest import make_png
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.curriculum.models import Lesson
 from apps.planning import selectors, services
-from apps.planning.domain.deck import DeckError, ExampleClip
+from apps.planning.domain.deck import LEGACY_CUT_RULE, DeckError, ExampleClip
 from apps.planning.example_clips import (
     MERGE_GAP_SHARE,
+    Piece,
     merge_groups,
     merge_short_continuations,
     png_size,
@@ -162,7 +164,14 @@ def test_unreadable_png_is_a_loud_error_not_a_guess():
 
 
 def _clip(n: int, part: int, size: tuple[int, int], shade: int = 0) -> ExampleClip:
-    return ExampleClip(n=n, png=make_png(*size, shade=shade), width_px=size[0], height_px=size[1], part=part)
+    return ExampleClip(
+        n=n,
+        png=make_png(*size, shade=shade),
+        width_px=size[0],
+        height_px=size[1],
+        part=part,
+        rule=LEGACY_CUT_RULE,
+    )
 
 
 def test_short_alone_is_the_s7_height_rule_on_the_export_geometry():
@@ -170,8 +179,9 @@ def test_short_alone_is_the_s7_height_rule_on_the_export_geometry():
     for size in (FULL, SHORT, (1600, 431), (1600, 433), (4000, 300), (900, 1600)):
         assert short_alone(*size) == (fit(*size, cx, cy)[1] < MIN_CLIP_SHARE * cy), size
     assert short_alone(*SHORT) and not short_alone(*FULL)
-    assert merge_groups([FULL, SHORT, FULL, SHORT, SHORT]) == [[0, 1], [2, 3, 4]]
-    assert merge_groups([SHORT, FULL]) == [[0], [1]]  # الأصل القصير لا يلحق بشيء: يبقى لـS7
+    full, short = Piece(*FULL, LEGACY_CUT_RULE), Piece(*SHORT, LEGACY_CUT_RULE)
+    assert merge_groups([full, short, full, short, short]) == [[0, 1], [2, 3, 4]]
+    assert merge_groups([short, full]) == [[0], [1]]  # الأصل القصير لا يلحق بشيء: يبقى لـS7
 
 
 def test_short_continuation_is_stacked_under_the_previous_part():

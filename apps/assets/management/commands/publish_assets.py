@@ -24,5 +24,5 @@ class Command(BaseCommand):
         )
         for name in report.unmatched:
             self.stdout.write(f"  اسم لا يطابق النمط ولم يُنشر: {name}")
-        for name in report.uncut:
-            self.stdout.write(f"  طويل بلا فراغ آمن للقص (يُعرض كما هو): {name}")
+        for name in report.blocks:
+            self.stdout.write(f"  فيه كتلة بلا فراغ أبيض (تُعرض بارتفاع الشريحة لا بعرضها): {name}")

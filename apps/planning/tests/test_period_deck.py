@@ -15,6 +15,8 @@ from apps.papers.domain.item_bank import Item, Option
 from apps.planning.domain import deck as deck_module
 from apps.planning.domain.check_items import fits_slide, period_items
 from apps.planning.domain.deck import (
+    CUT_RULE,
+    LEGACY_CUT_RULE,
     DeckError,
     ExampleClip,
     PeriodSlide,
@@ -256,6 +258,27 @@ def test_s5_pace_warns(built):
     assert _fails(s5_pace(replace(deck, slides=deck.slides + extra), prep))
     assert _fails(s5_pace(_replace_slide(deck, "recall", minutes=0), prep))
     assert not s5_pace(deck, prep).blocking
+
+
+def _with_steps(deck, rule: int, steps: int = 30):
+    """العرض وبعد أول شريحة مثال `steps` شريحة خطوة تالية من مقطعه نفسه بالقاعدة `rule`."""
+    i = next(i for i, s in enumerate(deck.slides) if s.kind == "example" and s.clip is not None)
+    first = replace(deck.slides[i], clip=replace(deck.slides[i].clip, rule=rule))
+    tail = tuple(
+        replace(first, clip=replace(first.clip, part=first.clip.part + j)) for j in range(1, steps + 1)
+    )
+    return replace(deck, slides=(*deck.slides[:i], first, *tail, *deck.slides[i + 1 :]))
+
+
+@pytest.mark.django_db
+def test_s5_counts_the_steps_of_one_example_as_one_slide(built):
+    prep, _, _, deck = _middle(built)
+
+    def over(d) -> bool:
+        return any("شريحة والحد" in line for line in s5_pace(d, prep).details)
+
+    assert not over(_with_steps(deck, CUT_RULE))  # خطوات مقطع واحد: نقرات في شريحة المثال
+    assert over(_with_steps(deck, LEGACY_CUT_RULE))  # تتمات القاعدة الأولى شرائح تُعدّ
 
 
 @pytest.mark.django_db

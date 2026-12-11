@@ -4,31 +4,40 @@
 كل درس بأمثلته (`n`, `file`, `cont` = ملفات تتمة «تابع المثال n») وبجانبه ملفات PNG. هنا قراءة وتحقق فقط: لا نص من الكتاب
 ولا اختيار محتوى. الناقص لا يُخمَّن: مثال بلا ملف يُحذف، وملف مذكور غير موجود أو درس غير مفهرس خطأ.
 
-وفيه قسمة المقطع الطويل: ما زاد ارتفاعه على `MAX_ASPECT` من عرضه يُعرض ضيّقًا لا يُقرأ، فيُقص عند فراغ أبيض بين سطوره.
-مواضع القص تُحسب مرة عند النشر (`find_cuts`، تُخزَّن في `Asset.cuts`) ويقصّ العرض عندها.
+وفيه قسمة المثال خطواتٍ (قرار المالك 2026-12-11، `CUT_RULE`): كل خطوة تُعرض بعرض منطقتها كله (`fills_width`)، فيُقص المقطع
+عند فراغ أبيض بين سطوره؛ والصورة نفسها لا تُعدَّل. مواضع القص تُحسب مرة عند النشر (`find_cuts`، تُخزَّن في `Asset.cuts` مع
+قاعدتها `Asset.cut_rule`) ويقصّ العرض عندها.
 
-وفيه دمج التتمة القصيرة: مقطع «تابع المثال» الذي لا يبلغ وحده حد S7 يُضمّ تحت صورة ما قبله فيُعرضان في شريحة واحدة.
+وفيه ضمّ الأجزاء المتتالية: ما يسعه عرض المنطقة مكدَّسًا يُضمّ في PNG واحدة فيُعرض في شريحة واحدة. وما حُسب بالقاعدة الأولى
+(`LEGACY_CUT_RULE`) يُضمّ بها: التتمة التي لا تبلغ وحدها حد S7 القديم تلحق بما قبلها.
 """
 
 from __future__ import annotations
 
 import json
-import math
 import struct
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import NamedTuple
 
-from .domain.deck import DeckError, ExampleClip
+from .domain.deck import CUT_RULE, LEGACY_CUT_RULE, DeckError, ExampleClip
 from .png_stack import blank_rows, frame_columns, slice_png, stack_png
 from .pptx_checks import MIN_CLIP_SHARE
-from .pptx_export import CONTENT_BOX, fit
+from .pptx_export import CONTENT_BOX, STEP_MIN_PX, fills_width, fit, step_height
 
 INDEX_NAME = "index.json"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MERGE_GAP_SHARE = 0.015  # الفاصل الأبيض بين الجزأين المضمومين من عرض الصورة
-MAX_ASPECT = 1.13  # أقصى ارتفاع للشريحة من عرض مقطعها: أطول منه يشغل أقل من 40% من عرض منطقة المحتوى
 MIN_GAP_SHARE = 0.008  # أضيق فراغ يُقص عنده من عرض الصورة (أوسع من الفراغ بين أجزاء الرمز الواحد)
+
+
+class Piece(NamedTuple):
+    """جزء من مقطع بعد قصّه: أبعاده والقاعدة التي قُصّ بها (منها قرار ضمّه)."""
+
+    width: int
+    height: int
+    rule: int = CUT_RULE
 
 
 def png_size(png: bytes) -> tuple[int, int]:
@@ -70,65 +79,83 @@ def load_example_clips(root: str | Path, lesson: str) -> tuple[ExampleClip, ...]
     return tuple(sorted(clips, key=lambda c: (c.n, c.part)))
 
 
-# ---- دمج التتمة القصيرة بصورة ما قبلها ----
+# ---- قسمة المثال خطوات ----
 
 
-def short_alone(width_px: int, height_px: int) -> bool:
-    """المقطع الذي يحدّه عرض منطقة المحتوى فيقصر وحده عن حد S7 (`MIN_CLIP_SHARE` من ارتفاعها)، بهندسة التصدير نفسها."""
-    _, _, cx, cy = CONTENT_BOX
-    return fit(width_px, height_px, cx, cy)[1] < MIN_CLIP_SHARE * cy
-
-
-def _gaps(blank: Sequence[bool], least: int) -> list[int]:
-    """منتصف كل فراغ داخلي ارتفاعه `least` صفًّا فأكثر (هامشا الصورة العلوي والسفلي لا يُقص عندهما)."""
+def _gaps(blank: Sequence[bool], least: int) -> list[tuple[int, int]]:
+    """كل فراغ داخلي ارتفاعه `least` صفًّا فأكثر: (منتصفه، ارتفاعه). هامشا الصورة العلوي والسفلي لا يُقص عندهما."""
     out, start = [], None
     for y, white in enumerate(blank):
         if white:
             start = y if start is None else start
         else:
             if start and y - start >= least:
-                out.append((start + y) // 2)
+                out.append(((start + y) // 2, y - start))
             start = None
     return out
 
 
-def find_cuts(png: bytes) -> tuple[int, ...] | None:
-    """صفوف قص المقطع الطويل: () لا يحتاج قصًّا، وNone طويل بلا فراغ آمن (يبقى كما هو ويُبلَّغ).
+def _plan(gaps: Sequence[tuple[int, int]], height: int, tallest: int) -> list[int]:
+    """مواضع القص من الفراغات بأقل عدد من الخطوات كل منها حتى `tallest`، ثم عند أوسع الفراغات (أضيق فراغ يُقص عنده أوسع ما
+    يمكن، فيُقص بين الفقرات والخطوات قبل ما بين سطري فقرة)، ثم بأكبر مجموع لها. ما بين فراغين متتاليين لا يُقص أبدًا: الكتلة
+    الأطول من `tallest` بلا فراغ فيها (رسم أو جدول) خطوة واحدة وحدها.
 
-    كل جزء بين حد القِصَر (S7) و`MAX_ASPECT`، وأقرب الفراغات إلى القسمة المتساوية. وحين لا يجد فراغًا يعيد المحاولة
-    متجاهلًا أعمدة الإطار الدائمة (`frame_columns`)؛ ما تقصه المحاولة الأولى لا يمرّ بها."""
+    برمجة ديناميكية على المواضع (البداية والفراغات والنهاية): لكل موضع أفضل (عدد الخطوات، -أضيق فراغ، -مجموع الفراغات)."""
+    edges = [(0, 0), *gaps, (height, 0)]
+    last = len(edges) - 1
+    unbounded = height + 1  # أضيق فراغ قبل أي قص
+    best: list[tuple[int, int, int]] = [(0, -unbounded, 0)] + [(0, 0, 0)] * last
+    back = [0] * len(edges)
+    for j in range(1, len(edges)):
+        y, size = edges[j]
+        size = unbounded if j == last else size
+        options = []
+        for i in range(j - 1, -1, -1):
+            if i < j - 1 and y - edges[i][0] > tallest:
+                break
+            pieces, narrow, total = best[i]
+            options.append(((pieces + 1, -min(-narrow, size), total - (0 if j == last else size)), i))
+        best[j], back[j] = min(options)
+    cuts, j = [], back[last]
+    while j:
+        cuts.append(edges[j][0])
+        j = back[j]
+    return cuts[::-1]
+
+
+def _worst(width: int, height: int, cuts: Sequence[int]) -> int:
+    """ارتفاع أطول كتلة لا تُعرض بعرض منطقة الخطوة (0 بلا كتلة)."""
+    return max((h for w, h, _ in piece_sizes(width, height, cuts) if not fills_width(w, h)), default=0)
+
+
+def find_cuts(png: bytes) -> tuple[int, ...]:
+    """صفوف قص المقطع خطواتٍ كل منها بعرض منطقة الخطوة (`step_height`): () لا يحتاج قصًّا.
+
+    والكتلة الأطول من ذلك بلا فراغ أبيض فيها (رسم أو جدول) خطوة واحدة تُعرض بارتفاع المنطقة (`blocks`). وحين تبقى كتلة يعيد
+    المحاولة متجاهلًا أعمدة الإطار الدائمة (`frame_columns`)، ويأخذها إن قصّرت أطول كتلة."""
     width, height = png_size(png)
-    if height <= math.floor(MAX_ASPECT * width):
+    tallest = step_height(width)
+    if height <= tallest:
         return ()
-    cuts = _cuts_at(blank_rows(png), width, height)
-    if cuts is None and (frame := frame_columns(png)):
-        cuts = _cuts_at(blank_rows(png, skip=frame), width, height)
-    return cuts
-
-
-def _cuts_at(blank: Sequence[bool], width: int, height: int) -> tuple[int, ...] | None:
-    """مواضع قص المقطع الطويل من صفوفه البيضاء، أو None إن لم يكفِ فراغها."""
-    tallest = math.floor(MAX_ASPECT * width)
-    _, _, box_cx, box_cy = CONTENT_BOX
-    shortest = math.ceil(MIN_CLIP_SHARE * box_cy / box_cx * width)
-    gaps = _gaps(blank, max(2, round(MIN_GAP_SHARE * width)))
-    cuts: list[int] = []
-    top = 0
-    while height - top > tallest:
-        rest = height - top
-        target = top + rest / math.ceil(rest / tallest)
-        fits = [y for y in gaps if shortest <= y - top <= tallest and height - y >= shortest]
-        if not fits:
-            return None
-        top = min(fits, key=lambda y: abs(y - target))
-        cuts.append(top)
+    least = max(2, round(MIN_GAP_SHARE * width))
+    cuts = _plan(_gaps(blank_rows(png), least), height, tallest)
+    worst = _worst(width, height, cuts)
+    if worst and (frame := frame_columns(png)):
+        framed = _plan(_gaps(blank_rows(png, skip=frame), least), height, tallest)
+        if _worst(width, height, framed) < worst:
+            cuts = framed
     return tuple(cuts)
 
 
-def piece_sizes(width: int, height: int, cuts: Sequence[int] | None) -> list[tuple[int, int]]:
-    """أبعاد أجزاء المقطع من أبعاده ومواضع قصه (من الفهرس بلا قراءة صور)."""
+def piece_sizes(width: int, height: int, cuts: Sequence[int] | None, rule: int = CUT_RULE) -> list[Piece]:
+    """أجزاء المقطع من أبعاده ومواضع قصه وقاعدتها (من الفهرس بلا قراءة صور)."""
     edges = [0, *(cuts or ()), height]
-    return [(width, b - a) for a, b in zip(edges, edges[1:], strict=False)]
+    return [Piece(width, b - a, rule) for a, b in zip(edges, edges[1:], strict=False)]
+
+
+def blocks(width: int, height: int, cuts: Sequence[int] | None) -> int:
+    """أجزاء المقطع التي لا تُعرض بعرض منطقة الخطوة: كتل بلا فراغ أبيض يُقص عنده (يُبلَّغ عنها عند النشر)."""
+    return sum(not fills_width(w, h) for w, h, _ in piece_sizes(width, height, cuts))
 
 
 def _split(clip: ExampleClip) -> list[ExampleClip]:
@@ -140,13 +167,51 @@ def _split(clip: ExampleClip) -> list[ExampleClip]:
     ]
 
 
-def merge_groups(sizes: Sequence[tuple[int, int]]) -> list[list[int]]:
-    """أجزاء المثال (أبعادها بترتيبها) مجموعاتٍ كل منها شريحة: التتمة القصيرة وحدها تلحق بما قبلها، والأصل لا يلحق بشيء.
+# ---- ضمّ الأجزاء المتتالية ----
 
-    مصدر واحد للقرار: منه عدد شرائح المثال في التحضير (من أبعاد فهرس الأصول بلا قراءة صور) والدمج نفسه."""
+
+def short_alone(width_px: int, height_px: int) -> bool:
+    """القاعدة الأولى: المقطع الذي يحدّه عرض منطقة المحتوى فيقصر وحده عن حد S7 القديم (`MIN_CLIP_SHARE` من ارتفاعها)."""
+    _, _, cx, cy = CONTENT_BOX
+    return fit(width_px, height_px, cx, cy)[1] < MIN_CLIP_SHARE * cy
+
+
+def stack_gap(width: int) -> int:
+    """الفاصل الأبيض بين جزأين مضمومين، من عرض الصورة المضمومة."""
+    return max(1, round(width * MERGE_GAP_SHARE))
+
+
+def stacked(pieces: Sequence[Piece], width: int = 0) -> tuple[int, int]:
+    """أبعاد الأجزاء مضمومة بترتيبها (`stack_png`): أعرضها (أو `width` إن زاد)، ومجموع ارتفاعاتها وفواصلها."""
+    width = max(width, *(p.width for p in pieces))
+    return width, sum(p.height for p in pieces) + (len(pieces) - 1) * stack_gap(width)
+
+
+def shown_width(width: int, example_width: int) -> int:
+    """عرض شريحة الخطوة بالقاعدة الجديدة: عرض صورتها، إلا الأضيق من `STEP_MIN_PX` (لا تبلغ دقة S7 بعرض منطقتها، كسطر تتمة ضيق)
+    فتُوسَّع ببياض إلى أعرض أجزاء مثالها فتُعرض بمقياسه."""
+    return width if width >= STEP_MIN_PX else max(width, example_width)
+
+
+def _joins(group: Sequence[Piece], piece: Piece, example_width: int) -> bool:
+    if any(p.rule != piece.rule for p in group):
+        return False
+    if piece.rule == LEGACY_CUT_RULE:
+        return short_alone(piece.width, piece.height)
+    members = [*group, piece]
+    return fills_width(*stacked(members, shown_width(max(p.width for p in members), example_width)))
+
+
+def merge_groups(pieces: Sequence[Piece]) -> list[list[int]]:
+    """أجزاء المثال بترتيبها مجموعاتٍ كل منها شريحة: الجزء يلحق بما قبله ما دامت المجموعة مضمومةً (بعرضها المعروض
+    `shown_width`) تُعرض بعرض منطقة الخطوة، وبالقاعدة الأولى تلحق التتمة القصيرة وحدها. الأول لا يلحق بشيء، ولا تُضمّ أجزاء
+    قاعدتين. `pieces` أجزاء المثال كلها، فمنها عرضه.
+
+    مصدر واحد للقرار: منه عدد شرائح المثال في التحضير (من أبعاد فهرس الأصول بلا قراءة صور) والضمّ نفسه."""
+    example_width = max((p.width for p in pieces), default=0)
     groups: list[list[int]] = []
-    for i, (width, height) in enumerate(sizes):
-        if groups and short_alone(width, height):
+    for i, piece in enumerate(pieces):
+        if groups and _joins([pieces[j] for j in groups[-1]], piece, example_width):
             groups[-1].append(i)
         else:
             groups.append([i])
@@ -154,18 +219,26 @@ def merge_groups(sizes: Sequence[tuple[int, int]]) -> list[list[int]]:
 
 
 def merge_short_continuations(clips: Sequence[ExampleClip]) -> tuple[ExampleClip, ...]:
-    """مقاطع العرض من مقاطع المصدر: الطويل يُقص عند `cuts`، ثم تتمة «تابع المثال» التي لا تبلغ حد S7 وحدها تُضمّ تحت صورة ما قبلها من المثال نفسه في
-    PNG واحدة (بلا إعادة تحجيم، وبينهما فاصل أبيض) فتصير شريحة واحدة، والأجزاء تُرقَّم متصلة. ما لا دمج فيه يعود كما هو."""
+    """مقاطع العرض من مقاطع المصدر: كل مقطع يُقص عند `cuts`، ثم الأجزاء التي يضمّها `merge_groups` تُكدَّس من المثال نفسه في
+    PNG واحدة (بلا إعادة تحجيم، وبينها فاصل أبيض) فتصير شريحة واحدة، والأجزاء تُرقَّم متصلة؛ والخطوة الأضيق من أن تُعرض بعرض
+    منطقتها تُوسَّع ببياض إلى عرض مثالها (`shown_width`). ما لا ضمّ فيه ولا توسيع يعود كما هو."""
     out: list[ExampleClip] = []
     for kind, n in sorted({(c.kind, c.n) for c in clips}):
         source = sorted((c for c in clips if c.kind == kind and c.n == n), key=lambda c: c.part)
         mine = [piece for clip in source for piece in _split(clip)]
-        for part, group in enumerate(merge_groups([(c.width_px, c.height_px) for c in mine]), start=1):
+        sizes = [Piece(c.width_px, c.height_px, c.rule) for c in mine]
+        example_width = max(c.width_px for c in mine)
+        for part, group in enumerate(merge_groups(sizes), start=1):
             members = [mine[i] for i in group]
-            if len(members) == 1:
+            widest = max(c.width_px for c in members)
+            target = widest if members[0].rule == LEGACY_CUT_RULE else shown_width(widest, example_width)
+            if len(members) == 1 and target == widest:
                 out.append(members[0] if members[0].part == part else replace(members[0], part=part))
                 continue
-            gap = max(1, round(max(c.width_px for c in members) * MERGE_GAP_SHARE))
-            png, width, height = stack_png([c.png for c in members], gap)
-            out.append(ExampleClip(n=n, png=png, width_px=width, height_px=height, part=part, kind=kind))
+            png, width, height = stack_png([c.png for c in members], stack_gap(target), target)
+            out.append(
+                ExampleClip(
+                    n=n, png=png, width_px=width, height_px=height, part=part, kind=kind, rule=members[0].rule
+                )
+            )
     return tuple(out)

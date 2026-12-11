@@ -22,12 +22,13 @@ from apps.papers.word.graph_png import render_graph
 from apps.papers.word.omml import M_NS, MATH_FONT, W_NS, WORD_RUN_PROPS, to_omml
 
 from .domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS, OPTION_LETTERS
-from .domain.deck import MINUTES_BADGE, STAGE_SHORT, PeriodDeck, PeriodSlide
+from .domain.deck import LEGACY_CUT_RULE, MINUTES_BADGE, STAGE_SHORT, PeriodDeck, PeriodSlide
 from .domain.graph_alt import graph_alt
 from .domain.slide_math import display, segments
 
 WIDTH, HEIGHT = 12192000, 6858000  # 13.333in × 7.5in
 EMU_PER_INCH = 914400
+MIN_CLIP_DPI = 150  # دقة المقطع الدنيا بملء الشاشة (S7)
 EMU_PER_CM = 360000
 TEXT_INSET = 91440  # حاشية مربع النص يمينًا ويسارًا
 BULLET_MARGIN = 457200  # هامش فقرة النقطة من بدايتها
@@ -55,6 +56,11 @@ BADGE_W = 1200000
 # منطقة المحتوى بين شريط العنوان والتذييل: فيها النقاط ومقطع المثال (S7 يقيس المقطع بها)
 CONTENT_BOX = (MARGIN, BAR_H + 200000, WIDTH - 2 * MARGIN, FOOT_Y - 150000 - (BAR_H + 200000))
 CLIP_PREFIX = "مقطع"  # اسم شكل صورة المثال، يميّزه عن الشعار في الفحص
+# شريحة خطوة من مثال الكتاب (قرار المالك 2026-12-11): شريط أرق فيه العنوان ودقائق المرحلة في سطر واحد بلا صف المراحل، ومنطقة
+# أطول تُعرض فيها الخطوة بعرضها كله. منها وحدها يُحسب القص والضمّ وحد S7 (`fills_width` و`step_height`).
+STEP_BAR_H = 600000
+STEP_BOX = (MARGIN, STEP_BAR_H + 150000, WIDTH - 2 * MARGIN, FOOT_Y - 150000 - (STEP_BAR_H + 150000))
+STEP_PREFIX = CLIP_PREFIX + " خطوة"  # اسم صورة الخطوة: S7 يقيسها بعرض منطقتها لا بارتفاعها
 GRAPH_PREFIX = "رسم"  # اسم شكل صورة رسم البند (S16)
 GRAPH_GAP = 200000  # الفراغ بين نص البند وصورة رسمه
 OPTIONS_STEM_H = 1100000  # سطرا السؤال فوق شبكة الخيارات الرسومية
@@ -86,6 +92,27 @@ def layout_of(slide: PeriodSlide) -> int:
     if slide.kind == "title":
         return 1
     return 3 if slide.clip is not None else 2
+
+
+def fills_width(width_px: int, height_px: int) -> bool:
+    """الصورة تُعرض في منطقة الخطوة بعرضها كله (يحدّها العرض لا الارتفاع)، بحساب صحيح يطابق `fit`."""
+    _, _, cx, cy = STEP_BOX
+    return height_px * cx <= width_px * cy
+
+
+# أضيق خطوة تبلغ بعرض منطقتها `MIN_CLIP_DPI`: الأضيق منها تُعرض بمقياس مثالها (`example_clips.shown_width`)
+STEP_MIN_PX = -(-STEP_BOX[2] * MIN_CLIP_DPI // EMU_PER_INCH)
+
+
+def step_height(width_px: int) -> int:
+    """أطول خطوة تُعرض بعرض منطقتها كله لمقطع عرضه `width_px`."""
+    _, _, cx, cy = STEP_BOX
+    return width_px * cy // cx
+
+
+def is_step(slide: PeriodSlide) -> bool:
+    """شريحة مقطع بالقاعدة الجديدة؛ ما حُسب قصّه بالقاعدة الأولى يُعرض بتخطيطه القديم حتى يُعاد قصّه."""
+    return slide.clip is not None and slide.clip.rule != LEGACY_CUT_RULE
 
 
 def fit(width_px: float, height_px: float, box_cx: int, box_cy: int) -> tuple[int, int]:
@@ -311,11 +338,16 @@ def _stage_strip(c: _Canvas, slide: PeriodSlide, phases: tuple[str, ...]) -> Non
         )
         if current:
             c.rect(sx + seg // 6, BAR_H - 40000, seg - seg // 3, 30000, GOLD)
+    _minutes_badge(c, slide, TITLE_H)
+
+
+def _minutes_badge(c: _Canvas, slide: PeriodSlide, height: int) -> None:
+    """شارة دقائق المرحلة على يسار العنوان بارتفاع سطره."""
     c.text(
-        x,
+        CONTENT_BOX[0],
         0,
         BADGE_W,
-        TITLE_H,
+        height,
         [
             _para(
                 isolate_number_ranges(MINUTES_BADGE.format(minutes=slide.minutes)),
@@ -409,22 +441,29 @@ def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), sc
         _cover_brand(c, school)
         _brand_footer(c)
         return c
-    c.rect(0, 0, WIDTH, BAR_H, BRAND)
+    step = is_step(slide)
+    bar = STEP_BAR_H if step else BAR_H
+    c.rect(0, 0, WIDTH, bar, BRAND)
     staged = bool(phases) and slide.phase in phases
+    strip = staged and not step  # صف المراحل يغيب عن شرائح الخطوات وحدها
     c.text(
         MARGIN + (BADGE_W if staged else 0),
         0,
         cx - (BADGE_W if staged else 0),
-        TITLE_H if staged else BAR_H,
+        TITLE_H if strip else bar,
         [_para(slide.title, slide.title_pt, WHITE, bold=True, font=TITLE_FONT)],
         anchor="ctr",
         name="عنوان",
     )
-    if staged:
+    if strip:
         _stage_strip(c, slide, phases)
+    elif staged:
+        _minutes_badge(c, slide, bar)
     if slide.clip is not None:
+        x, y, cx, cy = STEP_BOX if step else CONTENT_BOX
         w, h = fit(slide.clip.width_px, slide.clip.height_px, cx, cy)
-        c.picture(slide.clip.png, x + (cx - w) // 2, y + (cy - h) // 2, w, h, slide.alt, name=CLIP_PREFIX)
+        name = STEP_PREFIX if step else CLIP_PREFIX
+        c.picture(slide.clip.png, x + (cx - w) // 2, y + (cy - h) // 2, w, h, slide.alt, name=name)
     elif slide.option_graphs:
         _option_grid(c, slide)
     elif slide.given_graph:
