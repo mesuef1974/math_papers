@@ -57,7 +57,11 @@ async function logout() {
 <template>
   <SplashScreen v-if="!auth.checked" class="no-print" />
   <!-- المسجَّل: هيكل التطبيق من screens/app-light وmobile في دليل الهوية (شريط جانبي، وتبويب سفلي في الجوال) -->
-  <div v-if="auth.user" class="shell">
+  <!-- وضع الحصة (meta.bare): الصفحة وحدها بملء النافذة بلا شريط ولا تبويب ولا تذييل يبقى قابلًا للتركيز خلفها -->
+  <main v-if="auth.user && route.meta.bare" class="page-bare">
+    <RouterView />
+  </main>
+  <div v-else-if="auth.user" class="shell">
     <aside class="sidebar no-print">
       <RouterLink class="sidebar-brand" to="/" :aria-label="store.siteTitle">
         <BrandLockup :height="36" />

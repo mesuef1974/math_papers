@@ -118,6 +118,22 @@ const others = computed(
   () => sheet.value?.checks.filter((c) => c.kind !== "blocking") ?? [],
 );
 
+// وضع الحصة للشعبة المختارة: ملء الشاشة يُطلب في الضغطة نفسها (يشترطها المتصفح) ويبقى بعد التنقّل، ورفضه لا يمنع
+// الصفحة التي تملأ النافذة على كل حال.
+async function startRun() {
+  if (!sheet.value) return;
+  await document.documentElement.requestFullscreen?.().catch(() => undefined);
+  await router.push({
+    name: "lesson-run",
+    query: {
+      course: sheet.value.course,
+      lesson: sheet.value.lesson,
+      k: String(sheet.value.k),
+      section: preps.section,
+    },
+  });
+}
+
 async function openSelected() {
   const [lesson, k] = selected.value.split("/");
   if (!lesson || !k) return;
@@ -217,6 +233,16 @@ watch(selected, (value, previous) => {
         >
       </a>
     </form>
+    <p v-if="sheet && isLesson && preps.section" class="run-entry">
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-test="start-run"
+        @click="startRun"
+      >
+        ابدأ الحصة للشعبة <bdi>{{ preps.section }}</bdi>
+      </button>
+    </p>
     <WarmupPanel
       v-if="sheet && isLesson && preps.section"
       :course="sheet.course"
@@ -524,6 +550,9 @@ watch(selected, (value, previous) => {
 </template>
 
 <style scoped>
+.run-entry {
+  margin: 0;
+}
 .term {
   display: inline-block;
   margin-inline-end: 1rem;
