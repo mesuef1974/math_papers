@@ -90,7 +90,7 @@ PINS = {
     "g12-sci-s2/6.2/boat_resultant_from_graph": "bc2aedc7f5fdc5d1",  # pragma: allowlist secret
     "g12-sci-s2/6.2/difference_magnitude_from_graph": "a39650dd745f2a64",  # pragma: allowlist secret
     "g12-sci-s2/6.3/angle_between_from_graph": "65a9db4dca039434",  # pragma: allowlist secret
-    "g12-sci-s2/8.4/shaded_standard_area": "212ec1dd845d76c0",  # pragma: allowlist secret
+    "g12-sci-s2/8.4/shaded_standard_area": "642b033f7d847f85",  # pragma: allowlist secret
     "g12-sci-s2/8.4/shaded_standard_area_choice": "9d72de5ba92f3e64",  # pragma: allowlist secret
     "g12-sci-s2/8.4/units_shaded_area": "6a0d90d0ad630e98",  # pragma: allowlist secret
     "g12-sci-s2/8.4/units_shaded_choice": "3d8db9553f0c3728",  # pragma: allowlist secret

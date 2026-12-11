@@ -99,7 +99,7 @@ PINS = {
     ("g12-sci-s2", "6.2", "boat_resultant_from_graph"): "901171ce05d33a9de2f7a97075be9aef731a7752ad4f17d0ff82b5cb6b699a85",  # pragma: allowlist secret
     ("g12-sci-s2", "6.2", "difference_magnitude_from_graph"): "7964f156b4e7f771d8e4d23d0338264786fa5242b4747022fc59526e63ea0d33",  # pragma: allowlist secret
     ("g12-sci-s2", "6.3", "angle_between_from_graph"): "acd00cf5d66b5f120f8f8eb9903ba4baa487357478887387c1de6589cf37795b",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "shaded_standard_area"): "678e580e1c5a5e54b7a2b4a0bec1e5f6b4e57527ab2f60330db84de086f09ef3",  # pragma: allowlist secret
+    ("g12-sci-s2", "8.4", "shaded_standard_area"): "8618e2ffd0e425a402cb49ff15ae3f9471fcd6acad3cbe20e1e3ed5d0cb904b7",  # pragma: allowlist secret
     ("g12-sci-s2", "8.4", "shaded_standard_area_choice"): "2404e27ba7d5df08f4d6461e6f0e8826f0abc31f9e7d80a9e9573b45451908dd",  # pragma: allowlist secret
     ("g12-sci-s2", "8.4", "units_shaded_area"): "626a70b92b5b4057793f28558e4d77a5be6639bc068f2edfe0bb3ca02db44117",  # pragma: allowlist secret
     ("g12-sci-s2", "8.4", "units_shaded_choice"): "2d9956b3e1458fd6261180b0c21431e5515bc0f87dab9b79b38ee9747e19238f",  # pragma: allowlist secret

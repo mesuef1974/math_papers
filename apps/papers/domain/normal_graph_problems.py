@@ -176,21 +176,24 @@ def _cases(points: tuple[F, ...]) -> tuple[tuple[str, Regions, tuple[F, ...]], .
     return tuple(case for case in found if legible(case[1]))
 
 
-def _region(*bounds: int) -> Regions:
-    return ((F(bounds[0]), F(bounds[1])),)
-
-
-# مناطق مساحتها قرب 0.5 أو 1 فمشتتات الجدول فيها تتلاصق (أقل من `TABLE_UNITS` من الجواب أو من بعضها) أو تخرج من
-# [0.001, 0.999]: لا ثلاثة مشتتات مقروءة لها (ولا يحلّها مشتتّ آخر دون تكلّف)، فتُحذف من صيغتي الرسم المعطى بجوابه من
-# الجدول لا من صيغتي الخيارات (مشتتاتهما مناطق لا أعداد)
-NO_TABLE_DISTRACTORS = frozenset(
-    _region(*b) for b in ((-4, 0), (-4, 3), (-3, 0), (-3, 3), (-3, 4), (0, 3), (0, 4))
-)
-UNITS_NO_DISTRACTORS = frozenset(
-    _region(*b) for b in ((-3, 0), (0, 3))
-)  # الفترتان من هذه بحدّ صفر: السبب نفسه
-GIVEN_CASES = tuple(case for case in _cases(POINTS) if case[1] not in NO_TABLE_DISTRACTORS)
+# فترتا المثال 4 بحدّ صفر ومساحتهما 0.4987: مشتتات الجدول فيها تتلاصق (أقل من `TABLE_UNITS` من الجواب أو من بعضها)
+# أو تخرج من [0.001, 0.999]، ودرجتاهما محسوبتان من المعطيات لا مقروءتان من الرسم فلا يصلح لهما مشتتّ قراءة الرسم
+UNITS_NO_DISTRACTORS = frozenset((((F(-3), F(0)),), ((F(0), F(3)),)))
+GIVEN_CASES = _cases(POINTS)
 CHOICE_CASES = tuple((case, regions) for case, regions, _ in _cases(NONZERO))
+# نصف المنحنى والفترة الوسطى مساحات من الوسط: مشتتّ مقروء للجواب القريب من 1 أو من حافة النافذة
+HALVES = [("concept", ((-EDGE, F(0)),)), ("concept", ((F(0), EDGE),)), ("concept", ((F(-1), F(1)),))]
+
+
+def misread(regions: Regions, marks: tuple[F, ...]) -> list[tuple[str, F | None]]:
+    """احتمال المنطقة إن قُرئت نقطة معلَّمة على الرسم العدد الصحيح المجاور لها: لكل نقطة وجهة، أو None إن خرجت
+    المنطقة عن النافذة أو انطبق حدّاها."""
+    found: list[tuple[str, F | None]] = []
+    for mark in marks:
+        for step in (-1, 1):
+            moved = clean(tuple(tuple(mark + step if z == mark else z for z in region) for region in regions))
+            found.append(("nearby", mass(moved) if moved else None))
+    return found
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -211,6 +214,7 @@ def shaded_standard_area(rng: random.Random) -> Problem:
                 ("sign", cum(high) - cum(-low)),
                 ("formula", cum(high) + cum(low)),
                 ("nearby", cum(up) - cum(low) if (up := near_row(high, F(1, 10))) is not None else None),
+                ("concept", cum(high) - F(1, 2)),  # المساحة من الوسط إلى الحد الأعلى
             ]
         elif case == "right":
             pool = [
@@ -226,10 +230,8 @@ def shaded_standard_area(rng: random.Random) -> Problem:
                 ("sign", cum(-high)),
                 ("nearby", cum(up) if (up := near_row(high, F(1, 10))) is not None else None),
             ]
-        # المساحة كلها على جانب الوسط (نصف المنحنى) مشتتّ للمناطق التي تقارب مساحتها 1 أو تحدّها الصفر
-        pool.append(("coefficient", F(1, 2)))
-        if case != "right":
-            pool.append(("concept" if case == "between" else "formula", abs(cum(high) - F(1, 2))))
+        # الجواب القريب من 0.5 أو 1 (منطقة بحدّ صفر أو بحدّ ±3) تتلاصق فيه مشتتات الجدول: قراءة النقطة المجاورة تبقى
+        pool += misread(regions, marks)
         found, drawn = z_pick(value, pool), shade(regions, marks)
         return (case, regions, found, drawn) if found and drawn else None
 
@@ -296,9 +298,7 @@ def shaded_standard_area_choice(rng: random.Random) -> Problem:
                 ("concept", ((F(0), high),) if high > 0 else ((low, F(0)),)),
                 ("nearby", ((low, high + 1),)),
             ]
-        # الجواب القريب من 1 (أو من حافة النافذة) لا يتسع له مشتتّ مقروء من الأربعة: نصف المنحنى مساحة من الوسط
-        pool += [("concept", ((-EDGE, F(0)),)), ("concept", ((F(0), EDGE),)), ("concept", ((F(-1), F(1)),))]
-        built = options_of(answer, alternatives(rng, answer, pool))
+        built = options_of(answer, alternatives(rng, answer, [*pool, *HALVES]))
         return (answer, *built) if built else None
 
     answer, shown, drawings = retry(build)
@@ -383,14 +383,14 @@ def units_shaded_area(rng: random.Random) -> Problem:
                 ("sign", 1 - (cum(zb) - cum(-za))),
                 # المساحة من الوسط إلى حدّ واحد: تبقى للذيلين المتناظرين مشتتّ يخالف الجواب
                 ("concept", cum(zb) - F(1, 2)),
-                ("coefficient", F(1, 2) - cum(za)),
+                ("concept", F(1, 2) - cum(za)),
             ]
         else:
             regions = ((za, zb),)
             if not legible(regions) or regions in UNITS_NO_DISTRACTORS:
                 return None
             pool = between_pool(za, zb, inside, variance_z(F(da), s), variance_z(F(db), s))
-            pool += [("concept", cum(zb) - F(1, 2)), ("formula", F(1, 2) - cum(za))]
+            pool += [("concept", cum(zb) - F(1, 2)), ("concept", F(1, 2) - cum(za))]
         drawn = shade(regions, (za, zb))
         picked = z_pick(mass(regions), pool)
         return (setting, tails, za, zb, inside, picked, drawn) if picked and drawn else None
@@ -414,6 +414,32 @@ def units_shaded_area(rng: random.Random) -> Problem:
     )
 
 
+def unit_option_pool(tails: bool, za: F, zb: F, s: int) -> list[tuple[str, Regions]]:
+    """مشتتات «اختر الشكل» للمثال 4 بأنواعها: الذيلان (`tails`) أو الفترة بين `za` و`zb`، والانحراف المعياري `s`.
+    المصدر الواحد للمولّد ولاختبار أن كل نوع مدرج في كل فرع يظهر."""
+    low, high = half_up(za / s, 2), half_up(zb / s, 2)  # التقسيم على التباين بدل الانحراف المعياري
+    if tails:
+        pool = [
+            ("direction", ((za, zb),)),
+            # القيمتان بالوحدة الكبرى بلا توحيد: درجتاهما دون -4 فالمظلَّل المنحنى كله (وفي الفترة منطقة فارغة لا تُرسم)
+            ("coefficient", ((-EDGE, EDGE),)),
+            ("partial", ((-EDGE, za),)),
+            ("sign", ((-EDGE, za), (-zb, EDGE))),
+            ("sign", ((-EDGE, -za), (zb, EDGE))),
+            ("formula", ((-EDGE, -zb), (zb, EDGE))),
+            ("square", ((-EDGE, low), (high, EDGE))),
+        ]
+    else:
+        pool = [
+            ("partial", ((-EDGE, zb),)),
+            ("direction", ((-EDGE, za), (zb, EDGE))),
+            ("sign", ((min(-za, zb), max(-za, zb)),)),
+            ("square", ((low, high),)),
+            ("nearby", ((za, zb + 1),)),
+        ]
+    return [*pool, *HALVES]
+
+
 @unit8("8.4", example=4)
 def units_shaded_choice(rng: random.Random) -> Problem:
     """اختر الرسم الصحيح للمساحة المطلوبة (فترة أو ذيلان) بعد توحيد الوحدات والتحويل إلى درجتين معياريتين."""
@@ -423,36 +449,11 @@ def units_shaded_choice(rng: random.Random) -> Problem:
         if found is None:
             return None
         setting, za, zb = found
-        s = setting[5]
         tails = rng.random() < 0.5
-        low, high = half_up(za / s, 2), half_up(zb / s, 2)  # التقسيم على التباين بدل الانحراف المعياري
-        if tails:
-            answer = ((-EDGE, za), (zb, EDGE))
-            if not legible(answer):
-                return None
-            pool = [
-                ("direction", ((za, zb),)),
-                # القيمتان بالوحدة الكبرى بلا توحيد: درجتاهما دون -4 فالمظلَّل المنحنى كله (وفي الفترة منطقة فارغة لا تُرسم)
-                ("coefficient", ((-EDGE, EDGE),)),
-                ("partial", ((-EDGE, za),)),
-                ("sign", ((-EDGE, za), (-zb, EDGE))),
-                ("sign", ((-EDGE, -za), (zb, EDGE))),
-                ("formula", ((-EDGE, -zb), (zb, EDGE))),
-                ("square", ((-EDGE, low), (high, EDGE))),
-            ]
-        else:
-            answer = ((za, zb),)
-            if not legible(answer):
-                return None
-            pool = [
-                ("partial", ((-EDGE, zb),)),
-                ("direction", ((-EDGE, za), (zb, EDGE))),
-                ("sign", ((min(-za, zb), max(-za, zb)),)),
-                ("square", ((low, high),)),
-                ("nearby", ((za, zb + 1),)),
-            ]
-        pool += [("concept", ((-EDGE, F(0)),)), ("concept", ((F(0), EDGE),)), ("concept", ((F(-1), F(1)),))]
-        built = options_of(answer, alternatives(rng, answer, pool))
+        answer = ((-EDGE, za), (zb, EDGE)) if tails else ((za, zb),)
+        if not legible(answer):
+            return None
+        built = options_of(answer, alternatives(rng, answer, unit_option_pool(tails, za, zb, setting[5])))
         return (setting, tails, za, zb, *built) if built else None
 
     setting, tails, za, zb, shown, drawings = retry(build)

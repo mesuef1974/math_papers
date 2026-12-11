@@ -54,16 +54,17 @@ from apps.papers.domain.normal_graph_problems import (
     CHOICE_CASES,
     GIVEN_CASES,
     MIN_WIDTH,
-    NO_TABLE_DISTRACTORS,
     UNITS_NO_DISTRACTORS,
     legible,
     shade,
     shaded_standard_area,
     shaded_standard_area_choice,
+    unit_option_pool,
     units_shaded_area,
     units_shaded_choice,
 )
 from apps.papers.domain.normal_graph_problems import POINTS as NORMAL_POINTS
+from apps.papers.domain.probability_problems import half_up
 from apps.papers.tests.figure_texts import TEXT_REACH, text_gaps
 
 SEEDS = range(120)
@@ -3551,11 +3552,15 @@ def test_normal_checks_read_the_drawing_across_seeds(generator):
 
 
 def test_a_hairline_region_fails_the_drawn_check():
-    """منطقة بين 0.42 و0.46 (مشتتّ القسمة على التباين في ناتج #365 للبذرة 47) شريحة شبه خفية: يفشل فحص الرسم، ويرفضها المولّد."""
-    narrow = ((Fraction(42, 100), Fraction(46, 100)),)
-    assert not legible(narrow)
-    with pytest.raises(AssertionError):
-        drawn_regions(shade(narrow))
+    """ناتج #365 للبذرة 47: $X\\sim N(420, 1600)$ بين 0.42 و0.46 كجم، فدرجتاه 0 و1، ومشتتّ القسمة على التباين فيه منطقة
+    من 0 إلى 0.03 كما رسمها #365 (يُبنى بصيغته من المعطيات). قمتها 4 فيجتاز فحص الارتفاع ويفشله فحص العرض وحده،
+    والمولّد يرفضها، وناتج البذرة نفسها الآن يجتاز الفحص."""
+    s, za, zb = 40, Fraction(0), Fraction(1)
+    hairline = ((half_up(za / s, 2), half_up(zb / s, 2)),)
+    assert hairline == ((Fraction(0), Fraction(3, 100)),)
+    assert not legible(hairline)
+    with pytest.raises(AssertionError, match=r"\(0\.0, 0\.03\)"):
+        drawn_regions(shade(hairline))
     problem = units_shaded_choice(random.Random(47))
     CHECKS[problem.check["type"]](problem.check)
 
@@ -3590,16 +3595,28 @@ def test_every_listed_normal_case_is_generated():
     """كل حالة مدرجة تُولَّد (أو محذوفة صراحة بسببها): الحالات الـ21 للخيارات، وحالات الرسم المعطى، وحالات المثال 4."""
     assert reached(shaded_standard_area_choice, [regions for _, regions in CHOICE_CASES])[0] == set()
     assert reached(shaded_standard_area, [regions for _, regions, _ in GIVEN_CASES])[0] == set()
-    assert not any(regions in NO_TABLE_DISTRACTORS for _, regions, _ in GIVEN_CASES)
+    # ومنها المناطق التي مساحتها قرب 0.5 أو 1 فتتلاصق فيها مشتتات الجدول: $P(Z<0)$ و$P(Z>0)$ و$P(-3<Z<3)$ وأخواتها
+    given = {regions for _, regions, _ in GIVEN_CASES}
+    for low, high in ((-4, 0), (-4, 3), (-3, 0), (-3, 3), (-3, 4), (0, 3), (0, 4)):
+        assert ((Fraction(low), Fraction(high)),) in given, (low, high)
     listed = [regions for regions in unit_cases() if regions not in UNITS_NO_DISTRACTORS]
     assert reached(units_shaded_area, listed)[0] == set()
     assert reached(units_shaded_choice, unit_cases())[0] == set()
 
 
-def test_every_listed_distractor_kind_of_the_unit_options_appears():
-    """مشتتّات الذيلين والفترة في «اختر الشكل» تُختار من قائمتها كلها لا من أول ثلاثة: كل نوع مدرج يظهر."""
-    _, kinds = reached(units_shaded_choice, [], limit=1200)
-    assert kinds == {"direction", "coefficient", "partial", "sign", "formula", "square", "nearby", "concept"}
+@pytest.mark.parametrize("tails", [True, False], ids=["tails", "between"])
+def test_every_listed_distractor_kind_of_the_unit_options_appears(tails):
+    """مشتتّات «اختر الشكل» للمثال 4 تُختار من قائمتها كلها لا من أولها: كل نوع في قائمة الفرع (مقروءة من مصدرها
+    `unit_option_pool`) يظهر في مسائل ذلك الفرع وحده."""
+    listed = {kind for kind, _ in unit_option_pool(tails, Fraction(-1), Fraction(1), 10)}
+    seen = set()
+    for seed in range(1500):
+        problem = units_shaded_choice(random.Random(seed))
+        if (len(drawn_regions(problem.option_graphs[0])) == 2) == tails:
+            seen.update(problem.wrong_kinds)
+        if seen == listed:
+            break
+    assert seen == listed, listed - seen
 
 
 DRAWN_UNIT5 = [
