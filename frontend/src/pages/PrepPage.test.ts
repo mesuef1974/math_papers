@@ -288,6 +288,7 @@ const put = vi.fn();
 const del = vi.fn();
 const post = vi.fn();
 const replace = vi.fn();
+const push = vi.fn();
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
   return {
@@ -301,7 +302,7 @@ vi.mock("@/api/client", async (importOriginal) => {
     },
   };
 });
-vi.mock("vue-router", () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace }) }));
+vi.mock("vue-router", () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace, push }) }));
 
 const PrepPage = (await import("./PrepPage.vue")).default;
 
@@ -502,6 +503,7 @@ describe("PrepPage", () => {
     const select = wrapper.find('select[name="section"]');
     expect(select.findAll("option").map((o) => o.text())).toEqual(["بلا شعبة", "10/1", "10/3"]);
     expect(wrapper.find("#warmup-title").exists()).toBe(false);
+    expect(wrapper.find('[data-test="start-run"]').exists()).toBe(false);
 
     await select.setValue("10/3");
     await flushPromises();
@@ -519,11 +521,20 @@ describe("PrepPage", () => {
     // اللوحة في لوحة الاختيار والتنزيل فوق التحضير لا داخله
     expect(panel.element.closest("article")).toBeNull();
     expect(wrapper.find('[data-test="warmup-reason"]').text()).toContain("لا نتائج للشعبة");
+    // وضع الحصة للشعبة المختارة: الحصة والشعبة في الاستعلام
+    push.mockReset();
+    await wrapper.find('[data-test="start-run"]').trigger("click");
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith({
+      name: "lesson-run",
+      query: { course: "g10-s1", lesson: "1.2", k: "1", section: "10/3" },
+    });
 
     await wrapper.find('select[name="section"]').setValue("");
     await flushPromises();
     expect(wrapper.find("a.btn-primary").attributes("href")).toBe("/api/v1/preps/g10-s1/1.2/1/word");
     expect(wrapper.find("#warmup-title").exists()).toBe(false);
+    expect(wrapper.find('[data-test="start-run"]').exists()).toBe(false);
     expect(get.mock.calls.slice(-2).map(([url]) => url)).toEqual([
       "/preps/g10-s1/1.2/1/package",
       "/preps/g10-s1/1.2/1/cover-pack",

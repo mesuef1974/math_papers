@@ -5,8 +5,9 @@ import { createPinia, setActivePinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
 import { GENERATE_PERMISSION, useAuthStore } from "@/stores/auth";
 
+const route = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }));
 vi.mock("vue-router", () => ({
-  useRoute: () => ({ meta: {} }),
+  useRoute: () => route,
   useRouter: () => ({ replace: vi.fn() }),
 }));
 vi.mock("@/api/client", async (importOriginal) => {
@@ -33,6 +34,25 @@ function tabs(user: Record<string, unknown>) {
   });
   return wrapper.findAll(".tabbar a").map((a) => a.attributes("href"));
 }
+
+describe("وضع الحصة بلا هيكل", () => {
+  it("meta.bare يعرض الصفحة وحدها بلا شريط ولا تبويب ولا تذييل", () => {
+    route.meta = { bare: true };
+    try {
+      expect(tabs({})).toEqual([]);
+      setActivePinia(createPinia());
+      const auth = useAuthStore();
+      auth.checked = true;
+      auth.user = { id: 1, username: "t", permissions: [GENERATE_PERMISSION] } as unknown as typeof auth.user;
+      const wrapper = mount(App, { global: { stubs: { RouterLink: true, RouterView: true, ThemeToggle: true } } });
+      expect(wrapper.find("main.page-bare").exists()).toBe(true);
+      expect(wrapper.find(".sidebar").exists()).toBe(false);
+      expect(wrapper.find(".site-footer").exists()).toBe(false);
+    } finally {
+      route.meta = {};
+    }
+  });
+});
 
 describe("الشريط السفلي", () => {
   it("يعرض كل روابط المعلم", () => {

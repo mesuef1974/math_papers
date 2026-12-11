@@ -44,6 +44,7 @@ const TEXT: [string, string][] = [
   ["--color-brand", "--color-field"],
   ["--color-brand", "--color-brand-soft"],
   ["--color-brand-strong", "--color-brand-soft"],
+  ["--color-brand-strong", "--color-surface"], // مؤقت المرحلة في وضع الحصة
   ["--color-ink", "--color-brand-soft"],
   ["--color-on-brand", "--color-brand"],
   ["--color-on-brand", "--color-brand-strong"],

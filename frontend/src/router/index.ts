@@ -10,6 +10,13 @@ export const router = createRouter({
     { path: "/decks", name: "decks", component: () => import("@/pages/DecksPage.vue"), meta: { title: "عروض الحصص" } },
     { path: "/preps", name: "preps", component: () => import("@/pages/PrepPage.vue"), meta: { title: "تحضير الحصص" } },
     {
+      // وضع الحصة: بملء النافذة بلا هيكل التطبيق (bare)، والحصة والشعبة في الاستعلام (الشعبة فيها شرطة مائلة)
+      path: "/run",
+      name: "lesson-run",
+      component: () => import("@/pages/LessonRunPage.vue"),
+      meta: { title: "وضع الحصة", bare: true },
+    },
+    {
       path: "/misconceptions",
       name: "misconceptions",
       component: () => import("@/pages/MisconceptionsPage.vue"),
