@@ -1,4 +1,4 @@
-"""معايير عرض الحصة على ملف PPTX الناتج (`docs/lesson_prep_plan.md`، «معايير العرض»): S7 وS8 وS12 وS15 وS16، وكلها حاجبة.
+"""معايير عرض الحصة على ملف PPTX الناتج (`docs/lesson_prep_plan.md`، «معايير العرض»): S7 وS8 وS12 وS15 وS16 وS17، وكلها حاجبة.
 
 تقرأ الملف نفسه لا النموذج، فتشهد على ما سيراه المعلم: هندسة مقطع المثال ورسم البند ودقتهما، وألوان الأشكال والنص وخط العناوين وتباينها،
 وسلامة الحزمة (كل جزء يُقرأ وكل علاقة تصل ولكل جزء نوع ولا عنصر نائب فارغ) وحتميتها. python-pptx خارج lockfile، فالفتح
@@ -16,6 +16,7 @@ from xml.etree import ElementTree as ET
 from .domain.prep_checks import CheckResult, _result
 from .domain.slide_math import segments
 from .pptx_export import (
+    ANSWER_PREFIX,
     BRAND,
     CLIP_PREFIX,
     CONTENT_BOX,
@@ -289,6 +290,43 @@ def s15_native_math(data: bytes) -> CheckResult:
     return _result("S15", problems)
 
 
+def _click_targets(root: ET.Element) -> list[str]:
+    """أرقام الأشكال التي يُظهرها مؤثر دخول عند النقر في تسلسل الشريحة الرئيس (تعيين `style.visibility` إلى `visible`)."""
+    targets = []
+    for ctn in root.iter(f"{{{P}}}cTn"):
+        if ctn.get("presetClass") != "entr" or ctn.get("nodeType") != "clickEffect":
+            continue
+        for behavior in ctn.iter(f"{{{P}}}set"):
+            names = [n.text for n in behavior.iter(f"{{{P}}}attrName")]
+            value = behavior.find("p:to/p:strVal", NS)
+            target = behavior.find("p:cBhvr/p:tgtEl/p:spTgt", NS)
+            if (
+                names == ["style.visibility"]
+                and value is not None
+                and value.get("val") == "visible"
+                and target is not None
+            ):
+                targets.append(target.get("spid"))
+    return targets
+
+
+def s17_answer_reveal(data: bytes) -> CheckResult:
+    """إطار الإجابة الصحيحة يظهر بالنقر: إطار واحد على الأكثر في الشريحة، يُظهره مؤثر دخول عند النقر، ولا مؤثر لشكل غير
+    موجود؛ فلا تظهر إجابة على الشاشة قبل أن ينقر المعلم (في عارض يشغّل الحركات)."""
+    problems = []
+    with zipfile.ZipFile(BytesIO(data)) as z:
+        for k, name in enumerate(_slide_names(z), 1):
+            root = _xml(z.read(name))
+            shapes = {c.get("id"): c.get("name", "") for c in root.iter(f"{{{P}}}cNvPr")}
+            markers = [i for i, shape in shapes.items() if shape.startswith(ANSWER_PREFIX)]
+            targets = _click_targets(root)
+            if len(markers) > 1:
+                problems.append(f"الشريحة {k}: {len(markers)} أطر إجابة")
+            problems += [f"الشريحة {k}: إطار الإجابة ظاهر بلا نقر" for i in markers if i not in targets]
+            problems += [f"الشريحة {k}: مؤثر لشكل غير موجود {i}" for i in targets if i not in shapes]
+    return _result("S17", problems)
+
+
 def check_pptx(data: bytes, rebuilt: bytes) -> tuple[CheckResult, ...]:
     """معايير الملف بترتيب رموزها."""
     return (
@@ -297,4 +335,5 @@ def check_pptx(data: bytes, rebuilt: bytes) -> tuple[CheckResult, ...]:
         s12_package(data, rebuilt),
         s15_native_math(data),
         s16_graph_clarity(data),
+        s17_answer_reveal(data),
     )

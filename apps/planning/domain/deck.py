@@ -24,6 +24,7 @@ from .check_items import (
     PeriodItems,
     book_exercise,
     lettered_options,
+    option_layout,
     period_items,
     question_parts,
     split_check_questions,
@@ -93,7 +94,7 @@ class ExampleClip:
 # ---- عرض الحصة من تحضيرها ----
 
 # الإعداد: أرقام التصميم في مكان واحد (افتراضات تُراجع بعد أول تجربة في الصف)
-PERIOD_DECK_FORMAT = 26  # 26: مثال الكتاب خطوات بعرض منطقة المحتوى تحت شريط أرق بلا صف المراحل، وS7 هندسي (قرار المالك 2026-12-11)؛ 25: المصطلح الإنجليزي عبارة لا معادلة، والمعادلة التي يسعها سطر مربعها لا تنكسر بين سطرين (قرار المالك 2026-12-10)؛ 24: سطر الحقوق «© قسم الرياضيات» (قرار المالك 2026-12-09)؛ 23: بطاقة الخروج بصيغة الرسم أولًا وبقياس السؤال فوق الرسم، وصيغة البنائي غير صيغتها دائمًا؛ 22: الرسم أولًا في بنود التقييم البنائي وسؤال التهيئة، والسؤال بعرض الشريحة فوق الرسم؛ 21: «اختر الرسم الصحيح» بشبكة خيارات 2×2، و«مثّل بيانيًا» سؤالًا مفتوحًا بشبكته؛ 20: بنود الرسم المعطى تدخل شرائح البنود (فُتحت البوابة)؛ 19:نص البند ببدائل «أيّ مما يأتي …؟» (الصياغة من المولّد لا من التحضير، فلا يتغير المفتاح بتغيرها وحدها)؛ 18: صيغ الرسم في بنك العاشر؛ 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
+PERIOD_DECK_FORMAT = 27  # 27: البدائل شبكة 2×2 بخط أكبر والطويلة صفوف بقياس PowerPoint للرموز الطويلة، وإطار الإجابة يظهر بالنقر وسطر «اختر ثم برّر» في التذكّر والتحقّق، وشريحة تقييم ذاتي بالأهداف بعد بطاقة الخروج (قرار المالك 2026-12-11)؛ 26: مثال الكتاب خطوات بعرض منطقة المحتوى تحت شريط أرق بلا صف المراحل، وS7 هندسي (قرار المالك 2026-12-11)؛ 25: المصطلح الإنجليزي عبارة لا معادلة، والمعادلة التي يسعها سطر مربعها لا تنكسر بين سطرين (قرار المالك 2026-12-10)؛ 24: سطر الحقوق «© قسم الرياضيات» (قرار المالك 2026-12-09)؛ 23: بطاقة الخروج بصيغة الرسم أولًا وبقياس السؤال فوق الرسم، وصيغة البنائي غير صيغتها دائمًا؛ 22: الرسم أولًا في بنود التقييم البنائي وسؤال التهيئة، والسؤال بعرض الشريحة فوق الرسم؛ 21: «اختر الرسم الصحيح» بشبكة خيارات 2×2، و«مثّل بيانيًا» سؤالًا مفتوحًا بشبكته؛ 20: بنود الرسم المعطى تدخل شرائح البنود (فُتحت البوابة)؛ 19:نص البند ببدائل «أيّ مما يأتي …؟» (الصياغة من المولّد لا من التحضير، فلا يتغير المفتاح بتغيرها وحدها)؛ 18: صيغ الرسم في بنك العاشر؛ 17: تمرين محجوز لبطاقة الخروج؛ 16: قالب المالك (شعار الوزارة واسم المدرسة، وتذييل بلا رقم الجوال)؛ 15: شريحة المصطلحات؛ 14: سؤال محدد في التقييم البنائي والخروج؛ 13: سؤالا تهيئة بشريحتين؛ 12: المقطع الطويل يُقص عند فراغ أبيض؛ 11: سؤال التحقق من صيغة غير صيغة بطاقة الخروج؛ 10: اسم الدرس على الغلاف وبلا شريحة «حل المثال»؛ 9: صيغ الشرائح معادلات PowerPoint أصلية؛ 8: لا يُعزل المدى داخل تعبير رياضي؛ 7:صيغ LaTeX رموزًا مقروءة في البنود (6: شريط المراحل ودقائق المرحلة على الشريحة (5: بند الاسترجاع المتباعد في شريحة التذكّر؛ 4: بنود البنك في التحقق والخروج؛ 3: تخطيطات الماستر ورقم الشريحة)
 MINUTES_PER_SLIDE = 2
 TITLE_PT, BODY_PT = 36, 28
 MIN_TITLE_PT, MIN_BODY_PT = 32, 24
@@ -113,6 +114,7 @@ SLIDE_PHASE = {
     "differentiation": "independent",
     "check": "closing",
     "exit": "closing",
+    "selfcheck": "closing",
     "quiz": "closing",
     "homework": "closing",
 }
@@ -129,6 +131,12 @@ STAGE_SHORT = {
 MINUTES_BADGE = "{minutes} د"
 CLIP_KINDS = frozenset({"example", "try"})
 ITEM_KINDS = frozenset({"recall", "check", "exit"})  # شرائح البنود: فيها وحدها رسم البند (S16)
+# المحور 2 (قرار المالك 2026-12-11): إطار الإجابة الصحيحة يظهر بالنقر، وسطر «اختر ثم برّر» ظاهر تحت السؤال، في التذكّر
+# والتحقّق وحدهما؛ بطاقة الخروج يجيب عنها الطالب في بطاقته الورقية وتُدخل نتائجها، فلا إجابة لها على الشاشة ولا سطر.
+REVEAL_KINDS = frozenset({"recall", "check"})
+PROMPT_KINDS = frozenset({"recall", "check"})
+# سلّم التقييم الذاتي في شريحة الغلق: ثلاثة أصابع من الأعلى (قرار المالك 2026-12-11)
+SELF_LEVELS = (3, 2, 1)
 
 # قوالب كل نص في العرض (الشريحة والنص البديل والملاحظات)؛ S13 يقيس كلمات العرض بكلماتها
 PERIOD_TEXT = {
@@ -164,6 +172,14 @@ PERIOD_TEXT = {
     "answer_note": "الإجابة الصحيحة: {letter}",
     "distractor_note": "الخيار {letter}: {misconception}",
     "choose_justify_note": "اختر ثم برّر: يختار الطالب وحده قبل التفاعل ثم يكتب مبرره فرديًا بعده",
+    "justify_prompt": "اختر وحدك، ثم برّر اختيارك",
+    "reveal_note": "النقرة التالية تُظهر إطار الإجابة الصحيحة: انقر بعد أن يختار كل طالب ويبرّر",
+    "selfcheck_title": "قيّم تعلّمك",
+    "selfcheck_prompt": "ارفع أصابعك عند كل هدف",
+    "level_3": "أستطيع وحدي",
+    "level_2": "أستطيع بمساعدة",
+    "level_1": "لم أتمكن بعد",
+    "selfcheck_note": "اقرأ كل هدف وحده ليرفع كل طالب أصابعه: 3 أستطيع وحدي، 2 بمساعدة، 1 لم أتمكن بعد؛ ومن يرفع واحدًا يُتابَع في الحصة التالية",
     "quiz_title": "اختبار الدرس",
     "quiz_count": "عدد الأسئلة {count}",
     "homework_title": "الواجب",
@@ -202,11 +218,28 @@ class PeriodSlide:
     graph: dict | None = field(default=None, hash=False)  # رسم البند (`Item.graph`)؛ غير المقطع
     option_graphs: tuple[dict, ...] = field(default=(), hash=False)  # رسوم الخيارات بترتيب حروفها
     given_graph: bool = False  # شريحة بند برسم معطى (التحقق والتهيئة والخروج، لا «مثّل بيانيًا»): سؤاله بعرض الشريحة فوق الرسم وخياراته بجانبه
+    prompt: str = ""  # سطر تعليمات ظاهر تحت السؤال (أو الأهداف) بلون الهوية
+    answer: int | None = None  # موضع البديل الصحيح الذي يظهر إطاره بالنقر؛ `None` بلا كشف
+    option_cols: int = 0  # تخطيط البدائل النصية (`check_items.option_layout`): أعمدتها، و0 بلا بدائل في خانات
+    option_pt: int = 0  # خط البدائل في خاناتها
+    levels: tuple[str, ...] = ()  # درجات التقييم الذاتي بترتيب `SELF_LEVELS` (شريحة الغلق)
+
+    @property
+    def options(self) -> tuple[str, ...]:
+        """البدائل النصية بحروفها في خاناتها (بعد السؤال في النقاط)."""
+        return self.bullets[1:] if self.option_cols else ()
 
     @property
     def texts(self) -> tuple[str, ...]:
         """نصوص الشريحة كما تُقرأ (النقاط تحمل `$...$` ليكتبها التصدير معادلات)."""
-        raw = (self.title, *self.bullets, *((self.alt,) if self.alt else ()), *self.notes)
+        raw = (
+            self.title,
+            *self.bullets,
+            *((self.prompt,) if self.prompt else ()),
+            *self.levels,
+            *((self.alt,) if self.alt else ()),
+            *self.notes,
+        )
         return tuple(display(t) for t in raw)
 
 
@@ -417,18 +450,39 @@ def _drawn_open(*questions: OpenQuestion | None) -> dict:
 
 
 def item_slide(kind: str, item, *, head: tuple[str, ...] = (), refs: tuple[int, ...] = ()) -> PeriodSlide:
-    """شريحة بند (تذكّر أو تحقّق أو خروج): سؤاله وخياراته ورسمه إن كان له رسم بنصه البديل، و`head` ملاحظات تسبق
-    ملاحظات البند."""
+    """شريحة بند (تذكّر أو تحقّق أو خروج): سؤاله وخياراته في خاناتها بتخطيطها ورسمه إن كان له رسم بنصه البديل، و`head`
+    ملاحظات تسبق ملاحظات البند. في التذكّر والتحقّق سطر «اختر ثم برّر» وإطار الإجابة الذي يظهر بالنقر."""
+    given = item.graph is not None and not item.option_graphs
+    bullets = item_bullets(item)
+    cols, pt = (0, 0) if item.option_graphs else option_layout(bullets[1:], given=given)
+    reveal = kind in REVEAL_KINDS
     return _slide(
         kind,
         _t(f"{kind}_title"),
-        bullets=item_bullets(item),
-        notes=(*head, *item_notes(item)),
+        bullets=bullets,
+        notes=(*head, *item_notes(item), *((_t("reveal_note"),) if reveal else ())),
         refs=refs,
         graph=item.graph,
         alt="" if item.graph is None else graph_alt(item.graph),
         option_graphs=item.option_graphs,
-        given_graph=item.graph is not None and not item.option_graphs,
+        given_graph=given,
+        prompt=_t("justify_prompt") if kind in PROMPT_KINDS else "",
+        answer=item.answer_index if reveal else None,
+        option_cols=cols,
+        option_pt=pt,
+    )
+
+
+def selfcheck_slide(prep: PeriodPrep) -> PeriodSlide:
+    """شريحة الغلق: أهداف الحصة كما في شريحتها، ويقيّم الطالب نفسه في كل هدف بأصابعه (قرار المالك 2026-12-11)."""
+    return _slide(
+        "selfcheck",
+        _t("selfcheck_title"),
+        bullets=tuple(objective_bullet(prep, i) for i in range(len(prep.objectives))),
+        refs=tuple(o.example for o in prep.objectives),
+        prompt=_t("selfcheck_prompt"),
+        levels=tuple(_t(f"level_{level}") for level in SELF_LEVELS),
+        notes=(_t("selfcheck_note"),),
     )
 
 
@@ -439,7 +493,7 @@ def _draft_slides(
     items: PeriodItems | None = None,
 ) -> list[PeriodSlide]:
     """الشرائح بترتيب المراحل بلا دقائق: العنوان والاستدعاء، الأهداف، ولكل مثال مقاطعه وتدريبه الصفي، ثم الممارسة
-    المستقلة والفحص وبطاقة الخروج واختبار الدرس والواجب."""
+    المستقلة والفحص وبطاقة الخروج والتقييم الذاتي بالأهداف واختبار الدرس والواجب."""
     bullets = [_t("period", k=prep.k, n=prep.n)]
     if prep.standards:
         bullets.append(_t("standards", codes="، ".join(prep.standards)))
@@ -546,6 +600,8 @@ def _draft_slides(
             slides.append(_slide("exit", _t("exit_title"), bullets=parts, refs=(n,), notes=notes, **drawn))
         else:
             slides.append(item_slide("exit", items.exit, head=(depth,), refs=(n,)))
+    if prep.objectives and any(stage.name == "closing" for stage in prep.stages):
+        slides.append(selfcheck_slide(prep))
     if prep.quiz:
         counts = Counter(prep.quiz)
         depths = "، ".join(f"DOK {d} × {counts[d]}" for d in sorted(counts))

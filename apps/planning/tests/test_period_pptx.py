@@ -29,9 +29,11 @@ from apps.planning.pptx_checks import (
 )
 from apps.planning.pptx_export import (
     BRAND,
+    CELL_GAP,
     CONTENT_BOX,
     GRAPH_PREFIX,
     INK,
+    OPTION_PREFIX,
     STEP_BAR_H,
     STEP_PREFIX,
     WHITE,
@@ -98,7 +100,7 @@ def test_forty_eight_files_pass_file_checks_and_mirror_the_model(decks):
     assert len(decks) == 48
     for deck in decks:
         data = build_period_pptx(deck)
-        assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 5, deck.key
+        assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 6, deck.key
         parts = _parts(data)
         slides = _slides(parts)
         assert len(slides) == len(deck.slides)
@@ -377,7 +379,7 @@ def test_practice_clip_makes_a_try_slide_between_the_example_and_the_classwork(l
     )
     assert deck.slides[i].alt.startswith("حاول أن تحل") and deck.slides[i].title.startswith("حاول أن تحل")
     data = build_period_pptx(deck)
-    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 5
+    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 6
     results = check_deck(deck, prep, clips, row.checks)
     assert not blocking_failures(results), [r for r in results if r.status == FAIL]
 
@@ -447,7 +449,7 @@ def test_owner_template_brands_cover_and_footer(sample):
     """قالب المالك (2026-11-28): شعار الوزارة والشارة على الغلاف والتذييل، واسم المدرسة على الغلاف وحده، ولا رقم جوال."""
     school = "مدرسة الاختبار الثانوية"
     data = build_period_pptx(sample, school)
-    assert [r.status for r in check_pptx(data, build_period_pptx(sample, school))] == [PASS] * 5
+    assert [r.status for r in check_pptx(data, build_period_pptx(sample, school))] == [PASS] * 6
     parts = _parts(data)
     cover, *rest = ("".join(root.itertext()) for root in _slides(parts))
     assert school in cover and not any(school in text for text in rest)
@@ -475,7 +477,7 @@ def test_graph_slide_draws_render_graph_beside_the_text(sample, name):
     deck = with_graph_slide(sample, GRAPHS[name])
     data = build_period_pptx(deck)
     assert data == build_period_pptx(deck)
-    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 5
+    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 6
     k = next(i for i, s in enumerate(deck.slides, 1) if s.graph is not None)
     parts = _parts(data)
     root = etree.fromstring(parts[f"ppt/slides/slide{k}.xml"])
@@ -491,10 +493,13 @@ def test_graph_slide_draws_render_graph_beside_the_text(sample, name):
     assert left <= x and x + cx <= left + width and top <= y and y + cy <= top + height
     _, css_width, css_height = render_graph(GRAPHS[name])
     assert cx / cy == pytest.approx(css_width / css_height, rel=1e-3)
-    text = next(sp for sp in _named(root, "نص") if "أ)" in "".join(sp.itertext()))
-    tx, _, tcx, _ = box(text)
-    assert x + cx <= tx and tx + tcx == left + width
-    assert tcx == width * GRAPH_LINE_CHARS // ITEM_LINE_CHARS
+    # البدائل صفوف في بداية السطر بعرض نص الرسم المعطى، بلا تقاطع مع الصورة (ذات المعادلة مكررة في بديلها النصي)
+    options = {box(sp) for sp in _named(root, OPTION_PREFIX)}
+    assert len(options) == 4
+    text_cx = width * GRAPH_LINE_CHARS // ITEM_LINE_CHARS
+    for tx, _, tcx, _ in options:
+        assert x + cx <= tx
+        assert (tx, tx + tcx) == (left + width - text_cx + CELL_GAP // 2, left + width - CELL_GAP // 2)
     rels = parts[f"ppt/slides/_rels/slide{k}.xml.rels"].decode()
     assert "slideLayout2.xml" in rels
 
@@ -520,18 +525,20 @@ def test_s16_fails_for_a_picture_below_the_limits(sample):
 # ---- العروض القائمة لم يتغير منها بايت ----
 
 # (المقرر، ترتيب الحصة، مفتاح العرض، تجزئة أجزاء الملف). التجزئات مقيسة على main (9eda264، بعد إعادة صياغة البدائل
-# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 25 (المعادلة التي يسعها سطر مربعها صندوق لا ينكسر، والمصطلح الإنجليزي
-# عبارة لا معادلة، قرار المالك 2026-12-10: في كل عرض معادلة فتغيّرت التجزئات الست كلها مع مفاتيحها؛ وقبلها 24 سطر الحقوق). الرسم أولًا غيّر محتوى حصتين فقط من الست: العاشر 2.6 سؤال
+# #251) بلا شيفرة رسم البند، والمفاتيح والتجزئات بصيغة العرض 27 (البدائل في خانات، وإطار الإجابة بالنقر وسطر «اختر ثم برّر»
+# في التذكّر والتحقّق، وشريحة التقييم الذاتي، وصندوق السؤال والخانة بقياس PowerPoint، قرار المالك 2026-12-11: في كل عرض بند
+# فتغيّرت الست كلها؛ وقبلها 25 المعادلة التي
+# يسعها سطر مربعها صندوق لا ينكسر والمصطلح الإنجليزي عبارة لا معادلة، و24 سطر الحقوق). الرسم أولًا غيّر محتوى حصتين فقط من الست: العاشر 2.6 سؤال
 # تهيئته (البطاقة أ، 2026-12-02) وتجزئته الجديدة، والعاشر 1.1 بند خروجه صار برسم (البطاقة ب) وتجزئته الجديدة؛ والأربع
 # الباقية تجزئاتها كما كانت ومفاتيحها وحدها تغيّرت بالصيغة. التجزئة على محتوى الأجزاء لا على الأرشيف المضغوط فلا تتبع
 # إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
 PINNED = [
-    ("g10-s1", 0, "1.1-k1of3-p45-23a3691592d32c32","40854947df47650a085e5cd7ca1c75617da7f2962d2e3538a1e87a2c49b3e5cc"),  # pragma: allowlist secret
-    ("g10-s1", 24, "2.6-k1of3-p45-bc3665049592ba42","296ecd03ddd6564b10ac6132cc44ead18b5e93bca3d341c99c45fe906d4510e5"),  # pragma: allowlist secret
-    ("g10-s1", 47, "3.5-k3of3-p45-19aa264bde39bee8","4749de9864ec668f5d9b25120abb83a027b82391fca2c973537cf776fca475d5"),  # pragma: allowlist secret
-    ("g12-sci-s1", 0, "1.1-k1of4-p45-6047efc344778223","abf59e97f967d0d9cf0a17ca72e4733f7a40c033c0c84f68cffa51980d4e3825"),  # pragma: allowlist secret
-    ("g12-sci-s1", 32, "2.6-k2of3-p45-0e6e2c7af0bed668","9e8b52855b0a60fe3eb081234093134f94d6655c5310056e8381499d3a81b6a0"),  # pragma: allowlist secret
-    ("g12-sci-s1", 63, "3.5-k4of4-p45-0446387997899e3d","d132fe949e269a86342853ae4ca187e2f19b53d2c61a1aa22fccab4038200d38"),  # pragma: allowlist secret
+    ("g10-s1", 0, "1.1-k1of3-p45-9a7d7434096e3b60","28895556d33d653e92ad09737566434e64a917b5871f47e742b660c80f00e9c6"),  # pragma: allowlist secret
+    ("g10-s1", 24, "2.6-k1of3-p45-bb4d6e9d2c3d3b4d","29f63970ff49cc40bdfc0495f3ee3d738dcc4ed1c2f99e3ce7110f181e80a91e"),  # pragma: allowlist secret
+    ("g10-s1", 47, "3.5-k3of3-p45-9ce6b7192bfeb162","61a813bf61c75b4ad9fbe4604d0975fd31bb5ed908f933f8f5cf5d05e131cd47"),  # pragma: allowlist secret
+    ("g12-sci-s1", 0, "1.1-k1of4-p45-00b700101d34dcc7","9785bf87751ebbba15da94bf09f292f69d4b15717e8ccceb28fea746f3e6adbd"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-530dcb9904940830","51f9be43b4b1f04e19ce7233ee9d6ac0c9afacebd30e8caa9994dd349bef1179"),  # pragma: allowlist secret
+    ("g12-sci-s1", 63, "3.5-k4of4-p45-2124122340355dbd","1f5d8098be9f7581fc1e190e9bb083089d3a087f4d23fee73895e442f4d7bf72"),  # pragma: allowlist secret
 ]  # fmt: skip
 STALE_DECKS = (
     "تغيّرت بايتات عرض قائم ومفتاحه كما هو: العروض المخزَّنة بهذا المفتاح تُعاد قديمة. "

@@ -42,9 +42,9 @@ NON_LESSON_BLOCKING = frozenset({"N1", "N2", "N3"})  # معايير حصص غي�
 WARNING = frozenset({"T9"})
 # أسماء قوائم التمارين في رسائل المعايير كما يقرؤها المعلم
 LIST_LABELS = {"basic": "المسار الأساسي", "advanced": "المسار المتقدم", "homework": "الواجب"}
-# معايير العرض (`deck_checks.py`، «معايير العرض»): S7 وS8 وS12 وS15 وS16 على ملف PPTX الناتج
+# معايير العرض (`deck_checks.py`، «معايير العرض»): S7 وS8 وS12 وS15 وS16 وS17 على ملف PPTX الناتج
 DECK_BLOCKING = frozenset(
-    {"S1", "S2", "S3b", "S3", "S4", "S6", "S7", "S8", "S9", "S10", "S12", "S13", "S15", "S16"}
+    {"S1", "S2", "S3b", "S3", "S4", "S6", "S7", "S8", "S9", "S10", "S12", "S13", "S15", "S16", "S17"}
 )
 DECK_WARNING = frozenset({"S5", "S11"})
 STANDARD_CODE = re.compile(r"^\d{1,2}[A-Z]?\.\d{1,2}\.\d{1,2}$")

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
@@ -76,14 +77,17 @@ def lettered_options(item: Item) -> tuple[str, ...]:
 
 
 def fits_slide(item: Item, *, stem_above: bool = True) -> bool:
-    """بند يصلح للشريحة: سؤاله وكل خيار منه بحرفه في سطرين على الأكثر، كما يقيسه S6. السؤال في البند ذي الرسم
-    المعطى بعرض الشريحة فوق الرسم، وخياراته بجانب صورته فأضيق (`GRAPH_LINE_CHARS`)؛ والخيارات الرسومية شبكة تحت
-    سؤال بعرض الشريحة. `stem_above=False` القياس القديم (السؤال أيضًا بجانب الرسم)، وكل بنود الحصة اليوم بالجديد."""
-    texts = (item.stem,) if item.option_graphs else (item.stem, *lettered_options(item))
-    widths = bullet_widths(
-        len(texts), graph=item.graph is not None, option_graphs=bool(item.option_graphs), given=stem_above
-    )
-    return _fits(texts, widths)
+    """بند يصلح للشريحة: سؤاله وكل خيار منه بحرفه في سطرين على الأكثر، كما يقيسه S6، وبدائله النصية يسعها تخطيط من
+    قائمتها (`options_fit`). السؤال في البند ذي الرسم المعطى بعرض الشريحة فوق الرسم، وخياراته بجانب صورته فأضيق
+    (`GRAPH_LINE_CHARS`)؛ والخيارات الرسومية شبكة تحت سؤال بعرض الشريحة. `stem_above=False` القياس القديم (السؤال أيضًا
+    بجانب الرسم)، وكل بنود الحصة اليوم بالجديد."""
+    if item.option_graphs:
+        return _fits(
+            (item.stem,), bullet_widths(1, graph=item.graph is not None, option_graphs=True, given=stem_above)
+        )
+    texts = (item.stem, *lettered_options(item))
+    widths = bullet_widths(len(texts), graph=item.graph is not None, option_graphs=False, given=stem_above)
+    return _fits(texts, widths) and options_fit(texts[1:], given=item.graph is not None)
 
 
 def bullet_widths(count: int, *, graph: bool, option_graphs: bool, given: bool) -> tuple[int, ...]:
@@ -95,6 +99,81 @@ def bullet_widths(count: int, *, graph: bool, option_graphs: bool, given: bool) 
     if given:
         return ((ITEM_LINE_CHARS,) + (GRAPH_LINE_CHARS,) * count)[:count]
     return (GRAPH_LINE_CHARS,) * count
+
+
+# تخطيط البدائل على شريحة البند (قرار المالك 2026-12-11، المحور 2): شبكة 2×2 بخط أكبر ما وسع كل بديل بحرفه أسطرَ خانته،
+# وإلا أربعة صفوف بعرض الشريحة؛ وبجانب الرسم المعطى صفوف دائمًا بعرض نصه. (أعمدة، خط، أسطر الخانة) بترتيب التفضيل، وحروف
+# السطر تتناسب عكسًا مع الخط من `ITEM_LINE_CHARS` بخط 24pt. البديل الذي فيه كسر داخل أس أو داخل كسر أطول من سطر صفٍّ
+# (معاينة PowerPoint: تداخل الصفوف بخط 28)، فبدائله شبكة دائمًا بأسطر أكثر. والسطر الذي فيه كسر أو تكامل أو مجموع أو نهاية
+# (`TALL_MATH`) أطول من سطر النص بنحو النصف (قياس PowerPoint لكل شرائح البنود)، فيُعدّ `TALL_LINE` سطر، وصف الخط 28 يسع
+# سطرًا منه؛ والكسر داخل قوسين متداخلين يمتدان بطوله (`NESTED_DELIMITERS`، الصورة القطبية بسعة سالبة) سطران. والبند الذي
+# لا يسع تخطيطٌ بدائله لا تأخذه الحصة (`fits_slide`)، فكل بند تختاره يسعه.
+OPTION_BASE_PT = 24
+TALL_LINE, NESTED_LINE = 1.5, 2
+OPTION_LAYOUTS = ((2, 36, 2), (2, 32, 2), (1, 28, TALL_LINE), (1, 24, 2))
+TALL_OPTION_LAYOUTS = ((2, 36, 2), (2, 32, 2), (2, 28, 3), (2, 24, 4))
+GIVEN_OPTION_LAYOUTS = ((1, 32, 1), (1, 28, TALL_LINE), (1, 24, 2))
+NESTED_FRACTION = re.compile(r"\^\{[^{}]*\\[dt]?frac|\\[dt]?frac\{[^{}]*\\[dt]?frac")
+TALL_MATH = re.compile(r"\\[dt]?frac|\\int|\\sum|\\prod|\\lim")
+NESTED_DELIMITERS = re.compile(r"\\left.[^{}]*\\left.[^{}]*\\[dt]?frac")
+
+
+def text_lines(text: str, chars: int) -> float:
+    """أسطر النص بعرض `chars` حرفًا، والسطر الذي فيه رمز طويل (`TALL_MATH`) بـ `TALL_LINE` وكسر بين قوسين متداخلين بـ
+    `NESTED_LINE`: المصدر الواحد لخانات البدائل وصندوق السؤال فوقها."""
+    lines = math.ceil(len(strip_isolation(plain_math(text))) / chars)
+    if NESTED_DELIMITERS.search(text):
+        return lines * NESTED_LINE
+    return lines * TALL_LINE if TALL_MATH.search(text) else lines
+
+
+def _layouts(options: Sequence[str], *, given: bool) -> tuple[tuple[int, int, float], ...]:
+    if given:
+        return GIVEN_OPTION_LAYOUTS
+    return TALL_OPTION_LAYOUTS if any(NESTED_FRACTION.search(o) for o in options) else OPTION_LAYOUTS
+
+
+def option_chars(cols: int, pt: int, *, given: bool) -> int:
+    """حروف سطر البديل في خانته: عرض البند (أو نص الرسم المعطى) مقسومًا على الأعمدة، بخط `pt`."""
+    width = GRAPH_LINE_CHARS if given else ITEM_LINE_CHARS // cols
+    return width * OPTION_BASE_PT // pt
+
+
+def option_fits(options: Sequence[str], layout: tuple[int, int], *, given: bool) -> bool:
+    """كل بديل بحرفه في أسطر خانته على الأكثر، والتخطيط من قائمة بدائله: المصدر الواحد لاختيار التخطيط وS6."""
+    lines = next((n for cols, pt, n in _layouts(options, given=given) if (cols, pt) == layout), None)
+    if lines is None:
+        return False
+    chars = option_chars(*layout, given=given)
+    return all(text_lines(t, chars) <= lines for t in options)
+
+
+def options_fit(options: Sequence[str], *, given: bool) -> bool:
+    """تخطيط من قائمة البدائل يسعها كلها: شرط `fits_slide`، فلا تأخذ الحصة بندًا يقع على آخر القائمة ولا يسعه (S6)."""
+    return any(
+        option_fits(options, (cols, pt), given=given) for cols, pt, _ in _layouts(options, given=given)
+    )
+
+
+def _whole_equations(options: Sequence[str], chars: int) -> bool:
+    """كل بديل هو معادلة وحدها (بعد حرفه) في سطر واحد: المعادلة التي تنكسر في خانتها تترك حدًّا وحده في سطر (معاينة
+    PowerPoint: «+1» تحت بقية المعادلة)."""
+    for t in options:
+        body = t.split(") ", 1)[-1].strip()
+        if body.startswith("$") and body.endswith("$") and body.count("$") == 2:
+            if math.ceil(len(strip_isolation(plain_math(t))) / chars) > 1:
+                return False
+    return True
+
+
+def option_layout(options: Sequence[str], *, given: bool) -> tuple[int, int]:
+    """(أعمدة، خط) أول تخطيط من قائمة البدائل يسعها كلها ولا تنكسر فيه معادلة بديل، ثم أول تخطيط يسعها؛ وإلا آخر القائمة،
+    وS6 يكشف ما لا يسعه."""
+    layouts = _layouts(options, given=given)
+    fitting = [(cols, pt) for cols, pt, _ in layouts if option_fits(options, (cols, pt), given=given)]
+    whole = [layout for layout in fitting if _whole_equations(options, option_chars(*layout, given=given))]
+    cols, pt = (whole or fitting or [layouts[-1][:2]])[0]
+    return cols, pt
 
 
 def line_chars(graph: dict | None) -> int:

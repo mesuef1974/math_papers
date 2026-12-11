@@ -3,8 +3,10 @@
 شريحة 16:9 بهوية «أوراق»: العنابي للشريط والعناوين، والذهبي خطًّا زخرفيًا فقط، والحبر الداكن للنص على الأبيض. الاتجاه RTL
 على مستوى العرض (`rtl="1"`) وفي كل فقرة. العناوين بخط Cairo (خط الهوية) والنص بـArial. مقطع المثال يملأ منطقة المحتوى
 بنسبته، ونصه البديل رقم المثال وصفحته، وجانب المعلم (الطور والدقائق والعمق والتمايز) في ملاحظات المتحدث لا على الشريحة.
-رسم البند صورة `render_graph` نفسها: النص في بداية السطر والصورة في نهايته. الخيارات الرسومية شبكة 2×2 بحروفها تحت
-السؤال، ورسم السؤال إن وُجد في نهاية السطر بجانبها.
+رسم البند صورة `render_graph` نفسها: النص في بداية السطر والصورة في نهايته. البدائل في خانات تحت السؤال (المحور 2، قرار
+المالك 2026-12-11): النصية شبكة 2×2 بخط أكبر أو صفوف بتخطيط `check_items.option_layout`، والرسومية شبكة 2×2 بحروفها ورسم
+السؤال إن وُجد في نهاية السطر بجانبها، وبجانب الرسم المعطى صفوف. وفي التذكّر والتحقّق سطر «اختر ثم برّر» تحت السؤال وإطار
+حول خانة الإجابة الصحيحة يظهر بالنقر (مؤثر «ظهور» في `p:timing`)، وشريحة التقييم الذاتي أهداف الحصة فوق درجات السلّم.
 المخرج حتمي: طوابع الأرشيف ثابتة فيخرج الملف نفسه من العرض نفسه. معايير الملف (S7 وS8 وS12 وS15 وS16) في `pptx_checks.py`.
 """
 
@@ -21,8 +23,16 @@ from apps.papers.word.builder import COPYRIGHT_NAME
 from apps.papers.word.graph_png import render_graph
 from apps.papers.word.omml import M_NS, MATH_FONT, W_NS, WORD_RUN_PROPS, to_omml
 
-from .domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS, OPTION_LETTERS
-from .domain.deck import LEGACY_CUT_RULE, MINUTES_BADGE, STAGE_SHORT, PeriodDeck, PeriodSlide
+from .domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS, MAX_ITEM_LINES, OPTION_LETTERS, text_lines
+from .domain.deck import (
+    LEGACY_CUT_RULE,
+    MINUTES_BADGE,
+    PERIOD_TEXT,
+    SELF_LEVELS,
+    STAGE_SHORT,
+    PeriodDeck,
+    PeriodSlide,
+)
 from .domain.graph_alt import graph_alt
 from .domain.slide_math import display, segments
 
@@ -63,8 +73,17 @@ STEP_BOX = (MARGIN, STEP_BAR_H + 150000, WIDTH - 2 * MARGIN, FOOT_Y - 150000 - (
 STEP_PREFIX = CLIP_PREFIX + " خطوة"  # اسم صورة الخطوة: S7 يقيسها بعرض منطقتها لا بارتفاعها
 GRAPH_PREFIX = "رسم"  # اسم شكل صورة رسم البند (S16)
 GRAPH_GAP = 200000  # الفراغ بين نص البند وصورة رسمه
-OPTIONS_STEM_H = 1100000  # سطرا السؤال فوق شبكة الخيارات الرسومية
+OPTIONS_STEM_H = 1100000  # سطرا السؤال فوق خانات البدائل
+TALL_STEM_H = 1350000  # سطرا سؤال فيهما رمز طويل (`stem_height`؛ قياس PowerPoint لكل شرائح البنود: حتى 102pt)
 OPTION_LETTER_W = 700000
+PROMPT_H = 420000  # سطر التعليمات تحت السؤال («اختر ثم برّر») أو تحت الأهداف
+PROMPT_PT = 24
+CELL_GAP = 120000  # الفراغ بين خانات البدائل
+OPTION_PREFIX = "بديل"  # اسم مربع البديل في خانته
+ANSWER_PREFIX = "إجابة"  # اسم إطار الإجابة الصحيحة: يظهر بالنقر وحده (S17)
+FRAME_W = 57150  # سمك الإطار 4.5pt
+LEVELS_H = 1500000  # صف درجات التقييم الذاتي أسفل منطقة المحتوى
+LEVEL_PT = 44
 
 NS = (
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
@@ -202,6 +221,7 @@ class _Canvas:
     media: list[tuple[str, bytes]] = field(default_factory=list)
     next_id: int = 2
     layout: int = 2  # رقم التخطيط في الماستر (LAYOUTS)
+    reveals: list[int] = field(default_factory=list)  # أشكال تظهر بالنقر بالترتيب
 
     def _id(self) -> int:
         self.next_id += 1
@@ -215,17 +235,40 @@ class _Canvas:
             f'<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>'
         )
 
-    def text(
-        self, x: int, y: int, cx: int, cy: int, paragraphs: list[_Para], anchor: str = "t", name: str = "نص"
-    ) -> None:
-        """مربع نص؛ وإن حمل معادلة غُلِّف في `mc:AlternateContent` ببديل نصي."""
+    def frame(self, box: tuple[int, int, int, int], name: str, descr: str = "") -> int:
+        """إطار مستدير بخط العنابي بلا تعبئة (الذهبي زخرفة لا إطار)؛ يعيد رقم الشكل."""
         i = self._id()
+        x, y, cx, cy = box
+        alt = f' descr="{escape(descr, {chr(34): "&quot;"})}"' if descr else ""
+        self.shapes.append(
+            f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="{name} {i}"{alt}/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>'
+            f'<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/>'
+            f'</a:prstGeom><a:noFill/><a:ln w="{FRAME_W}"><a:solidFill><a:srgbClr val="{BRAND}"/></a:solidFill></a:ln>'
+            "</p:spPr></p:sp>"
+        )
+        return i
+
+    def text(
+        self,
+        x: int,
+        y: int,
+        cx: int,
+        cy: int,
+        paragraphs: list[_Para],
+        anchor: str = "t",
+        name: str = "نص",
+        snug: bool = False,
+    ) -> None:
+        """مربع نص؛ وإن حمل معادلة غُلِّف في `mc:AlternateContent` ببديل نصي. `snug` بلا حاشية فوق النص وتحته: لخانة يفصلها
+        عن جارتها فراغها (`CELL_GAP`)."""
+        i = self._id()
+        vertical = ' tIns="0" bIns="0"' if snug else ""
 
         def shape(body: str) -> str:
             return (
                 f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="{name} {i}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>'
                 f'<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-                f'<a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="{TEXT_INSET}" rIns="{TEXT_INSET}" rtlCol="1" anchor="{anchor}">'
+                f'<a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="{TEXT_INSET}" rIns="{TEXT_INSET}"{vertical} rtlCol="1" anchor="{anchor}">'
                 f"<a:normAutofit/></a:bodyPr><a:lstStyle/>{body}</p:txBody></p:sp>"
             )
 
@@ -275,10 +318,39 @@ class _Canvas:
         )
 
     def xml(self) -> str:
+        timing = _timing(self.reveals) if self.reveals else ""
         return (
             f"{XML}<p:sld {NS}><p:cSld><p:spTree>{GROUP}{''.join(self.shapes)}</p:spTree></p:cSld>"
-            "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
+            f"<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{timing}</p:sld>"
         )
+
+
+def _timing(targets: list[int]) -> str:
+    """كل شكل في `targets` يظهر بنقرة بالترتيب: مؤثر الدخول «ظهور» (presetID 1) في التسلسل الرئيس، كما يكتبه PowerPoint."""
+    ids = iter(range(3, 3 + 4 * len(targets)))
+    clicks = []
+    for spid in targets:
+        a, b, c, d = next(ids), next(ids), next(ids), next(ids)
+        clicks.append(
+            f'<p:par><p:cTn id="{a}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>'
+            f'<p:par><p:cTn id="{b}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>'
+            f'<p:par><p:cTn id="{c}" presetID="1" presetClass="entr" presetSubtype="0" fill="hold" grpId="0" '
+            'nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>'
+            f'<p:set><p:cBhvr><p:cTn id="{d}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>'
+            f'<p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName>'
+            '</p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>'
+            "</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"
+        )
+    slide = "<p:tgtEl><p:sldTgt/></p:tgtEl>"
+    builds = "".join(f'<p:bldP spid="{spid}" grpId="0" animBg="1"/>' for spid in targets)
+    return (
+        '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'
+        '<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>'
+        f"{''.join(clicks)}</p:childTnLst></p:cTn>"
+        f'<p:prevCondLst><p:cond evt="onPrev" delay="0">{slide}</p:cond></p:prevCondLst>'
+        f'<p:nextCondLst><p:cond evt="onNext" delay="0">{slide}</p:cond></p:nextCondLst></p:seq>'
+        f"</p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>{builds}</p:bldLst></p:timing>"
+    )
 
 
 def _brand_footer(c: _Canvas) -> None:
@@ -370,18 +442,81 @@ def _graph_picture(c: _Canvas, graph: dict, box: tuple[int, int, int, int], desc
     c.picture(png, x + (cx - w) // 2, y + (cy - h) // 2, w, h, descr, name=GRAPH_PREFIX)
 
 
-def _option_grid(c: _Canvas, slide: PeriodSlide) -> None:
-    """السؤال بعرض الشريحة، وتحته الخيارات الأربعة شبكة 2×2 من اليمين بحرف كل منها."""
+def option_cells(box: tuple[int, int, int, int], cols: int, count: int = len(OPTION_LETTERS)):
+    """خانات البدائل بترتيب حروفها من اليمين: صفوف من `cols` عمود تملأ الصندوق."""
+    x, y, cx, cy = box
+    rows = -(-count // cols)
+    cw, ch = cx // cols, cy // rows
+    return [(x + cx - (i % cols + 1) * cw, y + (i // cols) * ch, cw, ch) for i in range(count)]
+
+
+def _prompt(c: _Canvas, slide: PeriodSlide, y: int) -> int:
+    """سطر التعليمات بعرض المحتوى عند `y` بالعنابي حين يكون للشريحة سطر؛ يعيد ما تحته."""
+    if not slide.prompt:
+        return y
+    x, _, cx, _ = CONTENT_BOX
+    paragraphs = [_para(slide.prompt, PROMPT_PT, BRAND, bold=True)]
+    c.text(x, y, cx, PROMPT_H, paragraphs, anchor="ctr", name="تعليمات")
+    return y + PROMPT_H
+
+
+def stem_height(slide: PeriodSlide) -> int:
+    """ارتفاع صندوق سؤال البند: سطران، وأطول حين يزيد السؤال على سطرين بعدّ `text_lines` (سطران فيهما رمز طويل)."""
+    return TALL_STEM_H if text_lines(slide.bullets[0], ITEM_LINE_CHARS) > MAX_ITEM_LINES else OPTIONS_STEM_H
+
+
+def _item_head(c: _Canvas, slide: PeriodSlide) -> int:
+    """سؤال البند بعرض الشريحة، وتحته سطر «اختر ثم برّر» حين يكون؛ يعيد أعلى منطقة البدائل."""
+    x, y, cx, _ = CONTENT_BOX
+    height = stem_height(slide)
+    c.text(x, y, cx, height, [_para(slide.bullets[0], slide.body_pt, INK, bullet=True)])
+    return _prompt(c, slide, y + height)
+
+
+def _reveal(c: _Canvas, slide: PeriodSlide, cells: list[tuple[int, int, int, int]]) -> None:
+    """إطار حول خانة الإجابة الصحيحة يظهر بالنقر، ونصه البديل حرفها."""
+    if slide.answer is None:
+        return
+    x, y, cx, cy = cells[slide.answer]
+    inset = CELL_GAP // 4
+    descr = PERIOD_TEXT["answer_note"].format(letter=OPTION_LETTERS[slide.answer])
+    c.reveals.append(c.frame((x + inset, y + inset, cx - 2 * inset, cy - 2 * inset), ANSWER_PREFIX, descr))
+
+
+def _text_options(c: _Canvas, slide: PeriodSlide, box: tuple[int, int, int, int]) -> None:
+    """البدائل النصية في خاناتها بخط تخطيطها، كل بديل بحرفه في مربع، ثم إطار الإجابة."""
+    cells = option_cells(box, slide.option_cols)
+    for option, (x, y, cx, cy) in zip(slide.options, cells, strict=True):
+        c.text(
+            x + CELL_GAP // 2,
+            y + CELL_GAP // 2,
+            cx - CELL_GAP,
+            cy - CELL_GAP,
+            [_para(option, slide.option_pt, INK)],
+            anchor="ctr",
+            name=OPTION_PREFIX,
+            snug=True,
+        )
+    _reveal(c, slide, cells)
+
+
+def _option_items(c: _Canvas, slide: PeriodSlide) -> None:
+    """البدائل النصية تحت السؤال وسطر التعليمات: شبكة أو صفوف بعرض الشريحة."""
     x, y, cx, cy = CONTENT_BOX
-    c.text(x, y, cx, OPTIONS_STEM_H, [_para(b, slide.body_pt, INK, bullet=True) for b in slide.bullets])
-    top, height = y + OPTIONS_STEM_H, cy - OPTIONS_STEM_H
+    top = _item_head(c, slide)
+    _text_options(c, slide, (x, top, cx, y + cy - top))
+
+
+def _option_grid(c: _Canvas, slide: PeriodSlide) -> None:
+    """السؤال بعرض الشريحة، وتحته الخيارات الرسومية الأربعة شبكة 2×2 من اليمين بحرف كل منها."""
+    x, y, cx, cy = CONTENT_BOX
+    top = _item_head(c, slide)
+    height = y + cy - top
     side = 0 if slide.graph is None else cx // 3
     if slide.graph is not None:
         _graph_picture(c, slide.graph, (x, top, side - GRAPH_GAP, height), slide.alt)
-    cell_cx, cell_cy = (cx - side) // 2, height // 2
-    for i, graph in enumerate(slide.option_graphs):
-        left = x + cx - (i % 2 + 1) * cell_cx
-        row = top + (i // 2) * cell_cy
+    cells = option_cells((x + side, top, cx - side, height), 2, len(slide.option_graphs))
+    for i, (graph, (left, row, cell_cx, cell_cy)) in enumerate(zip(slide.option_graphs, cells, strict=True)):
         letter = f"{OPTION_LETTERS[i]})"
         c.text(
             left + cell_cx - OPTION_LETTER_W,
@@ -394,24 +529,39 @@ def _option_grid(c: _Canvas, slide: PeriodSlide) -> None:
         )
         box = (left, row, cell_cx - OPTION_LETTER_W, cell_cy - GRAPH_GAP // 2)
         _graph_picture(c, graph, box, f"{letter} {graph_alt(graph)}")
+    _reveal(c, slide, cells)
 
 
 def _given_graph_item(c: _Canvas, slide: PeriodSlide) -> None:
-    """بند برسم معطى: السؤال بعرض الشريحة فوق، وتحته الخيارات في بداية السطر (اليمين) والرسم في نهايته (اليسار)."""
+    """بند برسم معطى: السؤال بعرض الشريحة فوق، وتحته الخيارات صفوفًا في بداية السطر (اليمين) والرسم في نهايته (اليسار)."""
     x, y, cx, cy = CONTENT_BOX
-    stem, *options = slide.bullets
-    c.text(x, y, cx, OPTIONS_STEM_H, [_para(stem, slide.body_pt, INK, bullet=True)])
-    top, height = y + OPTIONS_STEM_H, cy - OPTIONS_STEM_H
+    top = _item_head(c, slide)
+    height = y + cy - top
     text_cx = cx * GRAPH_LINE_CHARS // ITEM_LINE_CHARS
-    if options:
-        c.text(
-            x + cx - text_cx,
-            top,
-            text_cx,
-            height,
-            [_para(b, slide.body_pt, INK, bullet=True) for b in options],
-        )
+    if slide.option_cols:
+        _text_options(c, slide, (x + cx - text_cx, top, text_cx, height))
     _graph_picture(c, slide.graph, (x, top, cx - text_cx - GRAPH_GAP, height), slide.alt)
+
+
+def _selfcheck(c: _Canvas, slide: PeriodSlide) -> None:
+    """أهداف الحصة، وتحتها سطر التعليمات، ثم درجات السلّم من اليمين: رقم الأصابع بالعنابي في إطار وتحته معناه."""
+    x, y, cx, cy = CONTENT_BOX
+    goals_h = cy - PROMPT_H - LEVELS_H
+    c.text(x, y, cx, goals_h, [_para(b, slide.body_pt, INK, bullet=True) for b in slide.bullets])
+    top = _prompt(c, slide, y + goals_h)
+    cells = option_cells((x, top, cx, LEVELS_H), len(slide.levels), len(slide.levels))
+    for level, label, (lx, ly, lcx, lcy) in zip(SELF_LEVELS, slide.levels, cells, strict=True):
+        box = (lx + CELL_GAP // 2, ly + CELL_GAP // 2, lcx - CELL_GAP, lcy - CELL_GAP)
+        c.frame(box, "درجة")
+        c.text(
+            *box,
+            [
+                _para(str(level), LEVEL_PT, BRAND, bold=True, algn="ctr"),
+                _para(label, PROMPT_PT, INK, algn="ctr"),
+            ],
+            anchor="ctr",
+            name="درجة",
+        )
 
 
 def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), school: str = "") -> _Canvas:
@@ -468,6 +618,10 @@ def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), sc
         _option_grid(c, slide)
     elif slide.given_graph:
         _given_graph_item(c, slide)
+    elif slide.option_cols:
+        _option_items(c, slide)
+    elif slide.levels:
+        _selfcheck(c, slide)
     else:
         # مع الرسم يضيق صندوق النص ويبقى في بداية السطر (اليمين)، والصورة في نهايته (اليسار)
         text_cx = cx if slide.graph is None else cx * GRAPH_LINE_CHARS // ITEM_LINE_CHARS

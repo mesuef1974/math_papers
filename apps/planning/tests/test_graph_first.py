@@ -120,12 +120,12 @@ def test_formative_and_warmup_prefer_a_drawn_form_that_fits():
 
 
 def _boxes(canvas) -> list[tuple[str, int, int, int, int]]:
-    """(النوع، x، y، cx، cy) لكل شكل في الشريحة بالترتيب."""
+    """(الاسم بلا رقم الشكل، x، y، cx، cy) لكل شكل في الشريحة بالترتيب."""
     out = []
     for shape in canvas.shapes:
+        name = re.search(r'<p:cNvPr id="\d+" name="([^"]*?) \d+"', shape).group(1)
         m = re.search(r'<a:off x="(-?\d+)" y="(-?\d+)"/><a:ext cx="(\d+)" cy="(\d+)"/>', shape)
-        kind = "pic" if "<p:pic" in shape else "text"
-        out.append((kind, *map(int, m.groups())))
+        out.append((name, *map(int, m.groups())))
     return out
 
 
@@ -144,17 +144,19 @@ def test_given_graph_slide_has_the_stem_above_the_graph_without_overlap():
                 continue
             canvas = pptx_export._render(slide, k + 1, len(deck.slides))
             content = [b for b in _boxes(canvas) if y <= b[2] < y + cy0]
-            stems = [b for b in content if b[0] == "text" and b[3] == cx0]
-            pics = [b for b in content if b[0] == "pic"]
-            texts = [b for b in content if b[0] == "text" and b[3] < cx0]
+            stems = [b for b in content if b[0] == "نص"]
+            heads = stems + [b for b in content if b[0] == "تعليمات"]  # السؤال وسطر «اختر ثم برّر» تحته
+            pics = [b for b in content if b[0] == pptx_export.GRAPH_PREFIX]
+            options = [b for b in content if b[0] == pptx_export.OPTION_PREFIX]
             where = (prep.course, prep.lesson, prep.k)
-            assert len(stems) == 1 and len(pics) == 1, where
+            assert len(stems) == 1 and len(pics) == 1 and len(options) == len(slide.options), where
             stem, pic = stems[0], pics[0]
-            assert stem[2] == y and stem[4] == pptx_export.OPTIONS_STEM_H, where
-            assert pic[2] >= stem[2] + stem[4], where
-            assert not _overlap(stem, pic), where
-            for t in texts:
-                assert not _overlap(stem, t) and not _overlap(pic, t), where
-                assert t[1] + t[3] == x + cx0, where  # الخيارات في بداية السطر (اليمين)
+            assert stem[2] == y and stem[3] == cx0 and stem[4] == pptx_export.stem_height(slide), where
+            assert all(pic[2] >= h[2] + h[4] and not _overlap(h, pic) for h in heads), where
+            for t in options:
+                assert not any(_overlap(h, t) for h in heads) and not _overlap(pic, t), where
+                assert pic[1] + pic[3] <= t[1], where  # الخيارات في بداية السطر (اليمين) والرسم في نهايته
+            # صفوف الخيارات بعرض واحد تنتهي عند حافة المحتوى اليمنى إلا فراغ الخانة
+            assert {t[1] + t[3] for t in options} == {x + cx0 - pptx_export.CELL_GAP // 2}, where
             checked += 1
     assert checked > 20
