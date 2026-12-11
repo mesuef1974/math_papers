@@ -34,6 +34,7 @@ from apps.papers.domain.generators import (
     REGISTRY,
     Problem,
     available_lessons,
+    skill_example,
     x,
     y,
 )
@@ -46,6 +47,7 @@ from apps.papers.domain.graphs import (
     TRIANGLE_SIDE,
     TRIANGLE_SIDE_COMPACT,
     Transversals,
+    arc_points,
     value_at,
 )
 from apps.papers.tests.figure_texts import TEXT_REACH, text_gaps
@@ -977,11 +979,12 @@ ORDINAL_WORDS = {"الثالثة": 3, "الرابعة": 4, "الخامسة": 5, 
 QUADRANT_WORDS = {"الأول": 1, "الثاني": 2, "الثالث": 3, "الرابع": 4}
 
 
-def plane_of(graph):
-    """المستوى المركب: نافذة مربعة مقياسها واحد على المحورين واسما المحورين «حقيقي» و«تخيلي»."""
+def plane_of(graph, names=UNIT7_AXES):
+    """نافذة مربعة مقياسها واحد على المحورين واسما المحورين `names` (المستوى المركب «حقيقي» و«تخيلي» افتراضًا، وNone
+    للمستوى الإحداثي بـ x وy بلا مفتاح)."""
     x0, x1, y0, y1 = graph["window"]
     assert (x0, y0) == (-x1, -y1) and x1 == y1, graph["window"]
-    assert graph["axis_names"] == UNIT7_AXES
+    assert graph.get("axis_names") == (list(names) if names else None)
 
 
 def labelled(graph):
@@ -1001,12 +1004,19 @@ def segments_of(graph, arrow=None, dashed=None):
     ]
 
 
-def arc_end(graph, label):
-    """نهاية قوس موسوم عند الأصل بالدرجات، وبدايته المحور الحقيقي الموجب."""
+def arc_of(graph, label, vertex=(0, 0)):
+    """(بداية، نهاية) قوس موسوم عند `vertex` بالدرجات بعكس عقارب الساعة."""
     arcs = [a for a in graph["angles"] if a[4] == label]
     assert len(arcs) == 1, (label, graph["angles"])
     vx, vy, start, end, _, _ = arcs[0]
-    assert (vx, vy, start) == (0, 0, 0)
+    assert (vx, vy) == vertex
+    return start, end
+
+
+def arc_end(graph, label):
+    """نهاية قوس موسوم عند الأصل بالدرجات، وبدايته المحور الحقيقي الموجب."""
+    start, end = arc_of(graph, label)
+    assert start == 0
     return end
 
 
@@ -1053,17 +1063,19 @@ def assert_drawn_complex_modulus(c):
     assert_vector_value(abs(shown), c)
 
 
-def assert_parallelogram_drawing(graph, names):
-    """ضلعان بسهمين من الأصل ومتقطعان يكملان متوازي الأضلاع والقطر سهم؛ تُعاد الرؤوس الثلاثة موسومةً بأسمائها."""
-    plane_of(graph)
+def assert_parallelogram_drawing(graph, names, base=None, axes=UNIT7_AXES):
+    """ضلعان بسهمين من نقطة البداية (الأصل، أو الموسومة `base`) ومتقطعان يكملان متوازي الأضلاع والقطر سهم؛ تُعاد
+    الرؤوس الثلاثة موسومةً بأسمائها."""
+    plane_of(graph, axes)
     shown = labelled(graph)
     first, second, vertex = (shown[name] for name in names)
-    assert sorted(shown) == sorted(names)
-    assert (first * second.conjugate()).imag != 0  # الضلعان ليسا على استقامة واحدة مع الأصل
-    assert vertex == first + second
+    assert sorted(shown) == sorted([*names, *([base] if base else [])])
+    start = shown[base] if base else 0j
+    assert ((first - start) * (second - start).conjugate()).imag != 0  # الضلعان ليسا على استقامة واحدة
+    assert vertex == first + second - start
     point = lambda number: (number.real, number.imag)  # noqa: E731
     assert sorted(segments_of(graph, arrow=True)) == sorted(
-        [((0, 0), point(first)), ((0, 0), point(second)), ((0, 0), point(vertex))]
+        [(point(start), point(first)), (point(start), point(second)), (point(start), point(vertex))]
     )
     sides = {frozenset(s) for s in segments_of(graph, dashed=True)}
     assert sides == {frozenset((point(first), point(vertex))), frozenset((point(second), point(vertex)))}
@@ -1200,6 +1212,208 @@ def assert_drawn_complex_unity_options(c):
     assert holds(c["options"][0])
     assert not any(holds(option) for option in c["options"][1:])
     assert len({tuple(map(tuple, o["dots"])) for o in c["options"]}) == len(c["options"])
+
+
+# صيغ رسم الوحدة 6 (المتجهات في المستوى، قرار المالك 2026-12-07): المعطيات من الرسم نفسه (الأسهم وأطرافها والقطع المتقطعة
+# والأقواس وزواياها والتسميات) ومن نص السؤال وحده، ثم الحساب بطريق غير طريق المولّد: الزاوية من atan2 (`cmath.phase`)،
+# والمركبتان من المقدار والزاوية بـ `cmath.rect`، والاتجاه الجغرافي بمتجهي وحدة محوريه (`leg_vector`)، ورؤوس متوازي الأضلاع
+# مجموعًا أو فرقًا من الرسم.
+GEOGRAPHIC_AXES = ("شرق", "شمال")
+
+
+def tip_of_label(graph, label):
+    shown = labelled(graph)
+    assert label in shown, (label, shown)
+    return shown[label]
+
+
+def point_of(number):
+    return (number.real, number.imag)
+
+
+def assert_arrows_from_origin(graph, labels):
+    """لكل تسمية سهم من الأصل إلى نقطتها بلا سهم آخر، وأطرافها كلها نقاط موسومة."""
+    shown = labelled(graph)
+    assert sorted(shown) == sorted(labels)
+    assert sorted(segments_of(graph, arrow=True)) == sorted((((0, 0), point_of(shown[n]))) for n in labels)
+    return shown
+
+
+def coefficient(text):
+    return {"": 1, "+": 1, "-": -1}.get(text) or int(text)
+
+
+def parse_combination(text):
+    """$p\\mathbf{u}+q\\mathbf{v}$ من نص السؤال: (p، q)."""
+    found = re.fullmatch(r"(-?\d*)\\mathbf\{u\}([+-]\d*)\\mathbf\{v\}", text)
+    assert found, text
+    return coefficient(found[1]), coefficient(found[2])
+
+
+def parse_operand(stem, name):
+    """$\\mathbf{u}=\\langle a, b\\rangle$ من نص السؤال."""
+    found = re.search(rf"\\mathbf\{{{name}\}}=\\langle (-?\d+), (-?\d+)\\rangle", stem)
+    assert found, (name, stem)
+    return int(found[1]), int(found[2])
+
+
+def assert_drawn_vector_segment(c):
+    graph = c["graph"]
+    plane_of(graph, None)
+    shown = labelled(graph)
+    assert sorted(shown) == ["A", "B"]
+    whole(shown["A"])
+    whole(shown["B"])
+    assert (
+        segments_of(graph) == [(point_of(shown["A"]), point_of(shown["B"]))] == segments_of(graph, arrow=True)
+    )
+    got = shown["B"] - shown["A"]
+    assert_vector_value(point_of(got), c)
+
+
+def assert_drawn_vector_equivalent(c):
+    graph = c["graph"]
+    plane_of(graph, None)
+    shown = labelled(graph)
+    assert sorted(shown) == ["A", "B", "C"]
+    for point in shown.values():
+        whole(point)
+    assert (
+        segments_of(graph) == [(point_of(shown["A"]), point_of(shown["B"]))] == segments_of(graph, arrow=True)
+    )
+    got = shown["C"] + (shown["B"] - shown["A"])  # القطعة من C إلى D تكافئ القطعة من A إلى B
+    assert_vector_value(point_of(got), c)
+
+
+def assert_drawn_vector_polar(c):
+    graph = c["graph"]
+    plane_of(graph, None)
+    ((label, tip),) = labelled(graph).items()
+    r = int(re.fullmatch(r"v=(\d+)", label)[1])  # المقدار في تسمية الطرف
+    assert segments_of(graph, arrow=True) == [((0, 0), point_of(tip))]
+    (arc,) = graph["angles"]
+    assert (arc[0], arc[1], arc[2]) == (0, 0, 0)  # القوس من المحور السيني الموجب
+    theta = int(re.fullmatch(r"(\d+)°", arc[4])[1])
+    assert arc[3] == theta and 90 < theta < 180  # الزاوية منفرجة وقوسها قياسها
+    expected = cmath.rect(r, math.radians(theta))
+    assert abs(tip - expected) < 2e-4, (tip, expected)  # الطرف يطابق المقدار والزاوية المكتوبين
+    sides = {frozenset(s) for s in segments_of(graph, dashed=True)}
+    assert sides == {  # المركبتان قطعتان متقطعتان: إسقاطا السهم على المحورين
+        frozenset((point_of(tip), (tip.real, 0.0))),
+        frozenset((point_of(tip), (0.0, tip.imag))),
+    }
+    assert_vector_value(point_of(expected), c)
+
+
+def assert_drawn_vector_heading(c):
+    graph = c["graph"]
+    plane_of(graph, GEOGRAPHIC_AXES)
+    tip = tip_of_label(graph, "v")
+    assert list(labelled(graph)) == ["v"] and segments_of(graph, arrow=True) == [((0, 0), point_of(tip))]
+    speed = int(re.search(r"سرعتها \$(\d+)\$ كم/س", c["stem"])[1])
+    unit = int(re.search(r"وحدة الشبكة \$(\d+)\$ كم/س", c["stem"])[1])
+    (arc,) = graph["angles"]
+    angle = int(re.fullmatch(r"(\d+)°", arc[4])[1])
+    assert (arc[0], arc[1]) == (0, 0) and arc[3] - arc[2] == angle
+    toward = {arc[3]: "east", arc[2]: "west"}[90]  # القوس بين الشمال والسهم: السهم قبله شرق الشمال وبعده غربه
+    expected = leg_vector(speed, "north", toward, angle)
+    assert tip.real * unit == pytest.approx(expected[0], abs=0.01)
+    assert tip.imag * unit == pytest.approx(expected[1], abs=0.01)
+    assert_vector_value(expected, c)
+
+
+def assert_drawn_vector_direction(c):
+    graph = c["graph"]
+    plane_of(graph, None)
+    tip = tip_of_label(graph, "v")
+    assert list(labelled(graph)) == ["v"]
+    whole(tip)
+    assert segments_of(graph, arrow=True) == [((0, 0), point_of(tip))] and tip.imag < 0 and tip.real != 0
+    assert_vector_value(phase_degrees(tip), c)
+
+
+def assert_drawn_vector_combination(c):
+    graph = c["graph"]
+    plane_of(graph, None)
+    shown = assert_arrows_from_origin(graph, ["u", "v"])
+    for tip in shown.values():
+        whole(tip)
+    p, q = parse_combination(re.search(r"ما \$(.+?)\$؟", c["stem"])[1])
+    got = p * shown["u"] + q * shown["v"]
+    assert_vector_value(point_of(got), c)
+
+
+def assert_drawn_vector_combination_options(c):
+    stem = c["stem"]
+    p, q = parse_combination(re.search(r"يمثل \$(.+?)\$ بسهم", stem)[1])
+    (ux, uy), (vx, vy) = parse_operand(stem, "u"), parse_operand(stem, "v")
+    want = (p * ux + q * vx, p * uy + q * vy)
+    tips = []
+    for option in c["options"]:
+        plane_of(option, None)
+        tip = assert_arrows_from_origin(option, ["w"])["w"]
+        tips.append(point_of(tip))
+    assert tips[0] == want
+    assert all(tip != want for tip in tips[1:]) and len(set(tips)) == len(tips)
+    assert_vector_value(want, c)
+
+
+def assert_drawn_vector_parallelogram(c):
+    first, second, vertex = assert_parallelogram_drawing(c["graph"], ("u", "v", "Q"), base="P", axes=None)
+    for point in labelled(c["graph"]).values():
+        whole(point)
+    assert_vector_value(point_of(vertex), c)  # الرأس المقابل لـ P طرف المجموع، مقروء من الرسم
+
+
+def assert_drawn_vector_boat(c):
+    graph = c["graph"]
+    plane_of(graph, GEOGRAPHIC_AXES)
+    stem = c["stem"]
+    speeds = {
+        n: int(v)
+        for n, v in zip("bc", re.search(r"وسرعتاهما \$(\d+)\$ و\$(\d+)\$ كم/س", stem).groups(), strict=True)
+    }
+    assert re.search(r"ووحدة الشبكة \$1\$ كم/س", stem), stem  # طول السهم سرعته بالكيلومتر لكل ساعة
+    shown = assert_arrows_from_origin(graph, ["b", "c", "b+c"])
+    headings = {}
+    for vx, vy, start, end, label, _ in graph["angles"]:
+        name, degrees_ = re.fullmatch(r"([bc])=(\d+)°", label).groups()
+        assert (vx, vy) == (0, 0) and (end - start) % 360 == int(degrees_)
+        axis, heading = sorted((start % 360, end % 360), key=lambda a: a % 90 != 0)  # المحور ثم اتجاه السهم
+        assert axis % 90 == 0 and heading % 90 != 0
+        assert axis == 90 if name == "b" else axis in (0, 180)  # القارب من الشمال والتيار من الشرق أو الغرب
+        headings[name] = heading
+        assert abs(shown[name]) == pytest.approx(speeds[name], abs=1e-3)  # طول السهم سرعته بوحدة الشبكة
+        assert phase_degrees(shown[name]) == pytest.approx(heading, abs=0.01)  # واتجاهه ما يبيّنه قوسه
+    assert sorted(headings) == ["b", "c"]
+    assert abs(shown["b+c"] - shown["b"] - shown["c"]) < 3e-4  # المحصلة سهم المجموع
+    total = sum(cmath.rect(speeds[n], math.radians(headings[n])) for n in "bc")
+    assert_vector_value(abs(total), c)
+
+
+def assert_drawn_vector_difference(c):
+    first, second, vertex = assert_parallelogram_drawing(c["graph"], ("u", "−v", "u−v"), axes=None)
+    for point in labelled(c["graph"]).values():
+        whole(point)
+    assert_vector_value(abs(first + second), c)  # $|\mathbf{u}+(-\mathbf{v})|$ من طرفي الضلعين المرسومين
+
+
+def assert_drawn_vector_angle(c):
+    graph = c["graph"]
+    plane_of(graph, None)
+    shown = assert_arrows_from_origin(graph, ["u", "v"])
+    for tip in shown.values():
+        whole(tip)
+    start, end = arc_of(graph, "θ")
+    span = (end - start) % 360
+    assert 0 < span < 180
+    assert sorted(phase_degrees(t) for t in shown.values()) == pytest.approx(
+        sorted((start % 360, end % 360)), abs=1e-3
+    )
+    u, v = shown["u"], shown["v"]
+    theta = math.degrees(math.atan2(abs((u.conjugate() * v).imag), (u.conjugate() * v).real))
+    assert span == pytest.approx(theta, abs=1e-3)  # القوس يحصر الزاوية بين السهمين
+    assert_vector_value(theta, c)
 
 
 def assert_random_variable(c):
@@ -3032,6 +3246,17 @@ CHECKS = {
     "drawn_complex_power": assert_drawn_complex_power,
     "drawn_complex_negative_root": assert_drawn_complex_negative_root,
     "drawn_complex_unity_options": assert_drawn_complex_unity_options,
+    "drawn_vector_segment": assert_drawn_vector_segment,
+    "drawn_vector_equivalent": assert_drawn_vector_equivalent,
+    "drawn_vector_polar": assert_drawn_vector_polar,
+    "drawn_vector_heading": assert_drawn_vector_heading,
+    "drawn_vector_direction": assert_drawn_vector_direction,
+    "drawn_vector_combination": assert_drawn_vector_combination,
+    "drawn_vector_combination_options": assert_drawn_vector_combination_options,
+    "drawn_vector_parallelogram": assert_drawn_vector_parallelogram,
+    "drawn_vector_boat": assert_drawn_vector_boat,
+    "drawn_vector_difference": assert_drawn_vector_difference,
+    "drawn_vector_angle": assert_drawn_vector_angle,
     "random_variable": assert_random_variable,
     "discrete": assert_discrete,
     "binomial": assert_binomial,
@@ -3055,14 +3280,10 @@ def test_every_complex_drawing_has_its_own_check_type():
                 assert drawing["axis_names"] == UNIT7_AXES
 
 
-@pytest.mark.parametrize("generator", DRAWN_COMPLEX, ids=[fn.__name__ for fn in DRAWN_COMPLEX])
-def test_complex_checks_reject_a_drawing_that_contradicts_the_question(generator):
-    """الفحص يقرأ الرسم فعلًا: ينقل أحد الرسم (نقطة أو قوس أو خيار) فيفشل، لا يمرّ لأن الجواب نفسه صحيح."""
-    problem = generator(random.Random(2))
-    check = problem.check
-    CHECKS[check["type"]](check)  # سليمة قبل العبث
+def contradicted(check):
+    """الفحص نفسه برسم يخالف السؤال: يُبدَّل الخيار الصحيح بأول مشتتّ، أو يُزاح قوس، أو تُزاح نقطة موسومة."""
     broken = dict(check)
-    if "options" in check:  # يُبدَّل الخيار الصحيح بأول مشتتّ
+    if "options" in check:
         options = list(check["options"])
         options[0], options[1] = options[1], options[0]
         broken["options"] = options
@@ -3073,8 +3294,62 @@ def test_complex_checks_reject_a_drawing_that_contradicts_the_question(generator
         else:  # لا قوس: تُزاح نقطة موسومة إلى موضع آخر
             drawing["dot_labels"][-1][0] += 1
         broken["graph"] = drawing
+    return broken
+
+
+@pytest.mark.parametrize("generator", DRAWN_COMPLEX, ids=[fn.__name__ for fn in DRAWN_COMPLEX])
+def test_complex_checks_reject_a_drawing_that_contradicts_the_question(generator):
+    """الفحص يقرأ الرسم فعلًا: ينقل أحد الرسم (نقطة أو قوس أو خيار) فيفشل، لا يمرّ لأن الجواب نفسه صحيح."""
+    check = generator(random.Random(2)).check
+    CHECKS[check["type"]](check)  # سليمة قبل العبث
     with pytest.raises(AssertionError):
-        CHECKS[check["type"]](broken)
+        CHECKS[check["type"]](contradicted(check))
+
+
+DRAWN_VECTOR = [fn for _, fn in ALL if fn.__module__.endswith("vector_graph_problems")]
+GEOGRAPHIC_FORMS = {"velocity_from_heading_graph", "boat_resultant_from_graph"}
+# المثال الذي تقيسه كل صيغة رسم من الوحدة 6 (الأمثلة البيانية التسعة)
+DRAWN_VECTOR_EXAMPLES = {
+    ("6.1", 1): {"segment_form_from_graph", "equivalent_segment_from_graph"},
+    ("6.1", 4): {"components_from_arrow_with_angle"},
+    ("6.1", 5): {"velocity_from_heading_graph"},
+    ("6.1", 6): {"direction_angle_from_graph"},
+    ("6.2", 2): {"linear_combination_from_graph", "linear_combination_graph_choice"},
+    ("6.2", 3): {"parallelogram_vertex_from_graph"},
+    ("6.2", 4): {"boat_resultant_from_graph"},
+    ("6.2", 5): {"difference_magnitude_from_graph"},
+    ("6.3", 3): {"angle_between_from_graph"},
+}
+
+
+def test_every_vector_drawing_has_its_own_check_type():
+    """لكل صيغة رسم من الوحدة 6 نوع فحص `drawn_vector_*` مستقل، ورسمها بمقياس واحد، واسما محوريها الافتراضيان إلا في
+    المثالين الجغرافيين («شرق» و«شمال»)، ولكل مثال من الأمثلة التسعة صيغة منها."""
+    assert len(DRAWN_VECTOR) == 11
+    kinds = [fn(random.Random(0)).check["type"] for fn in DRAWN_VECTOR]
+    assert len(set(kinds)) == len(kinds) and all(k.startswith("drawn_vector_") for k in kinds)
+    for fn in DRAWN_VECTOR:
+        problem = fn(random.Random(1))
+        names = list(GEOGRAPHIC_AXES) if fn.__name__ in GEOGRAPHIC_FORMS else None
+        for drawing in (problem.graph, *problem.option_graphs):
+            if drawing:
+                plane_of(drawing, names)
+    by_example = {}
+    for lesson, fn in ALL:
+        if fn.__module__.endswith("vector_graph_problems"):
+            by_example.setdefault((lesson, skill_example(GRADE12_S2_SLUG, lesson, fn.__name__)), set()).add(
+                fn.__name__
+            )
+    assert by_example == DRAWN_VECTOR_EXAMPLES
+
+
+@pytest.mark.parametrize("generator", DRAWN_VECTOR, ids=[fn.__name__ for fn in DRAWN_VECTOR])
+def test_vector_checks_reject_a_drawing_that_contradicts_the_question(generator):
+    """الفحص يقرأ الرسم فعلًا: ينقل أحد الرسم (نقطة أو قوس أو خيار) فيفشل، لا يمرّ لأن الجواب نفسه صحيح."""
+    check = generator(random.Random(2)).check
+    CHECKS[check["type"]](check)  # سليمة قبل العبث
+    with pytest.raises(AssertionError):
+        CHECKS[check["type"]](contradicted(check))
 
 
 DRAWN_UNIT5 = [
@@ -3573,13 +3848,22 @@ def assert_graph_in_window(graph):
             assert x_min <= px <= x_max and y_min <= py <= y_max
         return
     margin = (y_max - y_min) * 0.021
-    # المستوى المركب (الوحدة 7) نقاط وقطع وأقواس بلا منحنى؛ وما سواه منحنى لا بد منه
-    assert graph["curves"] or (graph.get("axis_names") and graph["dots"]), "رسم بلا منحنى"
+    # رسم المستوى المركب (الوحدة 7) نقاط وقطع وأقواس، ورسم المتجهات (الوحدة 6) أسهم وقطع: لا منحنى فيهما، وما سواهما
+    # منحنى لا بد منه
+    assert graph["curves"] or (graph["dots"] and (graph.get("axis_names") or graph.get("segments"))), (
+        "رسم بلا منحنى"
+    )
     for curve in graph["curves"]:
         for px, py in curve:
             assert x_min <= px <= x_max and y_min - margin <= py <= y_max + margin
     for px, py, _ in graph["dots"]:
         assert x_min <= px <= x_max and y_min <= py <= y_max
+    for x0, y0, x1, y1, _, _ in graph.get("segments", []):
+        for px, py in ((x0, y0), (x1, y1)):
+            assert x_min <= px <= x_max and y_min <= py <= y_max, ("طرف قطعة خارج النافذة", px, py)
+    for vx, vy, start, end, _, radius in graph.get("angles", []):
+        for px, py in arc_points(vx, vy, radius, start, end):
+            assert x_min <= px <= x_max and y_min <= py <= y_max, ("قوس خارج النافذة", px, py)
 
 
 @pytest.mark.parametrize(
@@ -3701,3 +3985,29 @@ def test_corner_graph_counts_the_interval_ends_and_offers_the_corners_alone_as_a
             assert corners in problem.wrong, (seed, problem.answer, problem.wrong)
             assert problem.wrong_kinds[problem.wrong.index(corners)] == "partial"
     assert with_end >= 30
+
+
+VECTOR_GRAPH_FORMS = [fn for _, fn in ALL if fn.__module__.endswith("vector_graph_problems")]
+
+
+@pytest.mark.parametrize("generator", VECTOR_GRAPH_FORMS, ids=lambda fn: fn.__name__)
+def test_vector_graph_steps_bracket_negative_numbers(generator):
+    """لا قوة لعدد سالب بلا قوسين («{-4.26^2») ولا «+-» في خطوات صيغ رسم المتجهات: العدد السالب يُكتب بين قوسين."""
+    for seed in SEEDS:
+        steps = " ".join(str(step) for step in generator(random.Random(seed)).steps)
+        assert not re.search(r"(?:^|[{(\s=])-\d+(?:\.\d+)?\^", steps) and "+-" not in steps, (
+            generator.__name__,
+            seed,
+            steps,
+        )
+
+
+def test_direction_angle_from_graph_reaches_both_quadrants():
+    """زاوية الاتجاه تحت المحور السيني تأتي في الربعين الثالث والرابع عبر البذور، لا في أحدهما وحده."""
+    (generator,) = [fn for fn in VECTOR_GRAPH_FORMS if fn.__name__ == "direction_angle_from_graph"]
+    signs = set()
+    for seed in range(60):
+        (px, _, label) = generator(random.Random(seed)).check["graph"]["dot_labels"][0]
+        assert label == "v"
+        signs.add(px > 0)
+    assert signs == {True, False}

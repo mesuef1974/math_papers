@@ -78,4 +78,16 @@ PINS = {
     "g12-sci-s2/7.4/de_moivre_power_from_graph": "601a279387832e3d",  # pragma: allowlist secret
     "g12-sci-s2/7.4/negative_root_from_circle": "801bab55bc13408d",  # pragma: allowlist secret
     "g12-sci-s2/7.4/unity_roots_graph_choice": "c3d688b553388edc",  # pragma: allowlist secret
+    # الوحدة 6 (قرار المالك 2026-12-07): المتجهات في المستوى، صيغ جديدة بصماتها عند إضافتها
+    "g12-sci-s2/6.1/segment_form_from_graph": "ad0773c583157793",  # pragma: allowlist secret
+    "g12-sci-s2/6.1/equivalent_segment_from_graph": "6aa8742f2b754d1f",  # pragma: allowlist secret
+    "g12-sci-s2/6.1/components_from_arrow_with_angle": "d48eda484162cbb4",  # pragma: allowlist secret
+    "g12-sci-s2/6.1/velocity_from_heading_graph": "01b2c77b61a1dd72",  # pragma: allowlist secret
+    "g12-sci-s2/6.1/direction_angle_from_graph": "20cb8a787854e886",  # pragma: allowlist secret
+    "g12-sci-s2/6.2/linear_combination_from_graph": "c241a8df3d5c2717",  # pragma: allowlist secret
+    "g12-sci-s2/6.2/linear_combination_graph_choice": "0e675a9727c2b5be",  # pragma: allowlist secret
+    "g12-sci-s2/6.2/parallelogram_vertex_from_graph": "4db259b4c5faad85",  # pragma: allowlist secret
+    "g12-sci-s2/6.2/boat_resultant_from_graph": "bc2aedc7f5fdc5d1",  # pragma: allowlist secret
+    "g12-sci-s2/6.2/difference_magnitude_from_graph": "a39650dd745f2a64",  # pragma: allowlist secret
+    "g12-sci-s2/6.3/angle_between_from_graph": "65a9db4dca039434",  # pragma: allowlist secret
 }
