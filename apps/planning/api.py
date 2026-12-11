@@ -15,6 +15,10 @@
   المعتمدة (403 لشعبة ليست له)
 - POST /preps/<مقرر>/<درس>/<k>/exit-cards  بطاقات الخروج بأسماء شعبة المعلم ورموزها الموقَّعة (M7.1) PDF أو Word: مهمة
   ملف تُستطلع بمسارات /pdf نفسها؛ 403 لشعبة ليست له و503 بلا وسيط في الإنتاج
+- GET  /preps/<مقرر>/<درس>/<k>/run?section=  وضع الحصة: مراحل تحضير المعلم بدقائقها وحدّيها وما يُفعل وما يوزَّع وأسئلتها
+  بإجاباتها منفصلة للكشف (403 لشعبة ليست له، و422 لحصة غير الدرس)
+- POST /preps/<مقرر>/<درس>/<k>/run/replan  اقتراح دقائق المراحل الباقية من سجل الواجهة، أو العجز والفائض بقدرهما
+- POST /preps/<مقرر>/<درس>/<k>/run/report  تقرير الحصة للشعبة (المخطط مقابل الفعلي)، idempotent ببدايتها
 - PUT  /preps/<مقرر>/<درس>/<k>/objectives/<مثال>  نسخة المعلم من شرط الهدف ومعياره، واقتراحها اختياريًا
 - DELETE /preps/<مقرر>/<درس>/<k>/objectives/<مثال>  استرجاع النص المعتمد
 - POST /preps/<مقرر>/<درس>/<k>/review  علامة «راجعتُ أهداف الحصة»
@@ -47,7 +51,7 @@ import logging
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 
 from django.contrib.auth.models import AbstractBaseUser
@@ -68,7 +72,16 @@ from apps.papers.access import TeacherAuth
 from apps.papers.api import GraphOut, PdfJobOut
 from apps.papers.domain.item_bank import OPTION_COUNT
 
-from . import cover_pack, exit_cards, package_build, selectors, services, student_copies, weekly_report
+from . import (
+    cover_pack,
+    exit_cards,
+    lesson_mode,
+    package_build,
+    selectors,
+    services,
+    student_copies,
+    weekly_report,
+)
 from .domain.calendar_engine import PlanningError
 from .domain.deck import DeckError
 from .domain.guardian_report import WeekError
@@ -1593,3 +1606,199 @@ def download_guardian_report(request: HttpRequest, course: str, section: str, we
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+# ───── وضع الحصة (قرار المالك 2026-12-11) ─────
+
+MAX_RUN_SECONDS = 4 * 3600  # حدّ أي زمن ممرَّر: لا حصة أطول من أربع ساعات
+RUN_CLOCK_SKEW = timedelta(minutes=1)  # فرق ساعة الجهاز المقبول في بداية الحصة
+
+
+class RunQuery(Schema):
+    section: str = Field(max_length=20)
+
+
+class RunQuestionOut(Schema):
+    kind: str  # recall | check | exit
+    example: int | None
+    stem: str
+    options: list[str]
+    answer: str
+    answer_index: int | None
+    graph: GraphOut | None = None
+    option_graphs: list[GraphOut] = []
+    answer_graph: GraphOut | None = None
+
+
+class RunStageOut(Schema):
+    name: str
+    label: str
+    minutes: int
+    bounds: tuple[int, int]
+    tasks: list[str]
+    hand_outs: list[str]
+    graphs: list[GraphOut]
+    questions: list[RunQuestionOut]
+
+
+class RunPlanOut(Schema):
+    course: str
+    lesson: str
+    k: int
+    section: str
+    period_minutes: int
+    stages: list[RunStageOut]
+    notes: list[str]
+
+
+class ClosedStageIn(Schema):
+    phase: str = Field(max_length=20)
+    seconds: float = Field(ge=0, le=MAX_RUN_SECONDS)
+    skipped: bool = False
+
+
+class ReplanIn(Schema):
+    section: str = Field(max_length=20)
+    closed: list[ClosedStageIn] = Field(default=[], max_length=12)
+    elapsed: float = Field(0, ge=0, le=MAX_RUN_SECONDS)  # ثواني المرحلة الجارية
+    targets: dict[str, Annotated[int, Field(ge=0, le=240)]] = Field(default={}, max_length=12)
+
+
+class ReplanOut(Schema):
+    stage: str | None  # المرحلة الجارية
+    overrun: bool  # المؤقت أحمر
+    minutes: dict[str, int] | None  # اقتراح دقائق المراحل الباقية؛ None عند العجز أو الفائض
+    left: int
+    shortfall: int
+    surplus: int
+
+
+class ReportIn(Schema):
+    section: str = Field(max_length=20)
+    started_at: datetime
+    closed: list[ClosedStageIn] = Field(max_length=12)
+
+
+class ReportPhaseOut(Schema):
+    phase: str
+    label: str
+    planned: int
+    actual: float
+    skipped: bool
+
+
+class ReportOut(Schema):
+    created: bool
+    finished: bool
+    planned_minutes: int
+    actual_minutes: float
+    phases: list[ReportPhaseOut]
+
+
+@contextmanager
+def _run_errors(request: HttpRequest, course: str, lesson: str, k: int, section: str):
+    """شعبة المعلم قبل أي قراءة (403 ويُسجَّل `run.denied`)، و404 لحصة مجهولة، و422 لحصة غير الدرس أو سجل لا يتبع
+    خطة الحصة."""
+    with _section_errors(request, "run", f"{course}/{lesson}/{k}/{section.strip()[:20]}"):
+        try:
+            yield
+        except PlanningError as error:  # NotALessonPeriodError وRunError
+            raise HttpError(422, str(error)) from error
+
+
+def _closed(rows: list[ClosedStageIn]) -> list[tuple[str, float, bool]]:
+    return [(row.phase, row.seconds, row.skipped) for row in rows]
+
+
+@router.get("preps/{course}/{lesson}/{k}/run", response=RunPlanOut)
+def run_plan(
+    request: HttpRequest, response: HttpResponse, course: str, lesson: str, k: int, query: Query[RunQuery]
+):
+    """خطة الحصة لشعبة المعلم: مراحل تحضيره بدقائقها وحدّيها، وما يُفعل وما يوزَّع، وأسئلة المرحلة بإجاباتها للكشف."""
+    with _run_errors(request, course, lesson, k, query.section):
+        current = lesson_mode.view(request.user, course, lesson, k, query.section)
+    response["Cache-Control"] = "private, no-store"  # فيها الإجابات
+    bounds = {s.name: s.bounds for s in current.plan.stages}
+    return {
+        "course": course,
+        "lesson": lesson,
+        "k": k,
+        "section": current.section,
+        "period_minutes": current.plan.period_minutes,
+        "stages": [{**asdict(stage), "bounds": bounds[stage.name]} for stage in current.stages],
+        "notes": list(current.notes),
+    }
+
+
+@router.post("preps/{course}/{lesson}/{k}/run/replan", response=ReplanOut)
+def run_replan(
+    request: HttpRequest, response: HttpResponse, course: str, lesson: str, k: int, payload: ReplanIn
+):
+    """اقتراح دقائق المراحل الباقية من سجل الحصة كما في الواجهة (المغلقة بثوانيها ثم ثواني الجارية والمعتمد)؛ لا يحفظ
+    شيئًا. العجز والفائض بقدرهما في الرد لا خطأً."""
+    with _run_errors(request, course, lesson, k, payload.section):
+        run, suggestion, red = lesson_mode.suggest(
+            request.user,
+            course,
+            lesson,
+            k,
+            payload.section,
+            _closed(payload.closed),
+            payload.elapsed,
+            payload.targets,
+        )
+    response["Cache-Control"] = "private, no-store"
+    return {
+        "stage": None if run.finished else run.stage.name,
+        "overrun": red,
+        "minutes": None if suggestion.minutes is None else dict(suggestion.minutes),
+        "left": suggestion.left,
+        "shortfall": suggestion.shortfall,
+        "surplus": suggestion.surplus,
+    }
+
+
+@router.post("preps/{course}/{lesson}/{k}/run/report", response=ReportOut)
+def run_report(
+    request: HttpRequest, response: HttpResponse, course: str, lesson: str, k: int, payload: ReportIn
+):
+    """يحفظ تقرير الحصة للشعبة (المخطط مقابل الفعلي لكل مرحلة)؛ idempotent ببدايتها، والتدقيق أعداد بلا أسماء."""
+    started_at = payload.started_at
+    if timezone.is_naive(started_at):
+        started_at = timezone.make_aware(started_at)
+    if started_at > timezone.now() + RUN_CLOCK_SKEW:
+        raise HttpError(422, "بداية الحصة بعد الآن")
+    with _run_errors(request, course, lesson, k, payload.section):
+        record, created, summary, plan = lesson_mode.save(
+            request.user, course, lesson, k, payload.section, started_at, _closed(payload.closed)
+        )
+    labels = {s.name: s.label for s in plan.stages}
+    record_audit(
+        action="run.report",
+        actor=request.user,
+        target=f"{course}/{lesson}/{k}/{record.section}",
+        payload={
+            "created": created,
+            "finished": summary.finished,
+            "phases": len(summary.phases),
+            "skipped": len(summary.skipped),
+        },
+        request_id=request_id_of(request),
+    )
+    response["Cache-Control"] = "private, no-store"
+    return {
+        "created": created,
+        "finished": summary.finished,
+        "planned_minutes": summary.planned_minutes,
+        "actual_minutes": round(summary.actual_minutes, 2),
+        "phases": [
+            {
+                "phase": c.phase,
+                "label": labels.get(c.phase, c.phase),
+                "planned": c.planned,
+                "actual": round(c.actual, 2),
+                "skipped": c.skipped,
+            }
+            for c in summary.phases
+        ],
+    }

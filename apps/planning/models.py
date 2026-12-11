@@ -63,6 +63,7 @@ class LessonRunRecord(TimeStampedModel):
     lesson = models.ForeignKey(
         "curriculum.Lesson", on_delete=models.PROTECT, related_name="lesson_runs", verbose_name="الدرس"
     )
+    period = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="رقم الحصة في الدرس")
     period_minutes = models.PositiveSmallIntegerField(verbose_name="زمن الحصة بالدقائق")
     started_at = models.DateTimeField(verbose_name="بدأت في")
     finished = models.BooleanField(default=False, verbose_name="انتهت")

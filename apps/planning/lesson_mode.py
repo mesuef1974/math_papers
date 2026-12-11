@@ -1,0 +1,109 @@
+"""وضع الحصة لشعبة المعلم (قرار المالك 2026-12-11): خطة الحصة بمراحل تحضيره ونصها وأسئلتها، واقتراح دقائق الباقي،
+وحفظ تقريرها. لا حالة على الخادم: المؤقت في الواجهة، وكل طلب يعيد بناء الحصة من سجلها بـ `lesson_run.replay`، فالانتقالات
+والتحقق من المجال نفسه.
+
+الشعبة تُفحص قبل أي قراءة أخرى (`SectionNotOwnedError`)، وحصة غير الدرس تُرفض في المسارات كلها (`NotALessonPeriodError`)
+لأن سجل التقرير مربوط بدرس. المراحل وحدّاها من تحضير المعلم نفسه (`owner_preps` بتعديله)، ونصها من ورقته للشعبة بتهيئتها
+المعتمدة، وأوراقها من باقة الحصة كحزمة البديل (`cover_pack.hand_outs_of`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from django.contrib.auth.models import AbstractBaseUser
+
+from . import cover_pack, package_build, selectors, services
+from .domain.adaptive_prep import effective_warmup
+from .domain.calendar_engine import PlanningError
+from .domain.check_items import period_items
+from .domain.lesson_run import LessonRun, Replan, RunPlan, RunReport, overrun, plan_of, replan, replay, report
+from .domain.prep import PeriodPrep
+from .domain.prep_sheet import PrepSheet
+from .domain.run_content import RunStageContent, run_content
+from .domain.run_sheet import run_sheet
+from .models import LessonRunRecord
+
+Closed = Sequence[tuple[str, float, bool]]
+
+
+class NotALessonPeriodError(PlanningError):
+    """وضع الحصة لحصص الدروس وحدها."""
+
+
+@dataclass(frozen=True)
+class _Period:
+    section: str
+    prep: PeriodPrep
+    sheet: PrepSheet
+    preps: tuple[selectors.PreparedPeriod, ...]
+
+    @property
+    def plan(self) -> RunPlan:
+        return plan_of(self.sheet, {s.name: s.bounds for s in self.prep.stages})
+
+
+@dataclass(frozen=True)
+class RunView:
+    section: str
+    plan: RunPlan
+    stages: tuple[RunStageContent, ...]
+    notes: tuple[str, ...]
+
+
+def _period(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str) -> _Period:
+    section, _ = selectors.owned_roster(owner, section)
+    if selectors.non_lesson_sheet_of(course, lesson, k) is not None:
+        raise NotALessonPeriodError("وضع الحصة لحصص الدروس وحدها")
+    preps = selectors.owner_preps(course, owner)
+    item = selectors.period_item(course, lesson, k, owner, preps=preps)
+    sheet = selectors.teacher_sheet(course, lesson, k, owner, section, preps=preps).sheet
+    return _Period(section, item.prep, sheet, preps)
+
+
+def view(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str) -> RunView:
+    period = _period(owner, course, lesson, k, section)
+    package = package_build.view(owner, course, lesson, k, preps=period.preps)
+    hand_outs, notes = cover_pack.hand_outs_of(period.sheet, package)
+    pins = selectors.section_pins(owner, course, lesson, k, period.section)
+    warmup = effective_warmup(period.prep, pins) if pins else None
+    stages = run_content(
+        period.sheet, run_sheet(period.sheet, hand_outs), period.prep, period_items(period.prep), warmup
+    )
+    return RunView(period.section, period.plan, stages, notes)
+
+
+def suggest(
+    owner: AbstractBaseUser,
+    course: str,
+    lesson: str,
+    k: int,
+    section: str,
+    closed: Closed,
+    elapsed: float,
+    targets: Mapping[str, int] | None = None,
+) -> tuple[LessonRun, Replan, bool]:
+    """الحصة كما سجّلها العميل، واقتراح دقائق الباقي (أو العجز والفائض)، وتجاوز المرحلة الجارية."""
+    plan = _period(owner, course, lesson, k, section).plan
+    run, now = replay(plan, closed, elapsed, targets)
+    return run, replan(run, now), overrun(run, now)
+
+
+def save(
+    owner: AbstractBaseUser,
+    course: str,
+    lesson: str,
+    k: int,
+    section: str,
+    started_at: datetime,
+    closed: Closed,
+) -> tuple[LessonRunRecord, bool, RunReport, RunPlan]:
+    """يحفظ تقرير الحصة (idempotent ببدايتها): المراحل ومخططها من خطة الخادم، والانتهاء مشتق من عدد المغلقة."""
+    period = _period(owner, course, lesson, k, section)
+    run, _ = replay(period.plan, closed)
+    record, created = services.save_run_report(
+        owner, period.section, lesson, run, started_at, course=course, period=k
+    )
+    return record, created, report(run), period.plan

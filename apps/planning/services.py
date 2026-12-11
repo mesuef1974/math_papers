@@ -135,14 +135,17 @@ def save_run_report(
     run: LessonRun,
     started_at: datetime,
     course: str = selectors.PLAN_COURSE,
+    period: int | None = None,
 ) -> tuple[LessonRunRecord, bool]:
-    """يحفظ تقرير حصة (المخطط مقابل الفعلي لكل طور)؛ المفتاح بداية الحصة فتكرار الحفظ لا يضاعف التقرير."""
+    """يحفظ تقرير حصة (المخطط مقابل الفعلي لكل مرحلة)؛ المفتاح بداية الحصة فتكرار الحفظ لا يضاعف التقرير. `period` رقم
+    الحصة في الدرس (وضع الحصة يمرّره، والسجل القديم بلا رقم)."""
     return LessonRunRecord.objects.update_or_create(
         owner=owner,
         section=_section(section),
         lesson=_lesson(course, lesson_code),
         started_at=started_at,
         defaults={
+            "period": period,
             "period_minutes": run.plan.period_minutes,
             "finished": run.finished,
             "phases": [

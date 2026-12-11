@@ -26,6 +26,7 @@ from apps.core.services import record_audit
 
 from . import package_build, selectors
 from .domain.lesson_package import CLASSWORK, EXIT, TITLES
+from .domain.prep_sheet import PrepSheet
 from .domain.run_sheet import RunSheet, left_out_note, mentioned_kinds, run_sheet
 from .run_sheet_word import run_sheet_docx, run_sheet_filename
 
@@ -70,6 +71,22 @@ class CoverView:
     scope: CoverScope
 
 
+def hand_outs_of(
+    sheet: PrepSheet, package: package_build.PackageView
+) -> tuple[list[tuple[str, str]], tuple[str, ...]]:
+    """أوراق الحصة التي توزَّع (نوعها وعنوانها) من باقتها وملاحظاتها: المصدر الواحد لحزمة البديل ووضع الحصة."""
+    if package.other is None:
+        kinds = (*KINDS, *mentioned_kinds(sheet))
+        hand_outs = [(kind, TITLES[kind]) for kind in kinds if TITLES[kind] in package.sheets]
+        notes = tuple(  # والمذكور بلا ورقة في الباقة سطره «ليس في الحزمة» وحده
+            f"{TITLES[kind]}: لا ورقة لها في هذه الحصة"
+            for kind in KINDS
+            if TITLES[kind] not in package.sheets
+        )
+        return hand_outs, notes
+    return [("", title) for title in package.sheets], package.notes  # حصة غير الدرس: أوراقها المربوطة كلها
+
+
 def view(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str = "") -> CoverView:
     """الحزمة دون كتابة، ونطاقها المصدر الواحد لمفتاحها ومؤشرها وحالتها. `SectionNotOwnedError` لشعبة ليست للمعلم قبل
     أي قراءة أخرى، و`PrepNotFoundError` لحصة مجهولة. مع شعبة اعتمد تهيئتها (M6.2) عرضها وسير حصتها بتهيئتها المعتمدة
@@ -82,17 +99,7 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str
         sheet = selectors.teacher_sheet(course, lesson, k, owner, scope.section, preps=preps).sheet
     else:
         sheet = other
-    if package.other is None:
-        kinds = (*KINDS, *mentioned_kinds(sheet))
-        hand_outs = [(kind, TITLES[kind]) for kind in kinds if TITLES[kind] in package.sheets]
-        notes = tuple(  # والمذكور بلا ورقة في الباقة سطره «ليس في الحزمة» وحده
-            f"{TITLES[kind]}: لا ورقة لها في هذه الحصة"
-            for kind in KINDS
-            if TITLES[kind] not in package.sheets
-        )
-    else:  # حصة غير الدرس: أوراقها المربوطة كلها
-        hand_outs = [("", title) for title in package.sheets]
-        notes = package.notes
+    hand_outs, notes = hand_outs_of(sheet, package)
     run = run_sheet(sheet, hand_outs)
     left_out = left_out_note(sheet, hand_outs)
     notes = notes + ((left_out,) if left_out else ())

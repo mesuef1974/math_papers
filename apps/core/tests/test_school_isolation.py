@@ -451,6 +451,17 @@ BODIES: dict[str, Callable[[World], dict]] = {
     },
     "PUT /preps/{course}/{lesson}/{k}/override": lambda w: {"strategies": {}, "removed": []},
     "POST /preps/{course}/{lesson}/{k}/warmup": lambda w: {"section": SECTION, "approve": False},
+    "POST /preps/{course}/{lesson}/{k}/run/replan": lambda w: {
+        "section": SECTION,
+        "closed": [],
+        "elapsed": 60,
+    },
+    # تقرير حصة الثاني على شعبته بالاسم نفسه: سجله له ولا يمسّ سجل الأول
+    "POST /preps/{course}/{lesson}/{k}/run/report": lambda w: {
+        "section": SECTION,
+        "started_at": "2026-11-16T07:00:00+03:00",
+        "closed": [{"phase": "warmup", "seconds": 300}],
+    },
     "POST /remedial-packs/{course}/{lesson}": lambda w: {"section": SECTION},
     # رقم قيد جديد لا رقم الأول: الإدخال ينشئ طالبًا في شعبة صاحب الجلسة، فلا يحمل رد بعده علامة للأول
     "POST /results/{course}/{lesson}": lambda w: {

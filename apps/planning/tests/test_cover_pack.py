@@ -18,7 +18,11 @@ from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers import pdf
 from apps.papers.word.builder import CONTENT_CM
 from apps.planning import cover_pack, package_build, selectors, services
+from apps.planning.domain.check_items import period_items
 from apps.planning.domain.lesson_package import CLASSWORK, EXIT, HOMEWORK, QUIZ, TITLES
+from apps.planning.domain.lesson_run import plan_of, replan, replay
+from apps.planning.domain.prep import STAGE_BOUNDS
+from apps.planning.domain.run_content import run_content
 from apps.planning.domain.run_sheet import KEY_NOTE, TITLE, left_out_note, mentioned_kinds, run_sheet
 from apps.planning.run_sheet_word import WIDTHS, run_sheet_docx
 
@@ -365,12 +369,19 @@ def test_run_sheet_word_is_branded_rtl_with_its_graphs():
 
 
 def _course_sheets():
-    """ورقة كل حصة في كل مقرر له خطة: الدرس من صفوف خطته مرة واحدة (`teacher_sheet` يعيد بناء الخطة لكل حصة)."""
+    """ورقة كل حصة في كل مقرر له خطة وتحضيرها (None لحصة غير الدرس): الدرس من صفوف خطته مرة واحدة (`teacher_sheet`
+    يعيد بناء الخطة لكل حصة)."""
     for course in curriculum_selectors.courses():
         if not course.has_term_plan:
             continue
         for row in selectors.lesson_preps(course.slug):
-            yield course.slug, row.prep.lesson, row.prep.k, selectors._render(course.slug, row, row.prep)
+            yield (
+                course.slug,
+                row.prep.lesson,
+                row.prep.k,
+                selectors._render(course.slug, row, row.prep),
+                row.prep,
+            )
         for item in selectors.non_lesson_preps(course.slug):
             prep = item.prep
             yield (
@@ -378,17 +389,38 @@ def _course_sheets():
                 prep.slug,
                 prep.k,
                 selectors.non_lesson_sheet_of(course.slug, prep.slug, prep.k),
+                None,
             )
+
+
+def _runs_on_its_stages(sheet, prep, run, where):
+    """وضع الحصة في المرور نفسه (بناء الأوراق أبطأ ما فيه): الحصة في وقتها تعيد خطتها عند كل مرحلة، ونص حصة الدرس
+    الظاهر بلا إجابة وأسئلتها بإجاباتها."""
+    plan = plan_of(sheet, {s.name: s.bounds for s in prep.stages} if prep else STAGE_BOUNDS)
+    assert [s.name for s in plan.stages] == [s.name for s in sheet.stages], where
+    assert sum(s.minutes for s in plan.stages) == plan.period_minutes == sheet.minutes, where
+    clock = 0
+    for i, stage in enumerate(plan.stages):
+        played, now = replay(plan, [(s.name, s.minutes * 60, False) for s in plan.stages[:i]])
+        assert now == clock * 60 and replan(played, now).minutes == {
+            s.name: s.minutes for s in plan.stages[i:]
+        }, where
+        clock += stage.minutes
+    if prep is not None:
+        stages = run_content(sheet, run, prep, period_items(prep))
+        assert not [t for s in stages for t in s.tasks if "الإجابة" in t], where
+        assert all(q.answer for s in stages for q in s.questions), where
 
 
 def test_every_period_of_every_planned_course_has_a_run_sheet():
     sheets = list(_course_sheets())
     assert len({course for course, *_ in sheets}) >= 2
     rendered_kinds = set()
-    for course, lesson, k, sheet in sheets:
+    for course, lesson, k, sheet, prep in sheets:
         hand_outs = [(CLASSWORK, TITLES[CLASSWORK]), (EXIT, TITLES[EXIT])] if sheet.kind == "lesson" else []
         run = run_sheet(sheet, hand_outs)
         where = (course, lesson, k)
+        _runs_on_its_stages(sheet, prep, run, where)
         assert [row.minutes for row in run.rows] == [stage.minutes for stage in sheet.stages], where
         assert run.objectives and all(row.tasks for row in run.rows), where
         assert all("\n" not in task for row in run.rows for task in row.tasks), where

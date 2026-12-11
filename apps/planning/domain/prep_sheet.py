@@ -209,7 +209,7 @@ def _item_graphs(*items: Item) -> Graphs:
     )
 
 
-def _answer_text(item: Item) -> str:
+def answer_text(item: Item) -> str:
     """إجابة البند: نص خيارها الصحيح، أو حرفه حين تكون الخيارات رسومًا."""
     if item.option_graphs:
         return f"الخيار ({OPTION_LETTERS[item.answer_index]})"
@@ -221,7 +221,7 @@ def _item_question(item: Item) -> Asked:
         options = "الخيارات رسوم بحروفها: " + "، ".join(OPTION_LETTERS)
     else:
         options = "، ".join(option_label(i, o.text) for i, o in enumerate(item.options))
-    text = f"{item_stem(item)} [{options}] (الإجابة: {_answer_text(item)})"
+    text = f"{item_stem(item)} [{options}] (الإجابة: {answer_text(item)})"
     return text, _item_graphs(item)
 
 
@@ -346,19 +346,27 @@ def _warmup_questions(prep: PeriodPrep, warmup: Sequence[Item] | None = None) ->
     """سؤالا التهيئة بإجابتيهما (بندا شريحتي التذكّر نفسهما)؛ `warmup` حين يخالف `period_items` (تهيئة شعبة معتمدة)."""
     items = period_items(prep).warmup if warmup is None else warmup
     text = "".join(
-        f" — السؤال {i}: {item_stem(item)} (الإجابة: {_answer_text(item)})" for i, item in enumerate(items, 1)
+        f" — السؤال {i}: {item_stem(item)} (الإجابة: {answer_text(item)})" for i, item in enumerate(items, 1)
     )
     return text, _item_graphs(*items)
 
 
-def _closing(prep: PeriodPrep, strategy: Strategy | None) -> Asked:
-    title = strategy.title if strategy else ""
-    graphs: Graphs = ()
+def closing_head(prep: PeriodPrep, title: str) -> str:
+    """سطر الغلق بلا سؤاله: المصدر الواحد لخانة التحضير (`_closing` يلحق به سؤال الخروج بإجابته) ولسطر وضع الحصة
+    الظاهر الذي يُعرض السؤال فيه منفصلًا بكشف إجابته."""
     if prep.is_last and prep.quiz:
-        head = f"{title}: اختبار الدرس وتلخيص أفكاره"
-    elif prep.exit_ticket:
+        return f"{title}: اختبار الدرس وتلخيص أفكاره"
+    if prep.exit_ticket:
         n = prep.exit_ticket.example
-        head = f"{title}: بطاقة خروج من مهارة {book_ref('المثال', n, prep.pages.get(n))}"
+        return f"{title}: بطاقة خروج من مهارة {book_ref('المثال', n, prep.pages.get(n))}"
+    return f"{title}: تلخيص أفكار الحصة"
+
+
+def _closing(prep: PeriodPrep, strategy: Strategy | None) -> Asked:
+    head = closing_head(prep, strategy.title if strategy else "")
+    graphs: Graphs = ()
+    if not (prep.is_last and prep.quiz) and prep.exit_ticket:
+        n = prep.exit_ticket.example
         items = period_items(prep)
         if items.exit is not None:  # سؤال شريحة الخروج نفسه بإجابته
             question, graphs = _item_question(items.exit)
@@ -368,9 +376,14 @@ def _closing(prep: PeriodPrep, strategy: Strategy | None) -> Asked:
             head += f" — {question}"
         elif book := _book_question(prep, n, exit=True):
             head += f" — {book}"
-    else:
-        head = f"{title}: تلخيص أفكار الحصة"
     return _activity(head, strategy), graphs
+
+
+def warmup_line(prep: PeriodPrep, title: str, questions: str = "") -> str:
+    """سطر التهيئة: الاستدعاء ثم سؤالاه بإجابتيهما (`questions` من `_warmup_questions`) ثم مناقشة الأهداف. بلا
+    `questions` سطر وضع الحصة الظاهر الذي يُعرض السؤالان فيه منفصلين بكشف إجابتيهما."""
+    objectives = next((s.minutes for s in prep.stages if s.name == "objectives"), 0)
+    return f"{title}: {recall_label(prep.recall)}{questions} — مناقشة أهداف التعلم ({objectives} د)"
 
 
 def _day_date(week: int, dates: tuple[date, date], k: int, n: int) -> str:
@@ -441,8 +454,7 @@ def prep_sheet(
         main_sources="كتاب الطالب: " + "، ".join(pages) if pages else "كتاب الطالب",
         support_sources=SUPPORT_SOURCES,
         warmup=_activity(
-            f"{titles.get(stages['warmup'].strategy or '', '')}: {recall_label(prep.recall)}{warmup_text}"
-            f" — مناقشة أهداف التعلم ({stages['objectives'].minutes} د)",
+            warmup_line(prep, titles.get(stages["warmup"].strategy or "", ""), warmup_text),
             library.get(stages["warmup"].strategy or ""),
         ),
         warmup_minutes=stages["warmup"].minutes + stages["objectives"].minutes,

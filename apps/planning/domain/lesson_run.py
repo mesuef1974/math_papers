@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from .calendar_engine import PlanningError
@@ -215,6 +215,36 @@ def adopt(run: LessonRun, minutes: Mapping[str, int], now: float) -> LessonRun:
     targets = {**dict(run.targets), **minutes}
     targets[current] = math.ceil(minutes[current] + elapsed - EPS)
     return replace(run, targets=tuple(targets.items()))
+
+
+def replay(
+    plan: RunPlan,
+    closed: Sequence[tuple[str, float, bool]],
+    elapsed: float = 0.0,
+    targets: Mapping[str, int] | None = None,
+) -> tuple[LessonRun, float]:
+    """يعيد بناء حصة جرت من سجل عميلها بلا حالة على الخادم: (اسم المرحلة، ثوانيها، تخطّاها؟) بترتيب الخطة، ثم ثواني
+    المرحلة الجارية، ودقائق معتمدة لمراحل باقية. يعيد الحالة و`now` بساعة تبدأ من صفر. الانتقالات من `advance` و`skip`
+    نفسيهما، فالاسم الذي لا يطابق مرحلته أو الثواني السالبة أو ما بعد نهاية الحصة `RunError`."""
+    run, now = start(plan, 0.0), 0.0
+    for name, seconds, skipped in closed:
+        if run.finished or name != run.stage.name:
+            raise RunError("المراحل المغلقة يجب أن تتبع ترتيب خطة الحصة")
+        if seconds < 0:
+            raise RunError("زمن مرحلة سالب")
+        now += seconds
+        run = (skip if skipped else advance)(run, now)
+    if elapsed < 0 or (run.finished and elapsed):
+        raise RunError("زمن المرحلة الجارية غير صالح")
+    now += elapsed
+    if targets:
+        names = {s.name for s in run.remaining}
+        if not set(targets) <= names or any(m < 0 for m in targets.values()):
+            raise RunError("الدقائق المعتمدة لمراحل باقية وحدها وغير سالبة")
+        run = replace(
+            run, targets=tuple((s.name, targets[s.name]) for s in run.remaining if s.name in targets)
+        )
+    return run, now
 
 
 def report(run: LessonRun) -> RunReport:

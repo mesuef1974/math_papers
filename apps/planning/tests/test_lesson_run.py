@@ -1,5 +1,5 @@
 """وضع الحصة بمحاكاة بزمن مُمرَّر فوق مراحل التحضير: التسجيل والتخطي واقتراح دقائق الباقي ضمن الحدود أو الإبلاغ بالعجز
-والفائض، ثم كل حصة في كل مقرر مخطط تُشغَّل بمراحل تحضيرها."""
+والفائض. وكل حصة في كل مقرر مخطط تُشغَّل بمراحل تحضيرها في مرور `test_cover_pack` الواحد على حصص المقررات."""
 
 from dataclasses import dataclass
 
@@ -184,24 +184,3 @@ def test_bounds_always_contain_the_planned_minutes_and_default_to_the_whole_peri
 
 def test_run_plan_is_plain_data():
     assert RunPlan(45, (RunStage("warmup", "التهيئة", 45, (1, 45)),)).stages[0].name == "warmup"
-
-
-@pytest.mark.django_db
-@pytest.mark.usefixtures("loaded_courses")
-def test_every_period_of_every_planned_course_runs_on_its_prep_stages():
-    from apps.planning.tests.test_cover_pack import _course_sheets
-
-    seen = set()
-    for course, lesson, k, sheet in _course_sheets():
-        where = (course, lesson, k)
-        seen.add(course)
-        plan = plan_of(sheet, STAGE_BOUNDS)
-        assert [s.name for s in plan.stages] == [s.name for s in sheet.stages], where
-        assert sum(s.minutes for s in plan.stages) == plan.period_minutes == sheet.minutes, where
-        run, clock = start(plan, T0), 0
-        for i, stage in enumerate(plan.stages):
-            assert replan(run, _at(clock)).minutes == {s.name: s.minutes for s in plan.stages[i:]}, where
-            clock += stage.minutes
-            run = advance(run, _at(clock))
-        assert report(run).finished and report(run).actual_minutes == pytest.approx(sheet.minutes), where
-    assert len(seen) >= 2
