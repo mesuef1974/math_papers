@@ -7,11 +7,14 @@
 المالك 2026-12-11): النصية شبكة 2×2 بخط أكبر أو صفوف بتخطيط `check_items.option_layout`، والرسومية شبكة 2×2 بحروفها ورسم
 السؤال إن وُجد في نهاية السطر بجانبها، وبجانب الرسم المعطى صفوف. وفي التذكّر والتحقّق سطر «اختر ثم برّر» تحت السؤال وإطار
 حول خانة الإجابة الصحيحة يظهر بالنقر (مؤثر «ظهور» في `p:timing`)، وشريحة التقييم الذاتي أهداف الحصة فوق درجات السلّم.
-المخرج حتمي: طوابع الأرشيف ثابتة فيخرج الملف نفسه من العرض نفسه. معايير الملف (S7 وS8 وS12 وS15 وS16) في `pptx_checks.py`.
+وتحت شريط العنوان مؤقت الشريحة: شريط يتناقص بدقائقها بمؤثر «مسح» يبدأ معها، ولا تقفزه نقرة الكشف (`_timing`).
+المخرج حتمي: طوابع الأرشيف ثابتة فيخرج الملف نفسه من العرض نفسه. معايير الملف (S7 وS8 وS12 وS15 وS16 وS17 وS18) في
+`pptx_checks.py`.
 """
 
 from __future__ import annotations
 
+import itertools
 import zipfile
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -85,6 +88,13 @@ ANSWER_PREFIX = "إجابة"  # اسم إطار الإجابة الصحيحة: �
 FRAME_W = 57150  # سمك الإطار 4.5pt
 LEVELS_H = 1500000  # صف درجات التقييم الذاتي أسفل منطقة المحتوى
 LEVEL_PT = 44
+# مؤقت الشريحة (قرار المالك 2026-12-12): شريط عنابي رفيع تحت شريط العنوان بعرض منطقة المحتوى، يتناقص من اليسار نحو بدايته
+# (اليمين) بدقائق الشريحة؛ وفي وحدة الزمن متعددة الشرائح جزؤها من شريط الوحدة (`timer_span`). يقع في الفراغ قبل المحتوى
+# (150000 في شريحة الخطوة و200000 في غيرها).
+TIMER_PREFIX = "مؤقت"  # الجزء المتناقص: يخرج بمؤثر «مسح» يبدأ مع الشريحة (S18)
+TIMER_REST = "باقي الوحدة"  # ما بعد الشريحة من شريط وحدتها: ثابت بلا مؤثر
+TIMER_GAP = 30000
+TIMER_H = 60000
 
 NS = (
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
@@ -223,18 +233,20 @@ class _Canvas:
     next_id: int = 2
     layout: int = 2  # رقم التخطيط في الماستر (LAYOUTS)
     reveals: list[int] = field(default_factory=list)  # أشكال تظهر بالنقر بالترتيب
+    timer: tuple[int, int] | None = None  # (رقم شكل المؤقت، مدته بالمللي ثانية)
 
     def _id(self) -> int:
         self.next_id += 1
         return self.next_id - 1
 
-    def rect(self, x: int, y: int, cx: int, cy: int, fill: str) -> None:
+    def rect(self, x: int, y: int, cx: int, cy: int, fill: str, name: str = "شكل") -> int:
         i = self._id()
         self.shapes.append(
-            f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="شكل {i}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>'
+            f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="{name} {i}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>'
             f'<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
             f'<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>'
         )
+        return i
 
     def frame(self, box: tuple[int, int, int, int], name: str, descr: str = "") -> int:
         """إطار مستدير بخط العنابي بلا تعبئة (الذهبي زخرفة لا إطار)؛ يعيد رقم الشكل."""
@@ -319,20 +331,40 @@ class _Canvas:
         )
 
     def xml(self) -> str:
-        timing = _timing(self.reveals) if self.reveals else ""
+        timing = _timing(self.reveals, self.timer) if self.reveals or self.timer else ""
         return (
             f"{XML}<p:sld {NS}><p:cSld><p:spTree>{GROUP}{''.join(self.shapes)}</p:spTree></p:cSld>"
             f"<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{timing}</p:sld>"
         )
 
 
-def _timing(targets: list[int]) -> str:
-    """كل شكل في `targets` يظهر بنقرة بالترتيب: مؤثر الدخول «ظهور» (presetID 1) في التسلسل الرئيس، كما يكتبه PowerPoint."""
-    ids = iter(range(3, 3 + 4 * len(targets)))
-    clicks = []
+def _timing(targets: list[int], timer: tuple[int, int] | None = None) -> str:
+    """تسلسل الشريحة الرئيس كما يكتبه PowerPoint. المؤقت أولًا ويبدأ مع الشريحة: مؤثر الخروج «مسح» من اليسار (presetID 22،
+    الاتجاه 8) «مع السابق» بمدته، فيتناقص الشريط نحو اليمين. ثم كل شكل في `targets` يظهر بنقرة بالترتيب: مؤثر الدخول «ظهور»
+    (presetID 1). ومع المؤقت التسلسل بلا قفز (`nextAc="none"`): بـ "seek" يقفز PowerPoint الحركة الجارية إلى نهايتها عند كل
+    نقرة فيفرغ الشريط لحظة كشف الإجابة (مقيس في عرض حقيقي، 2026-12-12)، ومؤثرات الظهور فورية فلا يفوتها شيء."""
+    ids = itertools.count(3)
+    groups = []
+    if timer is not None:
+        spid, ms = timer
+        a, b, c, d, e = (next(ids) for _ in range(5))
+        target = f'<p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl>'
+        groups.append(
+            f'<p:par><p:cTn id="{a}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>'
+            '<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond></p:stCondLst><p:childTnLst>'
+            f'<p:par><p:cTn id="{b}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>'
+            f'<p:par><p:cTn id="{c}" presetID="22" presetClass="exit" presetSubtype="8" fill="hold" grpId="0" '
+            'nodeType="withEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>'
+            f'<p:animEffect transition="out" filter="wipe(left)"><p:cBhvr><p:cTn id="{d}" dur="{ms}"/>{target}'
+            "</p:cBhvr></p:animEffect>"
+            f'<p:set><p:cBhvr><p:cTn id="{e}" dur="1" fill="hold"><p:stCondLst><p:cond delay="{ms - 1}"/></p:stCondLst>'
+            f"</p:cTn>{target}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>"
+            '<p:to><p:strVal val="hidden"/></p:to></p:set>'
+            "</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"
+        )
     for spid in targets:
         a, b, c, d = next(ids), next(ids), next(ids), next(ids)
-        clicks.append(
+        groups.append(
             f'<p:par><p:cTn id="{a}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>'
             f'<p:par><p:cTn id="{b}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>'
             f'<p:par><p:cTn id="{c}" presetID="1" presetClass="entr" presetSubtype="0" fill="hold" grpId="0" '
@@ -343,11 +375,13 @@ def _timing(targets: list[int]) -> str:
             "</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"
         )
     slide = "<p:tgtEl><p:sldTgt/></p:tgtEl>"
-    builds = "".join(f'<p:bldP spid="{spid}" grpId="0" animBg="1"/>' for spid in targets)
+    animated = ([timer[0]] if timer is not None else []) + targets
+    builds = "".join(f'<p:bldP spid="{spid}" grpId="0" animBg="1"/>' for spid in animated)
+    seek = "none" if timer is not None else "seek"
     return (
         '<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'
-        '<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>'
-        f"{''.join(clicks)}</p:childTnLst></p:cTn>"
+        f'<p:seq concurrent="1" nextAc="{seek}"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>'
+        f"{''.join(groups)}</p:childTnLst></p:cTn>"
         f'<p:prevCondLst><p:cond evt="onPrev" delay="0">{slide}</p:cond></p:prevCondLst>'
         f'<p:nextCondLst><p:cond evt="onNext" delay="0">{slide}</p:cond></p:nextCondLst></p:seq>'
         f"</p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst>{builds}</p:bldLst></p:timing>"
@@ -439,6 +473,33 @@ def _minutes_badge(c: _Canvas, slide: PeriodSlide, height: int) -> None:
         anchor="ctr",
         name="دقائق",
     )
+
+
+def timer_span(slide: PeriodSlide) -> tuple[int, int, int] | None:
+    """جزء الشريحة من شريط وحدة زمنها: (عرض ما بعدها من الشريط، عرض جزئها المتناقص، مدته بالمللي ثانية)، أو None بلا دقائق.
+
+    الشريحة المفردة شريطها كله بدقائقها. وفي الوحدة متعددة الشرائح (خطوات المثال، المصطلحات المتتالية) الشريط شريط الوحدة
+    بدقائقها كلها كالشارة (`minutes_badge`)، مقسومًا على شرائحها بالتساوي: الشريحة k من n تبدأ بما بقي للوحدة قبلها وتُنقص
+    منه جزءها، والحدود بالقسمة الصحيحة فتتصل الأجزاء بلا فجوة ويساوي مجموع المدد دقائق الوحدة."""
+    if slide.minutes <= 0:
+        return None
+    width, total = CONTENT_BOX[2], slide.minutes * 60000
+    n, k = (slide.steps, slide.step) if slide.steps else (1, 1)
+    start, end = width * (n - k + 1) // n, width * (n - k) // n
+    return end, start - end, total * k // n - total * (k - 1) // n
+
+
+def _timer(c: _Canvas, slide: PeriodSlide, bar: int) -> None:
+    """المؤقت تحت شريط العنوان بعرض منطقة المحتوى من بدايتها (اليمين): ما بعد الشريحة من وحدتها ثابت عند اليمين، وجزؤها
+    يساره يتناقص نحو اليمين بمؤثر يبدأ مع الشريحة (`_timing`). تقريبي: يبدأ من جديد كلما عُرضت الشريحة."""
+    span = timer_span(slide)
+    if span is None:
+        return
+    rest, part, ms = span
+    right, y = CONTENT_BOX[0] + CONTENT_BOX[2], bar + TIMER_GAP
+    if rest:
+        c.rect(right - rest, y, rest, TIMER_H, BRAND, name=TIMER_REST)
+    c.timer = (c.rect(right - rest - part, y, part, TIMER_H, BRAND, name=TIMER_PREFIX), ms)
 
 
 def _graph_picture(c: _Canvas, graph: dict, box: tuple[int, int, int, int], descr: str) -> None:
@@ -616,6 +677,8 @@ def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), sc
         _stage_strip(c, slide, phases)
     elif staged:
         _minutes_badge(c, slide, bar)
+    if staged:
+        _timer(c, slide, bar)
     if slide.clip is not None:
         x, y, cx, cy = STEP_BOX if step else CONTENT_BOX
         w, h = fit(slide.clip.width_px, slide.clip.height_px, cx, cy)
