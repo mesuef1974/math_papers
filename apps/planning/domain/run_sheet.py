@@ -4,7 +4,8 @@
 بلا قاعدة: المصدر الوحيد `PrepSheet` الذي يبني منه تحضير Word، فلا يُكتب نص الحصة مرتين. أول سطر من كل حقل هو
 النشاط، وما بعده أدوار المعلم والطالب التي لا تتسع لها الصفحة. وكل سؤال يظهر نصه يحمل رسمه من خانته في التحضير
 (`stage_graphs`، يحرسه `test_graph_gate.py`). وكل ورقة يذكرها سير الحصة باسمها تدخل الحزمة وتوزَّع في مرحلتها (قرار
-المالك 2026-12-06)، وما لم تبنِه الباقة منها سطر «ليس في الحزمة».
+المالك 2026-12-06)، واختبار الدرس في الممارسة المستقلة (`QUIZ_STAGE`، قرار المالك 2026-12-12)، وما لم تبنِه الباقة منها
+سطر «ليس في الحزمة».
 """
 
 from __future__ import annotations
@@ -13,12 +14,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .lesson_package import ADVANCED, BASIC, CLASSWORK, EXIT, HOMEWORK, QUIZ, TITLES
+from .prep import QUIZ_STAGE
 from .prep_sheet import Graphs, PrepSheet
 
 HAND_OUT_STAGE = {
     CLASSWORK: "independent",
     EXIT: "closing",
-    QUIZ: "closing",
+    QUIZ: QUIZ_STAGE,
     BASIC: "independent",
     ADVANCED: "independent",
     HOMEWORK: "closing",
@@ -86,8 +88,9 @@ def _tasks(sheet: PrepSheet, name: str, strategy: str) -> tuple[str, ...]:
         return _heads([text for o in objectives for text in (o.teach_activity, o.check_activity)])
     if name == "guided":
         return _heads([o.teach_assessment for o in objectives])
-    if name == "independent":
-        return _heads([o.check_activity for o in objectives])
+    if name == "independent":  # والحصة الأخيرة تقويم صف مراجعتها بعد نشاطها: اختبار الدرس (`QUIZ_STAGE`)
+        quiz = [o.check_assessment for o in objectives if o.example is None] if sheet.quiz else []
+        return _heads([o.check_activity for o in objectives] + quiz)
     if name == "closing":
         return _heads([sheet.closing])
     return (strategy,) if strategy else ()
@@ -105,7 +108,7 @@ def stage_graphs(sheet: PrepSheet, name: str) -> Graphs:
 
 
 def mentioned_kinds(sheet: PrepSheet) -> tuple[str, ...]:
-    """أنواع الأوراق التي يذكرها سير الحصة باسمها فتدخل حزمة البديل: اختبار الدرس في غلق الحصة الأخيرة
+    """أنواع الأوراق التي يذكرها سير الحصة باسمها فتدخل حزمة البديل: اختبار الدرس في الممارسة المستقلة للحصة الأخيرة
     (`PrepSheet.quiz`)، وورقتا المسارين حين تحملان مسائل مثال معلن مولّدة، وورقة الواجب حين تحمل مسألة مولّدة لمثال معلن أو
     لمثال بلا تمرين واجب (`PrepSheet.named_sheets`). وتمارين التمايز والواجب من الكتاب تُذكر بأرقامها وصفحاتها فلا
     تحتاج ورقة."""

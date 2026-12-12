@@ -21,7 +21,8 @@ from apps.planning.domain.deck import (
     time_units,
     unit_floor,
 )
-from apps.planning.domain.deck_checks import s3b_phases, s5_pace, s13_no_guide_text
+from apps.planning.domain.deck_checks import s3_order, s3b_phases, s5_pace, s13_no_guide_text
+from apps.planning.domain.prep import QUIZ_STAGE
 from apps.planning.domain.prep_checks import PASS
 from apps.planning.domain.prep_sheet import STAGE_LABELS
 from apps.planning.selectors import lesson_preps
@@ -225,6 +226,24 @@ def test_period_without_examples_is_timed_like_its_prep_sheet(preps):
         assert quiz.minutes == stages["independent"]
         differentiation = next(s for s in deck.slides if s.kind == "differentiation")
         assert differentiation.minutes == stages["direct"]
+
+
+@pytest.mark.django_db
+def test_lesson_quiz_is_in_independent_practice_in_every_last_period(preps):
+    """اختبار الدرس في الممارسة المستقلة بعد التحقّق وقبل الغلق، في الحصة الأخيرة بمثال وبلا مثال (قرار المالك 2026-12-12)."""
+    lasts = [p for p in preps if p.quiz]
+    assert any(p.examples for p in lasts) and any(not p.examples for p in lasts)
+    for prep in lasts:
+        deck = build_period_deck(prep, _clips(prep))
+        assert [s.phase for s in deck.slides if s.kind == "quiz"] == [QUIZ_STAGE], prep.lesson
+        assert s3_order(deck, prep).status == PASS, prep.lesson
+        assert s3b_phases(deck, prep).status == PASS, prep.lesson
+        kinds = [s.kind for s in deck.slides]
+        assert all(
+            kinds.index("quiz") < kinds.index(kind)
+            for kind in ("exit", "selfcheck", "homework")
+            if kind in kinds
+        )
 
 
 @pytest.mark.django_db

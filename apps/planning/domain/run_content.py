@@ -94,7 +94,7 @@ def stage_questions(
     closing = [_item("check", items.formative[n]) for n in with_item]
     for n in as_open:
         closing.extend((_open("check", items.open[n]),) if n in items.open else _book(prep, "check", n))
-    if prep.exit_ticket and not (prep.is_last and prep.quiz):
+    if prep.exit_ticket:
         if items.exit is not None:
             closing.append(_item("exit", items.exit))
         elif items.exit_open is not None:

@@ -353,9 +353,10 @@ def _warmup_questions(prep: PeriodPrep, warmup: Sequence[Item] | None = None) ->
 
 def closing_head(prep: PeriodPrep, title: str) -> str:
     """سطر الغلق بلا سؤاله: المصدر الواحد لخانة التحضير (`_closing` يلحق به سؤال الخروج بإجابته) ولسطر وضع الحصة
-    الظاهر الذي يُعرض السؤال فيه منفصلًا بكشف إجابته."""
-    if prep.is_last and prep.quiz:
-        return f"{title}: اختبار الدرس وتلخيص أفكاره"
+    الظاهر الذي يُعرض السؤال فيه منفصلًا بكشف إجابته. والحصة الأخيرة تلخّص الدرس، واختبارها في الممارسة المستقلة
+    (`QUIZ_STAGE`، قرار المالك 2026-12-12) بتقويم صف المراجعة لا في الغلق."""
+    if prep.is_last:
+        return f"{title}: تلخيص أفكار الدرس"
     if prep.exit_ticket:
         n = prep.exit_ticket.example
         return f"{title}: بطاقة خروج من مهارة {book_ref('المثال', n, prep.pages.get(n))}"
@@ -365,7 +366,7 @@ def closing_head(prep: PeriodPrep, title: str) -> str:
 def _closing(prep: PeriodPrep, strategy: Strategy | None) -> Asked:
     head = closing_head(prep, strategy.title if strategy else "")
     graphs: Graphs = ()
-    if not (prep.is_last and prep.quiz) and prep.exit_ticket:
+    if prep.exit_ticket:  # الحصة الأخيرة بلا بطاقة خروج (`prep.exit_ticket`)
         n = prep.exit_ticket.example
         items = period_items(prep)
         if items.exit is not None:  # سؤال شريحة الخروج نفسه بإجابته
