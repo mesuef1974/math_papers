@@ -14,6 +14,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from pydantic import ValidationError
 
+from apps.core import listing
 from apps.knowledge.domain.contract import (
     COURSES_DIR,
     INDEX,
@@ -104,7 +105,7 @@ class Command(BaseCommand):
             Path(exercise_pages) if exercise_pages else Path(source) / EXERCISE_PAGES,
             required=bool(exercise_pages),
         )
-        files = sorted(folder.glob("lesson_*.json"))
+        files = listing.files(folder, "lesson_*.json")
         if not files:
             raise CommandError(f"لا ملفات lesson_*.json في {folder}")
         target = Path(courses_dir or COURSES_DIR) / course

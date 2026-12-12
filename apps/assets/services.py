@@ -15,6 +15,7 @@ from pathlib import Path
 from django.core import signing
 from django.db import transaction
 
+from apps.core import listing
 from apps.core.services import record_audit
 from apps.curriculum.models import Course, Lesson
 
@@ -73,7 +74,7 @@ def scan(source: Path) -> tuple[list[Clip], list[str]]:
     """يقرأ أسماء المجلد ويسند الأجزاء. يرفع AssetError عند غموض (مقطعان أصليان لمثال، أو تتمة بلا أصل)."""
     groups: dict[tuple[str, int], list[tuple[int, bool, Path]]] = {}
     unmatched = []
-    for path in sorted(source.glob("*.png")):
+    for path in listing.files(source, "*.png"):
         match = CLIP.match(path.name)
         if match is None:
             unmatched.append(path.name)

@@ -27,6 +27,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.core import listing
+
 from .course_index import CourseIndex, LessonIndex
 from .schemas import (
     GROUP_KINDS,
@@ -325,7 +327,7 @@ def _read_targets(directory: Path) -> list[ExampleTargetData]:
     from .unit_prep import PREP_DIR, UnitPrep  # يستورد COURSES_DIR من هذا الملف
 
     targets = []
-    for path in sorted((directory / PREP_DIR).glob("unit-*.json")):
+    for path in listing.files(directory / PREP_DIR, "unit-*.json"):
         unit = UnitPrep.model_validate(_read(path))
         if unit.status != "approved":
             continue
@@ -339,7 +341,7 @@ def _read_targets(directory: Path) -> list[ExampleTargetData]:
 
 def read_course_dir(directory: Path) -> CourseKnowledge:
     manifest = _read(directory / MANIFEST)
-    profiles = [LessonData(**_read(p)) for p in sorted((directory / "lessons").glob("lesson_*.json"))]
+    profiles = [LessonData(**_read(p)) for p in listing.files(directory / "lessons", "lesson_*.json")]
     index = read_index(directory)
     if index is not None:
         terms = read_terms(directory)
@@ -378,7 +380,7 @@ def read_course_dir(directory: Path) -> CourseKnowledge:
 def source_slugs(root: Path | None = None) -> list[str]:
     """المقررات ذات المصدر: كل مجلد فيه `course.json`، بترتيب ثابت."""
     root = root or COURSES_DIR
-    return sorted(p.parent.name for p in root.glob(f"*/{MANIFEST}"))
+    return [p.name for p in listing.marked_dirs(root, MANIFEST)]
 
 
 def course_dir(slug: str, root: Path | None = None) -> Path:
@@ -393,7 +395,7 @@ def read_source(slug: str, root: Path | None = None) -> CourseKnowledge:
 
 
 def _signature(directory: Path) -> tuple:
-    files = sorted(directory.rglob("*.json"))
+    files = listing.tree(directory, "*.json")
     return tuple((str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in files)
 
 
@@ -423,7 +425,7 @@ def read_calendars(root: Path | None = None) -> list[CalendarData]:
     """تقاويم السنوات الأكاديمية بترتيب السنة: ملف `<السنة>.json` لكل سنة، واسمه يطابق سنته."""
     root = root or CALENDARS_DIR
     calendars = []
-    for path in sorted(root.glob("*.json")):
+    for path in listing.files(root, "*.json"):
         calendar = CalendarData(**_read(path))
         if calendar.year != path.stem:
             raise ValueError(f"اسم ملف التقويم {path.name} لا يطابق سنته {calendar.year}")

@@ -14,6 +14,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError
 from pydantic import ValidationError
 
+from apps.core import listing
 from apps.knowledge.domain.contract import COURSES_DIR, MANIFEST, read_course_dir
 from apps.knowledge.domain.example_skills import merge_skills, validate_skills
 from apps.knowledge.domain.init_lessons import lesson_file_name
@@ -36,7 +37,7 @@ class Command(BaseCommand):
         if not (target / MANIFEST).is_file():
             raise CommandError(f"لا مجلد مقرر فيه {MANIFEST}: {course}")
         old: dict[str, dict[str, Any]] = {}
-        for path in sorted((target / "lessons").glob("lesson_*.json")):
+        for path in listing.files(target / "lessons", "lesson_*.json"):
             lesson = read_json(path, f"ملف الدرس {path.name}")
             try:
                 LessonData.model_validate(lesson)  # رمز الدرس وأرقام أمثلته مضمونة قبل استعمالها

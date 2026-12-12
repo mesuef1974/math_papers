@@ -23,6 +23,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError
 from pydantic import ValidationError
 
+from apps.core import listing
 from apps.knowledge.domain.book_numbers import (
     GUIDE_FIELDS,
     annotate,
@@ -121,7 +122,7 @@ class Command(BaseCommand):
         **options,
     ):
         source = Path(source)
-        files = sorted((Path(courses_dir or COURSES_DIR) / course / "lessons").glob("lesson_*.json"))
+        files = listing.files(Path(courses_dir or COURSES_DIR) / course / "lessons", "lesson_*.json")
         if not files:
             raise CommandError(f"لا ملفات دروس بصياغتنا للمقرر {course}")
         starts, printed, linked, exercise_paged, student = {}, {}, {}, {}, None
