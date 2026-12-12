@@ -4,6 +4,8 @@
 ولكل معيار حالة فاشلة.
 """
 
+import re
+from collections import Counter
 from dataclasses import replace
 
 import pytest
@@ -111,32 +113,37 @@ def _fails(result: CheckResult) -> bool:
 # ---- الحصص الـ48 ----
 
 
-def _closing_overflow(prep, deck, result: CheckResult) -> bool:
-    """تنبيه S5 الوحيد المقبول: شرائح الغلق أكثر من دقائقه فبقيت منها شريحة بلا دقيقة. شريحة التقييم الذاتي تبقى في كل حصة
-    ذات أهداف، والزمن يُعاد توزيعه في المحور 3 (قرار المالك 2026-12-11)."""
-    closing = next(st.minutes for st in prep.stages if st.name == "closing")
-    slides = [s for s in deck.slides if s.phase == "closing"]
-    zero = [f"الشريحة {i} بلا دقائق" for i, s in enumerate(deck.slides, 1) if s.minutes < 1]
-    return (
-        result.code == "S5"
-        and len(slides) > closing
-        and list(result.details) == zero
-        and all(s.phase == "closing" for s in deck.slides if s.minutes < 1)
-    )
+TIGHT = re.compile(r"^(?P<stage>.+): الحد الأدنى لشرائحها (?P<least>\d+) دقيقة وزمنها (?P<minutes>\d+)$")
+
+
+def _tight_stages(result: CheckResult) -> list[str] | None:
+    """تنبيه S5 الوحيد المقبول: مراحل لا تسع الحد الأدنى لشرائحها (قرار المالك 2026-12-11: تنبيه باسم المرحلة بلا استعارة).
+    أسماؤها، أو None لتنبيه غيره."""
+    matches = [TIGHT.match(line) for line in result.details]
+    if result.code != "S5" or not matches or not all(matches):
+        return None
+    assert all(int(m["least"]) > int(m["minutes"]) for m in matches), result.details
+    return [m["stage"] for m in matches]
 
 
 @pytest.mark.django_db
 def test_forty_eight_decks_pass_every_check(built):
     assert len(built) == 48
-    overflow = 0
+    tight: Counter = Counter()
     for prep, prep_results, clips, deck in built:
         results = check_deck(deck, prep, clips, prep_results)
-        overflow += sum(_closing_overflow(prep, deck, r) for r in results if r.status != PASS)
-        failed = [
-            (r.code, r.details) for r in results if r.status != PASS and not _closing_overflow(prep, deck, r)
-        ]
+        failed = []
+        for r in results:
+            if r.status == PASS:
+                continue
+            stages = _tight_stages(r)
+            if stages is None:
+                failed.append((r.code, r.details))
+            else:
+                tight.update(stages)
         assert not failed, (prep.lesson, prep.k, failed)
-    assert overflow == 3  # حصص الغلق المزدحم بعد شريحة التقييم الذاتي (كانت صفرًا قبلها): لا تزيد حتى المحور 3
+    # التهيئة بأربع دقائق لعنوان وسؤالي تذكّر، واختبار الدرس في المستقلة أو مع مثال جديد في الغلق (المحور 3): لا تزيد
+    assert tight == {"التهيئة والمراجعة": 5, "الممارسة المستقلة المتمايزة": 10, "التقويم الختامي والغلق": 3}
 
 
 @pytest.mark.django_db
