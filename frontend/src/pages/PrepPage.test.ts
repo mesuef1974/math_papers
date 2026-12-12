@@ -521,10 +521,14 @@ describe("PrepPage", () => {
     // اللوحة في لوحة الاختيار والتنزيل فوق التحضير لا داخله
     expect(panel.element.closest("article")).toBeNull();
     expect(wrapper.find('[data-test="warmup-reason"]').text()).toContain("لا نتائج للشعبة");
-    // وضع الحصة للشعبة المختارة: الحصة والشعبة في الاستعلام
+    // وضع الحصة للشعبة المختارة: الحصة والشعبة في الاستعلام، ولو لم يستقر طلب ملء الشاشة أبدًا
     push.mockReset();
+    const fullscreen = vi.fn(() => new Promise<void>(() => undefined));
+    document.documentElement.requestFullscreen = fullscreen;
     await wrapper.find('[data-test="start-run"]').trigger("click");
     await flushPromises();
+    expect(fullscreen).toHaveBeenCalledOnce();
+    delete (document.documentElement as Partial<HTMLElement>).requestFullscreen;
     expect(push).toHaveBeenCalledWith({
       name: "lesson-run",
       query: { course: "g10-s1", lesson: "1.2", k: "1", section: "10/3" },
