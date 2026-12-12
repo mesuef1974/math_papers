@@ -326,6 +326,13 @@ CHANGED_BY_ESSAY_FORMS = {
 }
 
 
+# السؤال المفتوح لحصة 2.9/3 تغيّر نصه بقرار الفترة برموز الكتاب (2026-12-12، `interval()` يكتب `\left]…\right[`) بلا
+# تغيّر صيغة ولا مثال ولا بذرة ولا خيار (مقيس على الفرع).
+CHANGED_BY_INTERVAL_NOTATION = {
+    (G10, "2.9", 3): ("open",),
+}
+
+
 def merged(*changes: dict) -> dict:
     """الحصص المتغيرة من كل سبب، وحقول الحصة الواحدة اتحاد حقول أسبابها بترتيب `FIELDS`."""
     result: dict = {}
@@ -567,6 +574,7 @@ def test_only_the_listed_periods_changed():
         CHANGED_BY_BANK_DECISIONS,
         CHANGED_BY_UNIT_COEFFICIENT,
         CHANGED_BY_ESSAY_FORMS,
+        CHANGED_BY_INTERVAL_NOTATION,
     )
 
 

@@ -182,9 +182,13 @@ def rich(
     room_cm عرض السطر في الحاوي: المعادلة التي يسعها لا تنكسر بين سطرين، والأعرض منه تنكسر داخله (to_omml)."""
     paragraph = first if first is not None else x.new_paragraph(container, rtl=rtl, **par)
     fmt = {"size": size, "bold": bold}
-    for is_math, display, value in split_math(text):
+    parts = split_math(text)
+    for index, (is_math, display, value) in enumerate(parts):
         if not is_math:
-            x.add_text(paragraph, value, **fmt)
+            # الفاصل بين معادلتين بلا حرف ولا رقم يُكتب rtl وإلا نقله Word عن موضعه (الأرقام مستثناة: قد تُعرض هندية)
+            between = 0 < index < len(parts) - 1 and parts[index - 1][0] and parts[index + 1][0]
+            neutral = rtl and between and not any(ch.isalnum() for ch in value)
+            x.add_text(paragraph, value, **fmt, **({"force_rtl": True} if neutral else {}))
             continue
         found = split_array(value)
         if found:

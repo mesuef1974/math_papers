@@ -2939,7 +2939,8 @@ def interval(low: Any, high: Any, closed_low: bool = False, closed_high: bool = 
     right = "]" if closed_high and high is not None else "["
     start = MINUS_INFINITY if low is None else tex(low)
     end = INFINITY if high is None else tex(high)
-    return f"{left}{start},{end}{right}"
+    # \left…\right: القوس العاري «]» ذرة إغلاق في TeX فتصير الشرطة بعده طرحًا بمسافتيه
+    return f"\\left{left}{start},{end}\\right{right}"
 
 
 def inequality_solution(r1: int, r2: int, inside: bool, strict: bool) -> tuple[str, str, tuple[Piece, ...]]:
