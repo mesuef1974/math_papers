@@ -541,6 +541,31 @@ describe("PrepPage", () => {
     ]);
   });
 
+  it("حصة غير الدرس تبدأ وضع الحصة للشعبة المختارة كحصة الدرس", async () => {
+    const quiz = { lesson: "quiz-u1", title: "اختبار قصير: الوحدة 1", unit: 1, k: 1, n: 1, week: 3, status: "pass", kind: "quiz" };
+    const quizSheet = { ...sheet, lesson: "quiz-u1", lesson_title: quiz.title, k: 1, n: 1, kind: "quiz", papers: [], scope: [] };
+    get.mockImplementation((url: string) => {
+      if (url === "/results/sections") return Promise.resolve(["10/3"]);
+      if (url.includes("/package") || url.includes("/cover-pack"))
+        return Promise.resolve({ status: "idle", detail: "", sheets: [], notes: [] });
+      return Promise.resolve(url.endsWith("/quiz-u1/1") ? quizSheet : [quiz]);
+    });
+    const wrapper = mount(PrepPage);
+    await flushPromises();
+    expect(wrapper.find('[data-test="start-run"]').exists()).toBe(false);
+    await wrapper.find('select[name="section"]').setValue("10/3");
+    await flushPromises();
+    // لا لوحة تهيئة متكيّفة لحصة غير الدرس، والزر يظهر
+    expect(wrapper.find("#warmup-title").exists()).toBe(false);
+    push.mockReset();
+    await wrapper.find('[data-test="start-run"]').trigger("click");
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith({
+      name: "lesson-run",
+      query: { course: "g10-s1", lesson: "quiz-u1", k: "1", section: "10/3" },
+    });
+  });
+
   it("بلا صلاحية لا يطلب شيئًا", async () => {
     useAuthStore().user = { id: 1, username: "t", is_staff: false, admin_url: "", permissions: [] };
     const wrapper = mount(PrepPage);

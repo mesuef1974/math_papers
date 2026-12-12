@@ -104,6 +104,15 @@ def stage_questions(
     return {"warmup": recall, "closing": tuple(closing)}
 
 
+def sheet_content(run: RunSheet, sheet: PrepSheet) -> tuple[RunStageContent, ...]:
+    """مراحل حصة غير الدرس (قرار المالك 2026-12-12) من سير الحصة وحده: مهامها وأوراقها المولّدة بلا أسئلة كشف، فلا
+    أمثلة لها."""
+    return tuple(
+        RunStageContent(stage.name, stage.label, stage.minutes, row.tasks, row.hand_outs, row.graphs)
+        for stage, row in zip(sheet.stages, run.rows, strict=True)
+    )
+
+
 def run_content(
     sheet: PrepSheet,
     run: RunSheet,

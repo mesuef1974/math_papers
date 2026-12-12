@@ -144,7 +144,8 @@ onBeforeUnmount(() => {
       <div class="run-title">
         <h1>
           وضع الحصة<template v-if="plan">:
-            <bdi dir="ltr">{{ plan.lesson }}</bdi> الحصة {{ plan.k }} للشعبة
+            <template v-if="plan.kind === 'lesson'"><bdi dir="ltr">{{ plan.lesson }}</bdi> </template
+            ><template v-else>{{ plan.title }}، </template>الحصة {{ plan.k }} للشعبة
             <bdi>{{ plan.section }}</bdi></template
           >
         </h1>

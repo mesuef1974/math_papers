@@ -38,6 +38,8 @@ export interface RunStage {
 export interface RunPlan {
   course: string;
   lesson: string;
+  title: string;
+  kind: string; // lesson أو نوع حصة غير الدرس
   k: number;
   section: string;
   period_minutes: number;

@@ -22,6 +22,8 @@ const real = (await import("./fixtures/lessonRunPlan.json")).default;
 const plan = {
   course: "g10-s1",
   lesson: "1.2",
+  title: "الدوال التربيعية بصيغة الرأس",
+  kind: "lesson",
   k: 1,
   section: "10/3",
   period_minutes: 45,
@@ -104,6 +106,48 @@ describe("LessonRunPage", () => {
     vi.advanceTimersByTime(6 * 60_000);
     await flushPromises();
     expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("حصة غير الدرس: عنوانها بدل مفتاح بندها، والنشاط بمهامه وأوراقه بلا أسئلة كشف", async () => {
+    const stage = (name: string, label: string, minutes: number, tasks: string[], hand_outs: string[] = []) => ({
+      name,
+      label,
+      minutes,
+      bounds: [1, 45],
+      tasks,
+      hand_outs,
+      graphs: [],
+      questions: [],
+    });
+    get.mockResolvedValue({
+      ...plan,
+      lesson: "quiz-u1",
+      title: "اختبار قصير: الوحدة 1",
+      kind: "quiz",
+      stages: [
+        stage("warmup", "التهيئة", 5, ["مراجعة سريعة لأفكار دروس الوحدة 1"]),
+        stage(
+          "activity",
+          "النشاط",
+          30,
+          ["تعليمات الاختبار وتوزيع الأوراق", "الاختبار القصير من الدرسين 1.2 و1.3"],
+          ["اختبار قصير: 1.2 و1.3"],
+        ),
+        stage("closing", "الغلق", 10, ["مناقشة الحل وتحديد الأخطاء الشائعة"]),
+      ],
+    });
+    const wrapper = mountPage();
+    await flushPromises();
+    const title = wrapper.find("h1").text();
+    expect(title).toContain("اختبار قصير: الوحدة 1");
+    expect(title).not.toContain("quiz-u1");
+    await wrapper.find('[data-test="run-start"]').trigger("click");
+    await wrapper.find('[data-test="run-skip"]').trigger("click");
+    expect(wrapper.find("h2").text()).toBe("النشاط");
+    expect(wrapper.text()).toContain("الاختبار القصير من الدرسين 1.2 و1.3");
+    expect(wrapper.text()).toContain("اختبار قصير: 1.2 و1.3");
+    expect(wrapper.find('[data-test="run-questions"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="reveal"]').exists()).toBe(false);
   });
 
   it("حمولة الخادم الحقيقية: حرف الخيار قبل نص إجابته، والمقالي بلا خيارات ولا حرف", async () => {
