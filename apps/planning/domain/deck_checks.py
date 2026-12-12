@@ -57,7 +57,7 @@ from .slide_math import display
 
 KEY_PATTERN = re.compile(r"^decks/[\w-]+/[\w.]+-k\d+of\d+-p\d+-[0-9a-f]{16}\.pptx$")
 # رمز لكل نوع شريحة، والترتيب (S3): العنوان، الاستدعاء، الأهداف، ثم لكل مثال مقاطعه و«حاول أن تحل» والتدريب الصفي،
-# ثم الممارسة المستقلة والفحص وبطاقة الخروج والتقييم الذاتي واختبار الدرس والواجب
+# ثم الممارسة المستقلة والفحص واختبار الدرس (قرار المالك 2026-12-12) وبطاقة الخروج والتقييم الذاتي والواجب
 KIND_CODE = {
     "title": "T",
     "recall": "R",
@@ -73,7 +73,7 @@ KIND_CODE = {
     "quiz": "Q",
     "homework": "H",
 }
-ORDER = re.compile(r"^TR{1,2}O?V*(E+Y*C?)*D?K*X?S?Q?H?$")
+ORDER = re.compile(r"^TR{1,2}O?V*(E+Y*C?)*D?K*Q?X?S?H?$")
 TEACHER_MARKERS = ("DOK", "الطور", "الدقائق")
 WORD = re.compile(r"[^\W\d_]+")
 

@@ -21,7 +21,7 @@ from apps.planning import cover_pack, package_build, selectors, services
 from apps.planning.domain.check_items import period_items
 from apps.planning.domain.lesson_package import CLASSWORK, EXIT, HOMEWORK, QUIZ, TITLES
 from apps.planning.domain.lesson_run import plan_of, replan, replay
-from apps.planning.domain.prep import STAGE_BOUNDS
+from apps.planning.domain.prep import QUIZ_STAGE, STAGE_BOUNDS
 from apps.planning.domain.run_content import run_content
 from apps.planning.domain.run_sheet import KEY_NOTE, TITLE, left_out_note, mentioned_kinds, run_sheet
 from apps.planning.run_sheet_word import WIDTHS, run_sheet_docx
@@ -276,15 +276,15 @@ def _last_period() -> int:
 
 
 def test_last_period_hands_out_the_lesson_quiz(teacher_client, rendered):
-    """آخر حصة الدرس يغلقها اختبار الدرس فيدخل الحزمة ومفتاحها ويوزَّع في الغلق (قرار المالك 2026-12-06)، فلا سطر
-    «ليس في الحزمة»؛ وما قبلها بلا اختبار ولا سطر له."""
+    """آخر حصة الدرس فيها اختبار الدرس فيدخل الحزمة ومفتاحها (قرار المالك 2026-12-06) ويوزَّع في الممارسة المستقلة (قرار
+    المالك 2026-12-12)، فلا سطر «ليس في الحزمة»؛ وما قبلها بلا اختبار ولا سطر له."""
     teacher = _teacher()
     last = _last_period()
     current = cover_pack.view(teacher, GRADE10_SLUG, LESSON, last)
     sheet = selectors.teacher_sheet(GRADE10_SLUG, LESSON, last, teacher).sheet
-    closing = next(stage.label for stage in sheet.stages if stage.name == "closing")
+    independent = next(stage.label for stage in sheet.stages if stage.name == QUIZ_STAGE)
     assert TITLES[QUIZ] in current.sheets
-    assert [row.stage for row in current.run.rows if TITLES[QUIZ] in row.hand_outs] == [closing]
+    assert [row.stage for row in current.run.rows if TITLES[QUIZ] in row.hand_outs] == [independent]
     assert not [n for n in current.notes + current.run.notes if n.startswith("ليس في")]
     url = f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/{last}/cover-pack"
     body = teacher_client.get(url).json()
@@ -410,6 +410,10 @@ def _runs_on_its_stages(sheet, prep, run, where):
         stages = run_content(sheet, run, prep, period_items(prep))
         assert not [t for s in stages for t in s.tasks if "الإجابة" in t], where
         assert all(q.answer for s in stages for q in s.questions), where
+        # اختبار الدرس في مرحلته وحدها (`QUIZ_STAGE`، قرار المالك 2026-12-12): المصادر الأربعة لا تفترق
+        if prep.quiz:
+            named = [s.name for s in stages if any(TITLES[QUIZ] in t for t in s.tasks)]
+            assert named == [QUIZ_STAGE], where
 
 
 def test_every_period_of_every_planned_course_has_a_run_sheet():
@@ -431,10 +435,13 @@ def test_every_period_of_every_planned_course_has_a_run_sheet():
         if mentioned := mentioned_kinds(sheet):
             handed = run_sheet(sheet, [*hand_outs, *((kind, TITLES[kind]) for kind in mentioned)])
             assert not [n for n in handed.notes if n.startswith("ليس في")], where
-        # واختبار الدرس في الحزمة يوزَّع في الغلق (قرار المالك 2026-12-06)
+        # واختبار الدرس في الحزمة يوزَّع في مرحلته ويُذكر فيها وحدها: الممارسة المستقلة (قرار المالك 2026-12-12)
         if sheet.kind == "lesson" and sheet.quiz:
-            closing = next((stage.label for stage in sheet.stages if stage.name == "closing"), None)
-            assert [row.stage for row in handed.rows if TITLES[QUIZ] in row.hand_outs] == [closing], where
+            stage = next(stage.label for stage in sheet.stages if stage.name == QUIZ_STAGE)
+            assert [row.stage for row in handed.rows if TITLES[QUIZ] in row.hand_outs] == [stage], where
+            assert [row.stage for row in run.rows if any(TITLES[QUIZ] in t for t in row.tasks)] == [stage], (
+                where
+            )
         # ملف Word لكل حصة برسم ولأول حصة من كل نوع في كل مقرر (رسم الصور أبطأ ما في الحزمة)
         graphs = sum(len(row.graphs) for row in run.rows)
         if graphs or (course, sheet.kind) not in rendered_kinds:

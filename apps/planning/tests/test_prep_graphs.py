@@ -46,8 +46,10 @@ PINNED = [
         GRADE10_SLUG,
         "3.3",
         3,
-        "3e266847f27e49794d711dcb3029d7d8e83dcbed666aa50029ab45779da15e26",  # pragma: allowlist secret
-        "a22d127f198ea0228463f33dde1da5c1a1619b0740fe9a74b5c1e150f72cd5ab",  # pragma: allowlist secret
+        # أُعيد قياسهما بعد قرار المالك 2026-12-12 (اختبار الدرس في المستقلة): سطر الغلق وحده «تلخيص أفكار الدرس» بدل
+        # «اختبار الدرس وتلخيص أفكاره»، وبإعادته تعود التجزئتان السابقتان
+        "956d035a378e581ab426a59285e48e227228b9c6e74aa1d0c49632f03d5228a7",  # pragma: allowlist secret
+        "6b26fb3bc8d9e3e1713d28d6e28a417c47b977d2d38a77a48c85d942d0782b8c",  # pragma: allowlist secret
     ),
     (
         G12,
@@ -81,8 +83,9 @@ CHANGED_PINNED = [
         G12,
         "2.1",
         4,
-        "a40cffee074ebc0ec4b961dffd822c952433934cad027bbd51fc214d301d0535",  # pragma: allowlist secret
-        "1bfea955c60e752eac1d387b7b9c3f37f946b77840d9fb7c3237c339ffeb47e9",  # pragma: allowlist secret
+        # أُعيد قياسهما بعد قرار المالك 2026-12-12 كالعاشر 3.3: سطر الغلق وحده
+        "607a2878814603039eb50abc47e038f075baf14a6b1d618fa7a70f0916671856",  # pragma: allowlist secret
+        "fc46da086cc014ed4ef7ae7b934c24159100c7d91021c012faabb58da071f4a4",  # pragma: allowlist secret
         ({"warmup_graphs": 1}, 1),
     ),
     (

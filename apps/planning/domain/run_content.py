@@ -83,7 +83,7 @@ def stage_questions(
     with_item, as_open = split_check_questions(prep, items)
     closing = [_item("check", items.formative[n]) for n in with_item]
     closing += [_open("check", items.open[n]) for n in as_open if n in items.open]
-    if prep.exit_ticket and not (prep.is_last and prep.quiz):
+    if prep.exit_ticket:
         if items.exit is not None:
             closing.append(_item("exit", items.exit))
         elif items.exit_open is not None:
