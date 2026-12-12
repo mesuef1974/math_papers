@@ -78,6 +78,13 @@ def test_plan_is_the_teachers_prep_with_questions_kept_apart_from_their_answers(
             assert q["options"][q["answer_index"]] == q["answer"]
     # الورقة الصفية في المستقلة، وبطاقة الخروج في الغلق كسير الحصة
     assert by_name["closing"]["hand_outs"] or by_name["independent"]["hand_outs"] or plan["notes"]
+    # ملاحظات تجربة 2026-12-12: مرحلة الأهداف تحمل نص الهدفين وحدها، والأسئلة بصيغتها $...$ لا نصها الخطي (LRM)
+    assert by_name["objectives"]["objectives"] == [o.text for o in sheet.objectives if o.text]
+    assert all(not s["objectives"] for s in stages if s["name"] != "objectives")
+    shown = json.dumps(
+        [[q["stem"], q["answer"], *q["options"]] for q in recall + check + closing], ensure_ascii=False
+    )
+    assert "$" in shown and "\u200e" not in shown and "\u200f" not in shown
 
 
 def test_plan_carries_the_lesson_title_and_kind(plan):
