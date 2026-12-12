@@ -5,6 +5,7 @@
 
 import hashlib
 import json
+import re
 import zipfile
 from io import BytesIO
 
@@ -12,7 +13,7 @@ import pytest
 from lxml import etree
 
 from apps.assets.tests.conftest import make_png
-from apps.curriculum.courses import GRADE10_SLUG
+from apps.curriculum.courses import GRADE10_SLUG, GRADE12_SLUG
 from apps.papers.word.graph_png import render_graph
 from apps.planning.domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS
 from apps.planning.domain.deck import LEGACY_CUT_RULE, DeckError, ExampleClip, build_period_deck
@@ -26,6 +27,7 @@ from apps.planning.pptx_checks import (
     s8_identity,
     s12_package,
     s16_graph_clarity,
+    s18_slide_timer,
 )
 from apps.planning.pptx_export import (
     BADGE_W,
@@ -37,7 +39,12 @@ from apps.planning.pptx_export import (
     MARGIN,
     OPTION_PREFIX,
     STEP_BAR_H,
+    STEP_BOX,
     STEP_PREFIX,
+    TIMER_GAP,
+    TIMER_H,
+    TIMER_PREFIX,
+    TIMER_REST,
     UNIT_BADGE_W,
     WHITE,
     build_period_pptx,
@@ -103,7 +110,7 @@ def test_forty_eight_files_pass_file_checks_and_mirror_the_model(decks):
     assert len(decks) == 48
     for deck in decks:
         data = build_period_pptx(deck)
-        assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 6, deck.key
+        assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 7, deck.key
         parts = _parts(data)
         slides = _slides(parts)
         assert len(slides) == len(deck.slides)
@@ -382,7 +389,7 @@ def test_practice_clip_makes_a_try_slide_between_the_example_and_the_classwork(l
     )
     assert deck.slides[i].alt.startswith("حاول أن تحل") and deck.slides[i].title.startswith("حاول أن تحل")
     data = build_period_pptx(deck)
-    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 6
+    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 7
     results = check_deck(deck, prep, clips, row.checks)
     assert not blocking_failures(results), [r for r in results if r.status == FAIL]
 
@@ -464,6 +471,85 @@ def test_steps_badge_shows_the_example_minutes_once_with_its_position(loaded_cou
     assert seen == [f"{m} د • {j} من 3" for j in (1, 2, 3)]
 
 
+def _timer_effect(root):
+    return root.find(f".//{P}cTn[@presetID='22']")
+
+
+def _box(sp):
+    off, ext = sp.find(f".//{A}off"), sp.find(f".//{A}ext")
+    return int(off.get("x")), int(off.get("y")), int(ext.get("cx")), int(ext.get("cy"))
+
+
+@pytest.mark.django_db
+def test_every_staged_slide_has_a_timer_that_starts_with_it_for_its_share(decks):
+    """مؤقت الشريحة (قرار المالك 2026-12-12): كل شريحة بعد الغلاف شريط يخرج بمؤثر «مسح» من اليسار يبدأ معها، والغلاف بلا
+    مؤقت. الشريحة المفردة شريطها كله بدقائقها، وشرائح وحدة الزمن الواحدة أجزاء متصلة من شريط الوحدة من اليمين، مجموع
+    مددها دقائق الوحدة، والتسلسل بلا قفز فلا تُنهيه نقرة الكشف."""
+    x, _, cx, _ = CONTENT_BOX
+    # لا وحدة متعددة الشرائح في عروض العاشر: مصطلحات الثاني عشر 2.1 شريحتان لوحدة واحدة
+    units = [
+        build_period_deck(r.prep, clips_for(r.prep))
+        for r in lesson_preps(GRADE12_SLUG)
+        if r.prep.lesson == "2.1"
+    ]
+    joined = 0
+    for deck in (*decks, *units):
+        data = build_period_pptx(deck)
+        assert s18_slide_timer(data).status == PASS, deck.key
+        unit_ms = unit_edge = 0
+        for k, (slide, root) in enumerate(zip(deck.slides, _slides(_parts(data)), strict=True), start=1):
+            timers, rests = _named(root, TIMER_PREFIX), _named(root, TIMER_REST)
+            if slide.kind == "title":
+                assert not timers and not rests and root.find(f"{P}timing") is None, k
+                continue
+            assert slide.minutes > 0, (deck.key, k)
+            (timer,) = timers
+            effect = _timer_effect(root)
+            assert effect.get("presetClass") == "exit" and effect.get("presetSubtype") == "8", k
+            assert effect.get("nodeType") == "withEffect", k
+            wipe = effect.find(f"{P}childTnLst/{P}animEffect")
+            assert wipe.get("filter") == "wipe(left)" and wipe.get("transition") == "out", k
+            assert wipe.find(f".//{P}spTgt").get("spid") == timer.find(f"{P}nvSpPr/{P}cNvPr").get("id"), k
+            assert root.find(f".//{P}seq").get("nextAc") == "none", k
+            ms = int(wipe.find(f"{P}cBhvr/{P}cTn").get("dur"))
+            tx, ty, tcx, tcy = _box(timer)
+            bar = STEP_BAR_H if is_step(slide) else 1_000_000
+            assert (ty, tcy) == (bar + TIMER_GAP, TIMER_H), k
+            assert ty + tcy < (STEP_BOX if is_step(slide) else CONTENT_BOX)[1], k
+            assert all(c.get("val") == BRAND for sp in (*timers, *rests) for c in sp.iter(f"{A}srgbClr")), k
+            if not slide.steps or slide.step == 1:  # أول الوحدة: شريطها كله من بداية منطقة المحتوى
+                assert tx == x, k
+                unit_ms = 0
+            else:  # تبدأ حيث انتهى جزء سابقتها من شريط الوحدة
+                assert tx == unit_edge, k
+            unit_edge, unit_ms = tx + tcx, unit_ms + ms
+            if not slide.steps or slide.step == slide.steps:
+                assert not rests and tx + tcx == x + cx, k
+                assert unit_ms == slide.minutes * 60000, k
+            else:  # ما بعدها من شريط الوحدة ثابت يمين جزئها حتى نهاية منطقة المحتوى
+                (rest,) = rests
+                rx, ry, rcx, rcy = _box(rest)
+                assert (rx, rx + rcx, ry, rcy) == (tx + tcx, x + cx, ty, tcy), k
+                joined += 1
+    assert joined
+
+
+def test_s18_fails_for_a_timer_a_click_skips_or_a_timer_without_effect(sample):
+    data = build_period_pptx(sample)
+    parts = _parts(data)
+    k = 2
+    name = f"ppt/slides/slide{k}.xml"
+    skipped = parts[name].replace(b'nextAc="none"', b'nextAc="seek"')
+    result = s18_slide_timer(_zip({**parts, name: skipped}))
+    assert result.status == FAIL and any("تقفز" in d for d in result.details)
+    bare = re.sub(rb"<p:timing>.*</p:timing>", b"", parts[name])
+    result = s18_slide_timer(_zip({**parts, name: bare}))
+    assert result.status == FAIL and any("بلا مؤثر" in d for d in result.details)
+    late = parts[name].replace(b'<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>', b"")
+    result = s18_slide_timer(_zip({**parts, name: late}))
+    assert result.status == FAIL and any("لا يبدأ مع الشريحة" in d for d in result.details)
+
+
 def test_stage_strip_stays_inside_the_bar_and_keeps_gold_off_text(sample):
     parts = _parts(build_period_pptx(sample))
     for root in _slides(parts)[1:]:
@@ -478,7 +564,7 @@ def test_owner_template_brands_cover_and_footer(sample):
     """قالب المالك (2026-11-28): شعار الوزارة والشارة على الغلاف والتذييل، واسم المدرسة على الغلاف وحده، ولا رقم جوال."""
     school = "مدرسة الاختبار الثانوية"
     data = build_period_pptx(sample, school)
-    assert [r.status for r in check_pptx(data, build_period_pptx(sample, school))] == [PASS] * 6
+    assert [r.status for r in check_pptx(data, build_period_pptx(sample, school))] == [PASS] * 7
     parts = _parts(data)
     cover, *rest = ("".join(root.itertext()) for root in _slides(parts))
     assert school in cover and not any(school in text for text in rest)
@@ -506,7 +592,7 @@ def test_graph_slide_draws_render_graph_beside_the_text(sample, name):
     deck = with_graph_slide(sample, GRAPHS[name])
     data = build_period_pptx(deck)
     assert data == build_period_pptx(deck)
-    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 6
+    assert [r.status for r in check_pptx(data, build_period_pptx(deck))] == [PASS] * 7
     k = next(i for i, s in enumerate(deck.slides, 1) if s.graph is not None)
     parts = _parts(data)
     root = etree.fromstring(parts[f"ppt/slides/slide{k}.xml"])
@@ -554,7 +640,8 @@ def test_s16_fails_for_a_picture_below_the_limits(sample):
 # ---- العروض القائمة لم يتغير منها بايت ----
 
 # (المقرر، ترتيب الحصة، مفتاح العرض، تجزئة أجزاء الملف). التجزئات مقيسة على main (9eda264، بعد إعادة صياغة البدائل
-# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 30 (اختبار الدرس في الممارسة المستقلة قبل الغلق، قرار المالك 2026-12-12:
+# #251) بلا شيفرة رسم البند، والمفاتيح والتجزئات بصيغة العرض 31 (مؤقت الشريحة، قرار المالك 2026-12-12: شكلاه ومؤثره
+# في كل شريحة بعد الغلاف فتغيّرت الست كلها)، وقبلها 30 (اختبار الدرس في الممارسة المستقلة قبل الغلق، قرار المالك 2026-12-12:
 # الأخيرتان من الست بلا مثال، اختبارهما في المستقلة من قبل وبلا شريحة غلق قبله، فتجزئاتها كما هي)، وقبلها 29 (شارة الوحدة
 # متعددة الشرائح وملاحظتها بمجموعها وموضع الشريحة، قرار المالك 2026-12-12: لا وحدة متعددة في الست فتجزئاتها كما هي). والتجزئات بصيغة 28 (دقائق الشرائح بحد أدنى لنوعها ووحدات
 # زمن، والتحقّق في الممارسة المستقلة، قرار المالك 2026-12-11: دقائق الملاحظات في كل عرض فتغيّرت الست كلها). وقبلها 27 البدائل في خانات
@@ -563,12 +650,12 @@ def test_s16_fails_for_a_picture_below_the_limits(sample):
 # سؤال تهيئته (البطاقة أ، 2026-12-02)، والعاشر 1.1 بند خروجه صار برسم (البطاقة ب). التجزئة على محتوى الأجزاء لا على
 # الأرشيف المضغوط فلا تتبع إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
 PINNED = [
-    ("g10-s1", 0, "1.1-k1of3-p45-a34184f3ac715540","3803014c3fc35ee00392ba10248a11cf0693987f4699a5a207ae7fde6a46b559"),  # pragma: allowlist secret
-    ("g10-s1", 24, "2.6-k1of3-p45-f03685ebb58d4a8b","42d9f2ad48be37ed5bd7a47105a83ed7968b762c63cde5f25cf73a2afe185b2d"),  # pragma: allowlist secret
-    ("g10-s1", 47, "3.5-k3of3-p45-aa3be9d5a53ed7ff","991117a050dc8c93d0d8e0df352f7f914105e76bebc52a36d1af4826d29c5632"),  # pragma: allowlist secret
-    ("g12-sci-s1", 0, "1.1-k1of4-p45-859c6b29d7c4382f","bff9637b06580701e2f5ce02d6ca16e51a190781e459a0d9c64859a6eacec886"),  # pragma: allowlist secret
-    ("g12-sci-s1", 32, "2.6-k2of3-p45-fef15290ec9af4d8","6aa74a6fd133e2a2e5dd963db221cb96c1ec675d052850256a0b6c4745c97144"),  # pragma: allowlist secret
-    ("g12-sci-s1", 63, "3.5-k4of4-p45-46090b08feb98fcd","0c6e1a7fae9676c55babce4bf83532ffbaa8254cc738c0b098a43fc4394f5eec"),  # pragma: allowlist secret
+    ("g10-s1", 0, "1.1-k1of3-p45-45716b3b0d34277b","2500e29dd2747269c6e4a76d523b8db8e3c63c8b451272b9f3d91cf69b1004e1"),  # pragma: allowlist secret
+    ("g10-s1", 24, "2.6-k1of3-p45-c038bd5bfb811241","72a3c3c942418b981ed72dd8b929a522cb57695a040a1b92962498af2a1de4e6"),  # pragma: allowlist secret
+    ("g10-s1", 47, "3.5-k3of3-p45-98584fa94b5a743f","3756c9309c970b4c22d4c0e2f3f6d61099c2cf0da61d2d81c0c768426f72e5c1"),  # pragma: allowlist secret
+    ("g12-sci-s1", 0, "1.1-k1of4-p45-68a3606c219d4f8a","cb6e7109ac17087500b2a1a6c6b78dbeeb898eb7a1a7da8ae96c4834981543c1"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-8974baa1b2d71eec","4f9ccf7ae09af4e055fba21da4629ef493f1555f330e10970103d2a47732c5a1"),  # pragma: allowlist secret
+    ("g12-sci-s1", 63, "3.5-k4of4-p45-11eff0e7848cf8d8","aea700c5b176177e9cf693ac0dcb5c87cbb12f8d81f7438d7326394463884f2d"),  # pragma: allowlist secret
 ]  # fmt: skip
 STALE_DECKS = (
     "تغيّرت بايتات عرض قائم ومفتاحه كما هو: العروض المخزَّنة بهذا المفتاح تُعاد قديمة. "

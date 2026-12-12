@@ -297,8 +297,9 @@ def test_the_answer_frame_surrounds_the_right_cell_and_appears_on_click(built):
     for root, slide in zip(roots, deck.slides, strict=True):
         frames = _boxes(root, ANSWER_PREFIX)
         timing = root.find(f"{P}timing")
+        clicks = timing.findall(f".//{P}cTn[@nodeType='clickEffect']") if timing is not None else []
         if slide.answer is None:
-            assert not frames and timing is None
+            assert not frames and not clicks
             continue
         (frame,) = frames
         x, y, cx, cy = CONTENT_BOX
@@ -314,9 +315,9 @@ def test_the_answer_frame_surrounds_the_right_cell_and_appears_on_click(built):
         assert marker.find(f"{P}nvSpPr/{P}cNvPr").get("descr") == PERIOD_TEXT["answer_note"].format(
             letter=OPTION_LETTERS[slide.answer]
         )
-        effect = timing.find(f".//{P}cTn[@presetClass='entr']")
-        assert effect.get("nodeType") == "clickEffect" and effect.get("presetID") == "1"
-        assert timing.find(f".//{P}spTgt").get("spid") == spid
+        (effect,) = clicks
+        assert effect.get("presetClass") == "entr" and effect.get("presetID") == "1"
+        assert effect.find(f".//{P}spTgt").get("spid") == spid
         assert x <= frame[0] and frame[0] + frame[2] <= x + cx and frame[1] + frame[3] <= y + cy
     grid = next(i for i, s in enumerate(deck.slides) if s.answer is not None and s.option_cols == 2)
     root, slide = roots[grid], deck.slides[grid]
@@ -364,4 +365,4 @@ def test_selfcheck_slide_draws_three_levels_from_the_right(built):
     digits = ["".join(sp.find(f"{P}txBody/{A}p").itertext()) for sp in levels]
     xs = [int(sp.find(f".//{A}off").get("x")) for sp in levels]
     assert digits == ["3", "2", "1"] and xs == sorted(xs, reverse=True)
-    assert root.find(f"{P}timing") is None
+    assert not root.findall(f".//{P}cTn[@nodeType='clickEffect']")  # المؤقت وحده بلا كشف
