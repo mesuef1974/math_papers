@@ -9,16 +9,19 @@ import pytest
 
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.planning.domain.deck import (
+    CLIP_KINDS,
     ELASTIC_KINDS,
     MIN_MINUTES,
+    PERIOD_TEXT,
     REVIEW_PHASE,
     ExampleClip,
     _stage_split,
     build_period_deck,
+    minutes_badge,
     time_units,
     unit_floor,
 )
-from apps.planning.domain.deck_checks import s3b_phases, s5_pace
+from apps.planning.domain.deck_checks import s3b_phases, s5_pace, s13_no_guide_text
 from apps.planning.domain.prep_checks import PASS
 from apps.planning.domain.prep_sheet import STAGE_LABELS
 from apps.planning.selectors import lesson_preps
@@ -146,6 +149,53 @@ def test_steps_of_one_example_share_its_minutes(preps):
 
 
 @pytest.mark.django_db
+def test_unit_minutes_show_once_with_each_slide_position(preps):
+    """شارة كل خطوة وملاحظتها مجموع دقائق المثال وموضعها فيه، لا دقائقه مكررة على كل خطوة فتبدو أضعافها (قرار المالك
+    2026-12-12)؛ والشريحة المفردة بدقائقها وحدها."""
+    prep = next(
+        p for p in preps if len(p.examples) == 2 and all((e.continuations or 1) == 1 for e in p.examples)
+    )
+    deck = build_period_deck(prep, _clips(prep, steps=3))
+    steps = [s for s in deck.slides if s.kind == "example" and s.refs == (prep.examples[0].n,)]
+    m = steps[0].minutes
+    assert [(s.step, s.steps) for s in steps] == [(1, 3), (2, 3), (3, 3)]
+    assert [minutes_badge(s) for s in steps] == [f"{m} د • {j} من 3" for j in (1, 2, 3)]
+    assert [s.notes[1] for s in steps] == [f"الدقائق: {m} للمثال، الخطوة {j} من 3" for j in (1, 2, 3)]
+    for s in deck.slides:
+        if s not in steps:
+            assert (s.step, s.steps) == (0, 0), s.kind
+            assert minutes_badge(s) == f"{s.minutes} د" and s.notes[1] == f"الدقائق: {s.minutes}", s.kind
+
+
+@pytest.mark.django_db
+def test_try_steps_show_their_minutes_once_with_each_position(preps):
+    """مقطع «حاول أن تحل» بثلاثة أجزاء وحدة زمن واحدة بقاعدة خطوات المثال نفسها، وكلمات ملاحظتها من القوالب (S13)."""
+    prep = next(p for p in preps if p.examples and all((e.continuations or 1) == 1 for e in p.examples))
+    e = prep.examples[0]
+    practice = tuple(
+        ExampleClip(n=e.n, png=PNG, width_px=1600, height_px=900, part=p, kind="practice") for p in (1, 2, 3)
+    )
+    deck = build_period_deck(prep, _clips(prep) + practice)
+    tries = [s for s in deck.slides if s.kind == "try"]
+    m = tries[0].minutes
+    assert [(s.step, s.steps) for s in tries] == [(1, 3), (2, 3), (3, 3)]
+    assert [minutes_badge(s) for s in tries] == [f"{m} د • {j} من 3" for j in (1, 2, 3)]
+    assert [s.notes[1] for s in tries] == [
+        f"الدقائق: {m} لـ«حاول أن تحل»، الخطوة {j} من 3" for j in (1, 2, 3)
+    ]
+    assert s5_pace(deck, prep).status == PASS
+    assert s13_no_guide_text(deck, prep).status == PASS
+
+
+def test_every_kind_that_chains_into_a_unit_has_its_minutes_note():
+    """`continues` يضمّ خطوات المقاطع وشرائح المصطلحات المتتالية وحدها، ولكل نوع منها قالب ملاحظة بموضع الشريحة."""
+    for kind in (*CLIP_KINDS, "terms"):
+        assert {"minutes", "step", "steps"} <= set(
+            PERIOD_TEXT[f"minutes_{kind}_note"].replace("}", "{").split("{")
+        )
+
+
+@pytest.mark.django_db
 def test_consecutive_terms_slides_are_one_unit(preps):
     """لا حصة في العاشر بأكثر من ست مصطلحات بعد، فتُعطى حصة ذات أهداف ثماني مصطلحات تملأ شريحتين."""
     prep = next(p for p in preps if p.objectives and p.examples)
@@ -154,6 +204,8 @@ def test_consecutive_terms_slides_are_one_unit(preps):
     terms = [s for s in deck.slides if s.kind == "terms"]
     objectives = next(s for s in deck.slides if s.kind == "objectives")
     assert len(terms) == 2 and {s.minutes for s in terms} == {1}
+    assert [s.notes[1] for s in terms] == [f"الدقائق: 1 للمصطلحات، الشريحة {j} من 2" for j in (1, 2)]
+    assert [minutes_badge(s) for s in terms] == [f"1 د • {j} من 2" for j in (1, 2)]
     assert objectives.minutes + terms[0].minutes == 2  # دقيقتا الأهداف الثابتتان
 
 
@@ -200,6 +252,10 @@ def test_s5_catches_minutes_that_drift_from_the_units_or_the_prep(preps):
     slides[i + 1] = replace(slides[i + 1], minutes=slides[i + 1].minutes + 1)
     details = s5_pace(replace(deck, slides=tuple(slides)), prep).details
     assert "شرائح example المتتالية بدقائق مختلفة" in details
+    slides = list(deck.slides)
+    slides[i + 1] = replace(slides[i + 1], step=0, steps=0)
+    details = s5_pace(replace(deck, slides=tuple(slides)), prep).details
+    assert "شرائح example المتتالية بلا موضع كل منها في وحدتها" in details
     j = next(i for i, s in enumerate(deck.slides) if s.kind == "exit")
     slides = list(deck.slides)
     slides[j] = replace(slides[j], minutes=slides[j].minutes + 1)

@@ -28,14 +28,17 @@ from apps.planning.pptx_checks import (
     s16_graph_clarity,
 )
 from apps.planning.pptx_export import (
+    BADGE_W,
     BRAND,
     CELL_GAP,
     CONTENT_BOX,
     GRAPH_PREFIX,
     INK,
+    MARGIN,
     OPTION_PREFIX,
     STEP_BAR_H,
     STEP_PREFIX,
+    UNIT_BADGE_W,
     WHITE,
     build_period_pptx,
     fit,
@@ -424,15 +427,41 @@ def test_stage_strip_marks_the_current_phase_and_badge_shows_its_minutes(sample)
         if slide.kind == "title":
             assert not labels and not badges
             continue
+        badge = f"{slide.minutes} د" + (f" • {slide.step} من {slide.steps}" if slide.steps else "")
         if is_step(slide):  # شريط الخطوة: العنوان والدقائق في سطر بلا صف المراحل
-            assert not labels and "".join(badges[0].itertext()) == f"{slide.minutes} د", k
+            assert not labels and "".join(badges[0].itertext()) == badge, k
             bar = next(sp for sp in root.iter(f"{P}sp") if sp.find(f".//{A}srgbClr") is not None)
             assert int(bar.find(f".//{A}ext").get("cy")) == STEP_BAR_H, k
             continue
         assert ["".join(sp.itertext()) for sp in labels] == [STAGE_SHORT[p] for p in phases], k
         bold = [sp for sp in labels if sp.find(f".//{A}rPr").get("b") == "1"]
         assert ["".join(sp.itertext()) for sp in bold] == [STAGE_SHORT[slide.phase]], k
-        assert "".join(badges[0].itertext()) == f"{slide.minutes} د", k
+        assert "".join(badges[0].itertext()) == badge, k
+
+
+@pytest.mark.django_db
+def test_steps_badge_shows_the_example_minutes_once_with_its_position(loaded_courses):
+    """في الملف: شارة كل خطوة من المثال الواحد «8 د • 2 من 3» في صندوق أعرض يسعها والعنوان بعده، لا «8 د» على كل خطوة
+    (قرار المالك 2026-12-12)؛ والشريحة المفردة بشارتها القصيرة."""
+    prep = next(r.prep for r in lesson_preps(GRADE10_SLUG) if r.prep.examples)
+    first = prep.examples[0]
+    clips = tuple(c for c in clips_for(prep) if c.n != first.n) + tuple(
+        ExampleClip(n=first.n, png=CLEAR, width_px=1600, height_px=900, part=p) for p in (1, 2, 3)
+    )
+    deck = build_period_deck(prep, clips)
+    roots = _slides(_parts(build_period_pptx(deck)))
+    seen = []
+    for slide, root in zip(deck.slides[1:], roots[1:], strict=True):
+        badge = _named(root, "دقائق")[0]
+        title = _named(root, "عنوان")[0]
+        width = int(badge.find(f".//{A}ext").get("cx"))
+        if slide.steps:
+            seen.append("".join(badge.itertext()))
+            assert width == UNIT_BADGE_W and int(title.find(f".//{A}off").get("x")) == MARGIN + UNIT_BADGE_W
+        else:
+            assert "".join(badge.itertext()) == f"{slide.minutes} د" and width == BADGE_W
+    m = next(s.minutes for s in deck.slides if s.refs == (first.n,) and s.kind == "example")
+    assert seen == [f"{m} د • {j} من 3" for j in (1, 2, 3)]
 
 
 def test_stage_strip_stays_inside_the_bar_and_keeps_gold_off_text(sample):
@@ -525,19 +554,20 @@ def test_s16_fails_for_a_picture_below_the_limits(sample):
 # ---- العروض القائمة لم يتغير منها بايت ----
 
 # (المقرر، ترتيب الحصة، مفتاح العرض، تجزئة أجزاء الملف). التجزئات مقيسة على main (9eda264، بعد إعادة صياغة البدائل
-# #251) بلا شيفرة رسم البند، والمفاتيح والتجزئات بصيغة العرض 28 (دقائق الشرائح بحد أدنى لنوعها ووحدات زمن، والتحقّق في
-# الممارسة المستقلة، قرار المالك 2026-12-11: دقائق الملاحظات في كل عرض فتغيّرت الست كلها). وقبلها 27 البدائل في خانات
+# #251) بلا شيفرة رسم البند، والمفاتيح بصيغة العرض 29 (شارة الوحدة متعددة الشرائح وملاحظتها بمجموعها وموضع الشريحة، قرار
+# المالك 2026-12-12: لا وحدة متعددة في الست فتجزئاتها كما هي). والتجزئات بصيغة 28 (دقائق الشرائح بحد أدنى لنوعها ووحدات
+# زمن، والتحقّق في الممارسة المستقلة، قرار المالك 2026-12-11: دقائق الملاحظات في كل عرض فتغيّرت الست كلها). وقبلها 27 البدائل في خانات
 # وإطار الإجابة بالنقر وسطر «اختر ثم برّر» في التذكّر والتحقّق وشريحة التقييم الذاتي، و25 المعادلة التي يسعها سطر مربعها
 # صندوق لا ينكسر والمصطلح الإنجليزي عبارة لا معادلة، و24 سطر الحقوق. الرسم أولًا غيّر محتوى حصتين فقط من الست: العاشر 2.6
 # سؤال تهيئته (البطاقة أ، 2026-12-02)، والعاشر 1.1 بند خروجه صار برسم (البطاقة ب). التجزئة على محتوى الأجزاء لا على
 # الأرشيف المضغوط فلا تتبع إصدار zlib، ونهايات أسطر SVG موحدة فلا تتبع autocrlf
 PINNED = [
-    ("g10-s1", 0, "1.1-k1of3-p45-cb4749da876502e0","3803014c3fc35ee00392ba10248a11cf0693987f4699a5a207ae7fde6a46b559"),  # pragma: allowlist secret
-    ("g10-s1", 24, "2.6-k1of3-p45-f335bd158f7af637","42d9f2ad48be37ed5bd7a47105a83ed7968b762c63cde5f25cf73a2afe185b2d"),  # pragma: allowlist secret
-    ("g10-s1", 47, "3.5-k3of3-p45-e6a23844b9db739f","991117a050dc8c93d0d8e0df352f7f914105e76bebc52a36d1af4826d29c5632"),  # pragma: allowlist secret
-    ("g12-sci-s1", 0, "1.1-k1of4-p45-7b7e6278bcdf314d","bff9637b06580701e2f5ce02d6ca16e51a190781e459a0d9c64859a6eacec886"),  # pragma: allowlist secret
-    ("g12-sci-s1", 32, "2.6-k2of3-p45-9de0c15fcf31380e","6aa74a6fd133e2a2e5dd963db221cb96c1ec675d052850256a0b6c4745c97144"),  # pragma: allowlist secret
-    ("g12-sci-s1", 63, "3.5-k4of4-p45-02b558e5e5d4fb46","0c6e1a7fae9676c55babce4bf83532ffbaa8254cc738c0b098a43fc4394f5eec"),  # pragma: allowlist secret
+    ("g10-s1", 0, "1.1-k1of3-p45-b523292dcb2d29c5","3803014c3fc35ee00392ba10248a11cf0693987f4699a5a207ae7fde6a46b559"),  # pragma: allowlist secret
+    ("g10-s1", 24, "2.6-k1of3-p45-28792281e585d12a","42d9f2ad48be37ed5bd7a47105a83ed7968b762c63cde5f25cf73a2afe185b2d"),  # pragma: allowlist secret
+    ("g10-s1", 47, "3.5-k3of3-p45-6b10da7bd744d2c8","991117a050dc8c93d0d8e0df352f7f914105e76bebc52a36d1af4826d29c5632"),  # pragma: allowlist secret
+    ("g12-sci-s1", 0, "1.1-k1of4-p45-513f3bb324c3e230","bff9637b06580701e2f5ce02d6ca16e51a190781e459a0d9c64859a6eacec886"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-fd588cebddfe39f3","6aa74a6fd133e2a2e5dd963db221cb96c1ec675d052850256a0b6c4745c97144"),  # pragma: allowlist secret
+    ("g12-sci-s1", 63, "3.5-k4of4-p45-ec0b8f8b1388b292","0c6e1a7fae9676c55babce4bf83532ffbaa8254cc738c0b098a43fc4394f5eec"),  # pragma: allowlist secret
 ]  # fmt: skip
 STALE_DECKS = (
     "تغيّرت بايتات عرض قائم ومفتاحه كما هو: العروض المخزَّنة بهذا المفتاح تُعاد قديمة. "

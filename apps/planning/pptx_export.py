@@ -18,7 +18,6 @@ from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from apps.papers.domain.bidi import isolate_number_ranges
 from apps.papers.word.builder import COPYRIGHT_NAME
 from apps.papers.word.graph_png import render_graph
 from apps.papers.word.omml import M_NS, MATH_FONT, W_NS, WORD_RUN_PROPS, to_omml
@@ -26,12 +25,12 @@ from apps.papers.word.omml import M_NS, MATH_FONT, W_NS, WORD_RUN_PROPS, to_omml
 from .domain.check_items import GRAPH_LINE_CHARS, ITEM_LINE_CHARS, MAX_ITEM_LINES, OPTION_LETTERS, text_lines
 from .domain.deck import (
     LEGACY_CUT_RULE,
-    MINUTES_BADGE,
     PERIOD_TEXT,
     SELF_LEVELS,
     STAGE_SHORT,
     PeriodDeck,
     PeriodSlide,
+    minutes_badge,
 )
 from .domain.graph_alt import graph_alt
 from .domain.slide_math import display, segments
@@ -63,6 +62,8 @@ FOOT_H = 420000
 TITLE_H = 700000  # ارتفاع العنوان داخل الشريط؛ تحته صف المراحل
 STRIP_PT = 14
 BADGE_W = 1200000
+# شارة الوحدة متعددة الشرائح «12 د • 10 من 12» أعرض (Arial عريض 18: 1.58 بوصة، وصندوق BADGE_W يسع 1.11 بعد حاشيتيه)
+UNIT_BADGE_W = 2000000
 # منطقة المحتوى بين شريط العنوان والتذييل: فيها النقاط ومقطع المثال (S7 يقيس المقطع بها)
 CONTENT_BOX = (MARGIN, BAR_H + 200000, WIDTH - 2 * MARGIN, FOOT_Y - 150000 - (BAR_H + 200000))
 CLIP_PREFIX = "مقطع"  # اسم شكل صورة المثال، يميّزه عن الشعار في الفحص
@@ -413,16 +414,22 @@ def _stage_strip(c: _Canvas, slide: PeriodSlide, phases: tuple[str, ...]) -> Non
     _minutes_badge(c, slide, TITLE_H)
 
 
+def badge_width(slide: PeriodSlide) -> int:
+    """عرض شارة الدقائق: أعرض لشريحة في وحدة زمن متعددة الشرائح لأن نصها يحمل موضعها (`minutes_badge`)."""
+    return UNIT_BADGE_W if slide.steps else BADGE_W
+
+
 def _minutes_badge(c: _Canvas, slide: PeriodSlide, height: int) -> None:
-    """شارة دقائق الشريحة على يسار العنوان بارتفاع سطره: دقائق وحدة زمنها (`time_units`)، فخطوات المثال الواحد بدقائقه."""
+    """شارة دقائق الشريحة على يسار العنوان بارتفاع سطره: دقائق وحدة زمنها (`time_units`)، وفي الوحدة متعددة الشرائح
+    (خطوات المثال الواحد، المصطلحات المتتالية) مجموعها وموضع الشريحة فيها (`minutes_badge`)."""
     c.text(
         CONTENT_BOX[0],
         0,
-        BADGE_W,
+        badge_width(slide),
         height,
         [
             _para(
-                isolate_number_ranges(MINUTES_BADGE.format(minutes=slide.minutes)),
+                minutes_badge(slide),
                 STRIP_PT + 4,
                 WHITE,
                 bold=True,
@@ -597,9 +604,9 @@ def _render(slide: PeriodSlide, k: int, n: int, phases: tuple[str, ...] = (), sc
     staged = bool(phases) and slide.phase in phases
     strip = staged and not step  # صف المراحل يغيب عن شرائح الخطوات وحدها
     c.text(
-        MARGIN + (BADGE_W if staged else 0),
+        MARGIN + (badge_width(slide) if staged else 0),
         0,
-        cx - (BADGE_W if staged else 0),
+        cx - (badge_width(slide) if staged else 0),
         TITLE_H if strip else bar,
         [_para(slide.title, slide.title_pt, WHITE, bold=True, font=TITLE_FONT)],
         anchor="ctr",
