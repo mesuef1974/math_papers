@@ -503,7 +503,8 @@ describe("PrepPage", () => {
     const select = wrapper.find('select[name="section"]');
     expect(select.findAll("option").map((o) => o.text())).toEqual(["بلا شعبة", "10/1", "10/3"]);
     expect(wrapper.find("#warmup-title").exists()).toBe(false);
-    expect(wrapper.find('[data-test="start-run"]').exists()).toBe(false);
+    // الزر دائمًا (قرار المالك 2026-12-13): بلا شعبة بلا لاحقتها
+    expect(wrapper.find('[data-test="start-run"]').text()).toBe("ابدأ الحصة");
 
     await select.setValue("10/3");
     await flushPromises();
@@ -538,7 +539,14 @@ describe("PrepPage", () => {
     await flushPromises();
     expect(wrapper.find("a.btn-primary").attributes("href")).toBe("/api/v1/preps/g10-s1/1.2/1/word");
     expect(wrapper.find("#warmup-title").exists()).toBe(false);
-    expect(wrapper.find('[data-test="start-run"]').exists()).toBe(false);
+    // وبلا شعبة يبقى الزر، والاستعلام بلا شعبة
+    push.mockReset();
+    await wrapper.find('[data-test="start-run"]').trigger("click");
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith({
+      name: "lesson-run",
+      query: { course: "g10-s1", lesson: "1.2", k: "1" },
+    });
     expect(get.mock.calls.slice(-2).map(([url]) => url)).toEqual([
       "/preps/g10-s1/1.2/1/package",
       "/preps/g10-s1/1.2/1/cover-pack",
@@ -556,7 +564,7 @@ describe("PrepPage", () => {
     });
     const wrapper = mount(PrepPage);
     await flushPromises();
-    expect(wrapper.find('[data-test="start-run"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="start-run"]').exists()).toBe(true);
     await wrapper.find('select[name="section"]').setValue("10/3");
     await flushPromises();
     // لا لوحة تهيئة متكيّفة لحصة غير الدرس، والزر يظهر

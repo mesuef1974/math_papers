@@ -155,8 +155,9 @@ onBeforeUnmount(() => {
       <div class="run-title">
         <h1>
           وضع الحصة<template v-if="plan">:
-            {{ periodName }} الحصة {{ plan.k }} للشعبة
-            <bdi>{{ plan.section }}</bdi></template
+            {{ periodName }} الحصة {{ plan.k }}<template v-if="plan.section">
+              للشعبة <bdi>{{ plan.section }}</bdi></template
+            ></template
           >
         </h1>
         <p v-if="plan && run.started && !run.finished" class="period-clock" data-test="period-clock">
@@ -355,7 +356,9 @@ onBeforeUnmount(() => {
         <template v-if="run.report">
           <p data-test="report-summary">
             استغرقت الحصة <bdi dir="ltr">{{ spent(run.report.actual_minutes) }}</bdi> من
-            {{ run.report.planned_minutes }} دقيقة مخططة، وحُفظ تقريرها للشعبة.
+            {{ run.report.planned_minutes }} دقيقة مخططة{{
+              run.report.saved ? "، وحُفظ تقريرها للشعبة." : "، ولا يُحفظ تقرير لحصة بلا شعبة."
+            }}
           </p>
           <table class="report-table">
             <thead>

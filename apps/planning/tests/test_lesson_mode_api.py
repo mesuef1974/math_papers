@@ -179,6 +179,30 @@ def test_other_section_is_refused_on_every_route_and_logged(client):
     assert not LessonRunRecord.objects.exists()
 
 
+def test_without_a_section_the_period_runs_from_the_prep_and_no_report_is_kept(client, plan):
+    """الزر دائمًا (قرار المالك 2026-12-13): معلم بلا طلاب يشغّل حصته بتحضيره، والملخص يُعاد ولا يُحفظ تقرير."""
+    bare = Client()
+    bare.force_login(ensure_school_teacher("no-roster", "Bila-Shuba-2026")[0])  # pragma: allowlist secret
+    for query in ({}, {"section": ""}):
+        response = bare.get(BASE, query)
+        assert response.status_code == 200, response.content
+        data = response.json()
+        assert data["section"] == ""
+        assert [s["name"] for s in data["stages"]] == [s["name"] for s in plan["stages"]]
+    replan = post(bare, f"{BASE}/replan", {"closed": _on_time(plan, 1)})
+    assert replan.status_code == 200 and replan.json()["stage"] == plan["stages"][1]["name"]
+    body = {"started_at": STARTED, "closed": _on_time(plan, len(plan["stages"]))}
+    report = post(bare, f"{BASE}/report", body)
+    assert report.status_code == 200
+    assert report.json()["finished"] and not report.json()["saved"] and not report.json()["created"]
+    assert not LessonRunRecord.objects.exists()
+    assert AuditLog.objects.get(action="run.report").payload["saved"] is False
+    assert not AuditLog.objects.filter(action="run.denied").exists()
+    # ومع الشعبة يُحفظ كما كان
+    saved = post(client, f"{BASE}/report", {**body, "section": SECTION}).json()
+    assert saved["saved"] and saved["created"]
+
+
 def test_unknown_period_is_404(client):
     assert (
         client.get(f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/99/run", {"section": SECTION}).status_code == 404

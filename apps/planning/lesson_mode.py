@@ -2,7 +2,8 @@
 وحفظ تقريرها. لا حالة على الخادم: المؤقت في الواجهة، وكل طلب يعيد بناء الحصة من سجلها بـ `lesson_run.replay`، فالانتقالات
 والتحقق من المجال نفسه.
 
-الشعبة تُفحص قبل أي قراءة أخرى (`SectionNotOwnedError`). حصة الدرس مراحلها وحدّاها من تحضير المعلم نفسه (`owner_preps`
+الشعبة تُفحص قبل أي قراءة أخرى (`SectionNotOwnedError`)، والحصة بلا شعبة (قرار المالك 2026-12-13: الزر للمعلم دائمًا ولو
+لم يُدخل طلابًا) تعمل بتحضيره كما هو بلا تهيئة شعبة ولا يُحفظ لها تقرير. حصة الدرس مراحلها وحدّاها من تحضير المعلم نفسه (`owner_preps`
 بتعديله)، ونصها من ورقته للشعبة بتهيئتها المعتمدة. وحصة غير الدرس (قرار المالك 2026-12-12) مراحلها الثلاث من ورقتها المشتركة
 (التهيئة والنشاط والغلق) بلا أسئلة كشف، وتقريرها بمقررها ومفتاح بندها. والأوراق من باقة الحصة كحزمة البديل
 (`cover_pack.hand_outs_of`) في النوعين.
@@ -53,7 +54,9 @@ class RunView:
 
 
 def _period(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str) -> _Period:
-    section, _ = selectors.owned_roster(owner, section)
+    section = section.strip()
+    if section:
+        section, _ = selectors.owned_roster(owner, section)
     other = selectors.non_lesson_sheet_of(course, lesson, k)
     if other is not None:
         return _Period(section, None, other, None)
@@ -72,7 +75,7 @@ def view(owner: AbstractBaseUser, course: str, lesson: str, k: int, section: str
         return RunView(
             period.section, period.plan, stages, notes, period.sheet.lesson_title, period.sheet.kind
         )
-    pins = selectors.section_pins(owner, course, lesson, k, period.section)
+    pins = selectors.section_pins(owner, course, lesson, k, period.section) if period.section else ()
     warmup = effective_warmup(period.prep, pins) if pins else None
     stages = run_content(
         period.sheet, run_sheet(period.sheet, hand_outs), period.prep, period_items(period.prep), warmup
@@ -104,10 +107,13 @@ def save(
     section: str,
     started_at: datetime,
     closed: Closed,
-) -> tuple[LessonRunRecord, bool, RunReport, RunPlan]:
-    """يحفظ تقرير الحصة (idempotent ببدايتها): المراحل ومخططها من خطة الخادم، والانتهاء مشتق من عدد المغلقة."""
+) -> tuple[LessonRunRecord | None, bool, RunReport, RunPlan]:
+    """يحفظ تقرير الحصة (idempotent ببدايتها): المراحل ومخططها من خطة الخادم، والانتهاء مشتق من عدد المغلقة. وبلا شعبة
+    يُعاد الملخص وحده بلا سجل (None)."""
     period = _period(owner, course, lesson, k, section)
     run, _ = replay(period.plan, closed)
+    if not period.section:
+        return None, False, report(run), period.plan
     record, created = services.save_run_report(
         owner,
         period.section,

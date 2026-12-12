@@ -65,6 +65,7 @@ export interface Replan {
 }
 
 export interface RunReport {
+  saved: boolean; // بلا شعبة لا يُحفظ تقرير
   created: boolean;
   finished: boolean;
   planned_minutes: number;
@@ -169,8 +170,9 @@ export const useLessonRunStore = defineStore("lessonRun", {
     async open(course: string, lesson: string, k: number, section: string) {
       this.reset();
       Object.assign(this, { course, lesson, k, section });
-      if (!course || !lesson || !k || !section) {
-        this.error = "اختر الحصة والشعبة من صفحة التحضير ثم ابدأ الحصة.";
+      // الشعبة اختيارية (قرار المالك 2026-12-13): بلا شعبة تعمل الحصة بتحضير المعلم ولا يُحفظ تقريرها
+      if (!course || !lesson || !k) {
+        this.error = "اختر الحصة من صفحة التحضير ثم ابدأ الحصة.";
         return;
       }
       const mine = ticket;
