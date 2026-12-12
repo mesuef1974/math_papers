@@ -41,6 +41,7 @@ from .deck import (
     PeriodDeck,
     PeriodSlide,
     example_alt,
+    minutes_note,
     objective_bullet,
     period_deck_key,
     slide_phase,
@@ -82,7 +83,7 @@ def _phase_note(slide) -> tuple[str, str]:
         isolate_number_ranges(
             PERIOD_TEXT["phase_note"].format(phase=STAGE_LABELS.get(slide.phase, slide.phase))
         ),
-        isolate_number_ranges(PERIOD_TEXT["minutes_note"].format(minutes=slide.minutes)),
+        minutes_note(slide),
     )
 
 
@@ -223,7 +224,8 @@ def s4_objectives(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
 
 def s5_pace(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
     """عدد وحدات الزمن (`time_units`: خطوات مقطع المثال الواحد وشرائح المصطلحات المتتالية وحدة) لا يتجاوز دقائق الحصة ÷ 2،
-    ولكل شريحة طورها ودقائق وحدتها في ملاحظات المتحدث، وشرائح الوحدة بدقائق واحدة. ومجموع وحدات كل مرحلة دقائقها في التحضير،
+    ولكل شريحة طورها ودقائق وحدتها في ملاحظات المتحدث، وشرائح الوحدة بدقائق واحدة وكل منها بموضعها فيها (`step` من
+    `steps`، قرار المالك 2026-12-12) فلا تُقرأ دقائق الوحدة مكررة على كل شريحة. ومجموع وحدات كل مرحلة دقائقها في التحضير،
     وكل مرحلة تسع الحد الأدنى لشرائحها (`MIN_MINUTES`، قرار المالك 2026-12-11): المرحلة الضيقة تنبيه باسمها."""
     problems = []
     limit = prep.minutes // MINUTES_PER_SLIDE
@@ -237,6 +239,12 @@ def s5_pace(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
             problems.append(f"الشريحة {i}: الطور والدقائق ليسا أول الملاحظات")
     problems += [
         f"شرائح {u[0].kind} المتتالية بدقائق مختلفة" for u in units if len({s.minutes for s in u}) > 1
+    ]
+    problems += [
+        f"شرائح {u[0].kind} المتتالية بلا موضع كل منها في وحدتها"
+        for u in units
+        if [(s.step, s.steps) for s in u]
+        != ([(j, len(u)) for j in range(1, len(u) + 1)] if len(u) > 1 else [(0, 0)])
     ]
     for stage in prep.stages:
         mine = [u for u in units if u[0].phase == stage.name]
