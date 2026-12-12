@@ -1639,6 +1639,7 @@ class RunStageOut(Schema):
     hand_outs: list[str]
     graphs: list[GraphOut]
     questions: list[RunQuestionOut]
+    objectives: list[str] = []  # نص الهدفين في مرحلة الأهداف وحدها
 
 
 class RunPlanOut(Schema):

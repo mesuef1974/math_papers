@@ -152,7 +152,7 @@ describe("LessonRunPage", () => {
     expect(wrapper.find('[data-test="reveal"]').exists()).toBe(false);
   });
 
-  it("حمولة الخادم الحقيقية: حرف الخيار قبل نص إجابته، والمقالي بلا خيارات ولا حرف", async () => {
+  it("حمولة الخادم الحقيقية: المعادلات مرسومة لا نصًّا خطيًّا، وحرف الخيار قبل نص إجابته، والمقالي بلا خيارات ولا حرف", async () => {
     get.mockResolvedValue(real);
     const wrapper = mountPage();
     await flushPromises();
@@ -163,14 +163,29 @@ describe("LessonRunPage", () => {
     await wrapper.find('[data-test="reveal"]').trigger("click");
     const shown = wrapper.find('[data-test="answer"]').text();
     expect(shown).toContain(`${"أبجد"[first.answer_index as number]})`);
-    expect(shown).toContain(first.answer);
-    for (let i = 1; i < real.stages.length; i++)
+    expect(first.stem).toContain("$"); // الخادم يرسل الصيغة بـ $...$ لا نصها الخطي
+    expect(wrapper.find(".stem .katex").exists()).toBe(true);
+    expect(wrapper.find(".stem").text()).not.toContain("$");
+    expect(wrapper.find('[data-test="answer"] .katex').exists()).toBe(true);
+    expect(shown).not.toContain("$");
+    // مرحلة الأهداف تعرض نص الهدفين ليقرأهما المعلم على الطلاب
+    const goals = real.stages.findIndex((s) => s.name === "objectives");
+    for (let i = 0; i < goals; i++) await wrapper.find('[data-test="run-skip"]').trigger("click");
+    const objectives = real.stages[goals].objectives as string[];
+    expect(objectives.length).toBeGreaterThan(0);
+    const listed = wrapper.findAll('[data-test="run-objectives"] li').map((li) => li.text());
+    expect(listed).toEqual(objectives);
+    for (let i = goals; i < real.stages.length - 1; i++)
       await wrapper.find('[data-test="run-skip"]').trigger("click");
+    expect(wrapper.find('[data-test="run-objectives"]').exists()).toBe(false);
     const closing = real.stages[real.stages.length - 1];
     expect(wrapper.find("h2").text()).toBe(closing.label);
     expect(wrapper.find(".options").exists()).toBe(false);
     await wrapper.find('[data-test="reveal"]').trigger("click");
-    expect(wrapper.find('[data-test="answer"]').text()).toBe(`الإجابة: ${closing.questions[0].answer}`);
+    const answer = wrapper.find('[data-test="answer"]');
+    expect(answer.text()).toMatch(/^الإجابة:/);
+    expect(answer.text()).not.toMatch(/^الإجابة:\s*[أبجد]\)/);
+    expect(answer.find(".katex").exists()).toBe(true);
   });
 
   it("خيارات الرسوم: الإجابة حرفها من الخادم بلا حرف مكرر", async () => {
@@ -251,7 +266,58 @@ describe("LessonRunPage", () => {
         { phase: "closing", seconds: 2400, skipped: false },
       ],
     });
-    expect(wrapper.find('[data-test="report-summary"]').text()).toContain("44 دقيقة من 45");
+    // الأزمنة دقائق وثوانٍ لا كسورًا عشرية (ملاحظة تجربة 2026-12-12)
+    expect(wrapper.find('[data-test="report-summary"]').text()).toContain("44:00 من 45 دقيقة");
+    expect(wrapper.find(".stages li.done").text()).toContain("4:00 من 5 د");
     expect(wrapper.findAll(".report-table tbody tr")).toHaveLength(2);
+  });
+
+  it("المرحلة المغلقة والتقرير بالدقائق والثواني، والكسر يُقرَّب إلى الثانية", async () => {
+    post.mockResolvedValue({
+      created: true,
+      finished: true,
+      planned_minutes: 45,
+      actual_minutes: 2.3 + 40.0166666,
+      phases: [
+        { phase: "warmup", label: "التهيئة", planned: 5, actual: 2.3, skipped: true },
+        { phase: "closing", label: "الغلق", planned: 40, actual: 40.0166666, skipped: false },
+      ],
+    });
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.find('[data-test="run-start"]').trigger("click");
+    vi.advanceTimersByTime(138_000);
+    await wrapper.find('[data-test="run-skip"]').trigger("click");
+    expect(wrapper.find(".stages li.done").text()).toContain("2:18 من 5 د، متخطّاة");
+    vi.advanceTimersByTime(2401_000);
+    await wrapper.find('[data-test="run-advance"]').trigger("click");
+    await flushPromises();
+    const cells = wrapper.findAll(".report-table tbody td").map((td) => td.text());
+    expect(cells).toEqual(["5", "2:18", "متخطّاة", "40", "40:01", "أُنجزت"]);
+    expect(wrapper.find('[data-test="report-summary"]').text()).toContain("42:19 من 45 دقيقة");
+    expect(wrapper.find(".report").text()).not.toMatch(/\d\.\d/);
+  });
+
+  it("ملء الشاشة المرفوض أو غير المتاح يُقال للمعلم بدل زر لا يفعل شيئًا", async () => {
+    const wrapper = mountPage();
+    await flushPromises();
+    const button = wrapper.findAll(".run-tools button")[0];
+    Object.defineProperty(document, "fullscreenEnabled", { value: false, configurable: true });
+    await button.trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="fullscreen-refused"]').text()).toContain("F11");
+    Object.defineProperty(document, "fullscreenEnabled", { value: true, configurable: true });
+    const request = vi.fn((): Promise<void> => Promise.reject(new Error("denied")));
+    document.documentElement.requestFullscreen = request;
+    await button.trigger("click");
+    await flushPromises();
+    expect(request).toHaveBeenCalledOnce();
+    expect(wrapper.find('[data-test="fullscreen-refused"]').exists()).toBe(true);
+    request.mockImplementation(() => Promise.resolve());
+    await button.trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-test="fullscreen-refused"]').exists()).toBe(false);
+    delete (document.documentElement as Partial<HTMLElement>).requestFullscreen;
+    delete (document as Partial<Document> & { fullscreenEnabled?: boolean }).fullscreenEnabled;
   });
 });

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import GraphPlot from "@/components/GraphPlot.vue";
 import LetteredGraph from "@/components/LetteredGraph.vue";
+import MathText from "@/components/MathText.vue";
 import OptionValue from "@/components/OptionValue.vue";
 import { QUESTION_KIND_LABELS, useLessonRunStore, type RunQuestion } from "@/stores/lessonRun";
 import { ITEM_LETTERS } from "@/utils/options";
@@ -18,6 +19,7 @@ const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
 const revealed = ref(new Set<string>());
 const fullscreen = ref(false);
+const fullscreenRefused = ref(false);
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const query = computed(() => ({
@@ -36,7 +38,8 @@ const current = computed(() => run.current);
 const red = computed(() => run.overrun(now.value));
 const isLast = computed(() => run.closed.length === run.stages.length - 1);
 
-// دقائق وثوانٍ بأرقام لاتينية؛ السالب يُعرض بإشارته.
+// دقائق وثوانٍ بأرقام لاتينية؛ السالب يُعرض بإشارته. المصدر الواحد لكل زمن في الصفحة: المؤقتان والمراحل المغلقة
+// والتقرير (ملاحظة تجربة 2026-12-12: الدقائق المنقضية كانت بكسور عشرية «2.3 من 5 د»).
 function clock(seconds: number): string {
   const sign = seconds < 0 ? "−" : "";
   const total = Math.floor(Math.abs(seconds));
@@ -44,7 +47,8 @@ function clock(seconds: number): string {
   const s = total % 60;
   return `${sign}${m}:${String(s).padStart(2, "0")}`;
 }
-const minutes = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
+// دقائق التقرير من الخادم كسرية: تُقرَّب إلى الثانية قبل العرض فلا تُعرض 137.99 ثانية «2:17»
+const spent = (minutes: number) => clock(Math.round(minutes * 60));
 
 const phaseClock = computed(() => clock(run.phaseSeconds(now.value)));
 const phaseLeft = computed(() =>
@@ -114,13 +118,16 @@ watch(red, (isRed) => {
   }
 });
 
-// ملء الشاشة إضافة اختيارية: المتصفح الذي يرفضه تبقى الصفحة فيه بملء النافذة.
+// ملء الشاشة إضافة اختيارية: المتصفح الذي يرفضه (أو لا يتيحه، كاللوحة المضمّنة) تبقى الصفحة فيه بملء النافذة،
+// ويُقال للمعلم ذلك بدل زر لا يفعل شيئًا.
 async function toggleFullscreen() {
+  fullscreenRefused.value = false;
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
+    else if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen) throw new Error();
     else await document.documentElement.requestFullscreen();
   } catch {
-    // مرفوض أو غير مدعوم
+    fullscreenRefused.value = true;
   }
 }
 // رمز الدرس بعزل اتجاهه (LRM)، وعنوان حصة غير الدرس بفاصلة؛ نص واحد فلا يضيع الفراغ بين قالبين
@@ -163,6 +170,9 @@ onBeforeUnmount(() => {
         </button>
         <RouterLink class="btn btn-secondary btn-small" :to="backTo">عودة إلى التحضير</RouterLink>
       </div>
+      <p v-if="fullscreenRefused" class="hint fullscreen-note" role="status" data-test="fullscreen-refused">
+        لم يسمح المتصفح بملء الشاشة من الزر؛ اضغط F11 لملئها، والصفحة تعمل بملء النافذة كما هي.
+      </p>
     </header>
 
     <p v-if="run.error" class="alert alert-error" role="alert">{{ run.error }}</p>
@@ -180,7 +190,7 @@ onBeforeUnmount(() => {
         >
           <strong>{{ stage.label }}</strong>
           <span v-if="i < run.closed.length">
-            {{ minutes(Math.round(run.closed[i].seconds / 6) / 10) }} من {{ stage.minutes }} د<template
+            <bdi dir="ltr">{{ clock(run.closed[i].seconds) }}</bdi> من {{ stage.minutes }} د<template
               v-if="run.closed[i].skipped"
               >، متخطّاة</template
             >
@@ -219,6 +229,12 @@ onBeforeUnmount(() => {
           </p>
         </header>
 
+        <div v-if="current.objectives?.length" class="block objectives" data-test="run-objectives">
+          <h3>{{ current.objectives.length === 2 ? "الهدفان" : "هدف الحصة" }}</h3>
+          <ol>
+            <li v-for="(objective, i) in current.objectives" :key="i"><MathText :text="objective" /></li>
+          </ol>
+        </div>
         <div v-if="current.tasks.length" class="block">
           <h3>ما يُفعل</h3>
           <ul>
@@ -238,12 +254,12 @@ onBeforeUnmount(() => {
         <ol v-if="current.questions.length" class="questions" data-test="run-questions">
           <li v-for="(q, i) in current.questions" :key="questionKey(current.name, i)" class="question">
             <h3>{{ QUESTION_KIND_LABELS[q.kind] }}</h3>
-            <p class="stem">{{ q.stem }}</p>
+            <p class="stem"><MathText :text="q.stem" /></p>
             <GraphPlot v-if="q.graph" :graph="q.graph" />
             <ol v-if="options(q).length" class="options">
               <li v-for="(option, j) in options(q)" :key="j">
                 <span class="option-key">{{ ITEM_LETTERS[j] }})</span>
-                <OptionValue plain :text="option" :graph="q.option_graphs?.[j]" />
+                <OptionValue :text="option" :graph="q.option_graphs?.[j]" />
               </li>
             </ol>
             <button
@@ -256,12 +272,12 @@ onBeforeUnmount(() => {
               {{ revealed.has(questionKey(current.name, i)) ? "أخفِ الإجابة" : "اكشف الإجابة" }}
             </button>
             <div v-if="revealed.has(questionKey(current.name, i))" class="answer" data-test="answer">
-              <strong>الإجابة:</strong>
-              <!-- خيارات الرسوم إجابتها حرفها من الخادم («الخيار (ب)»)، والنصية نص خيارها فيسبقه حرفه -->
-              <template v-if="q.options.length && q.answer_index !== null && q.answer_index !== undefined">
-                {{ ITEM_LETTERS[q.answer_index] }})</template
-              >
-              {{ q.answer }}
+              <!-- خيارات الرسوم إجابتها حرفها من الخادم («الخيار (ب)»)، والنصية نص خيارها فيسبقه حرفه. والفراغان
+                   صريحان: Vue يحذف الفراغ بين عنصرين بينهما سطر جديد -->
+              <strong>الإجابة:</strong>{{ " " }}<template
+                v-if="q.options.length && q.answer_index !== null && q.answer_index !== undefined"
+                >{{ ITEM_LETTERS[q.answer_index] }}){{ " " }}</template
+              ><MathText :text="q.answer" />
               <GraphPlot v-if="q.answer_graph" :graph="q.answer_graph" />
             </div>
           </li>
@@ -338,15 +354,15 @@ onBeforeUnmount(() => {
         </template>
         <template v-if="run.report">
           <p data-test="report-summary">
-            استغرقت الحصة {{ minutes(run.report.actual_minutes) }} دقيقة من {{ run.report.planned_minutes }}
-            مخططة، وحُفظ تقريرها للشعبة.
+            استغرقت الحصة <bdi dir="ltr">{{ spent(run.report.actual_minutes) }}</bdi> من
+            {{ run.report.planned_minutes }} دقيقة مخططة، وحُفظ تقريرها للشعبة.
           </p>
           <table class="report-table">
             <thead>
               <tr>
                 <th scope="col">المرحلة</th>
                 <th scope="col">المخطط (د)</th>
-                <th scope="col">الفعلي (د)</th>
+                <th scope="col">الفعلي (د:ث)</th>
                 <th scope="col">الحال</th>
               </tr>
             </thead>
@@ -354,7 +370,7 @@ onBeforeUnmount(() => {
               <tr v-for="phase in run.report.phases" :key="phase.phase">
                 <th scope="row">{{ phase.label }}</th>
                 <td>{{ phase.planned }}</td>
-                <td>{{ minutes(phase.actual) }}</td>
+                <td><bdi dir="ltr">{{ spent(phase.actual) }}</bdi></td>
                 <td>{{ phase.skipped ? "متخطّاة" : "أُنجزت" }}</td>
               </tr>
             </tbody>
@@ -465,9 +481,17 @@ onBeforeUnmount(() => {
   margin-block: 0 var(--space-2);
   font-size: var(--text-lg);
 }
-.block ul {
+.block ul,
+.block ol {
   margin: 0;
   font-size: var(--text-lg);
+}
+.objectives ol {
+  font-size: var(--text-xl);
+}
+.fullscreen-note {
+  flex-basis: 100%;
+  margin: 0;
 }
 .graphs {
   display: flex;

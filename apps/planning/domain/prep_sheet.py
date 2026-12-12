@@ -209,11 +209,16 @@ def _item_graphs(*items: Item) -> Graphs:
     )
 
 
-def answer_text(item: Item) -> str:
-    """إجابة البند: نص خيارها الصحيح، أو حرفه حين تكون الخيارات رسومًا."""
+def answer_source(item: Item) -> str:
+    """إجابة البند بصيغتها `$...$`: نص خيارها الصحيح، أو حرفه حين تكون الخيارات رسومًا. لوضع الحصة الذي يرسم المعادلات."""
     if item.option_graphs:
         return f"الخيار ({OPTION_LETTERS[item.answer_index]})"
-    return option_text(item.options[item.answer_index].text)
+    return item.options[item.answer_index].text
+
+
+def answer_text(item: Item) -> str:
+    """إجابة البند نصًّا مقروءًا (`option_text`) للتحضير والشرائح."""
+    return option_text(answer_source(item))
 
 
 def _item_question(item: Item) -> Asked:

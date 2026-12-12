@@ -6,6 +6,10 @@
 للحصة بلا مثال (`split_check_questions`: بند لكل مثال تتسع له دقائق مرحلته، والباقي مقاليًا)، وبطاقة الخروج في الغلق. ولأن خانتي
 التهيئة والغلق في التحضير تحملان السؤال بإجابته، يُكتب سطرهما الظاهر من مصدرهما بلا أسئلة (`warmup_line` و`closing_head`)
 فلا تظهر إجابة قبل كشفها، ورسوم الأسئلة مع أسئلتها لا مع المرحلة.
+
+ونص السؤال وخياراته وإجابته بصيغته `$...$` كما في البند (ملاحظة تجربة 2026-12-12: المعادلات كانت نصًّا خطيًّا)، فالصفحة
+ترسمها بـ KaTeX كالورقة؛ والنص الخطي (`plain_math`) للشرائح وإدخال النتائج وحدهما. ومرحلة الأهداف تحمل نص الهدفين
+(`objectives`) ليقرأهما المعلم على الطلاب من الشاشة.
 """
 
 from __future__ import annotations
@@ -15,11 +19,11 @@ from dataclasses import dataclass, field
 
 from apps.papers.domain.item_bank import Item
 
-from .check_items import OpenQuestion, PeriodItems, item_stem, option_text, split_check_questions
+from .check_items import OpenQuestion, PeriodItems, split_check_questions
 from .deck import book_question
 from .deck_phases import slide_phase
 from .prep import PeriodPrep
-from .prep_sheet import Graphs, PrepSheet, answer_text, closing_head, warmup_line
+from .prep_sheet import Graphs, PrepSheet, answer_source, closing_head, warmup_line
 from .run_sheet import RunSheet
 
 
@@ -45,6 +49,7 @@ class RunStageContent:
     hand_outs: tuple[str, ...]
     graphs: Graphs = field(default=(), hash=False)  # رسوم المرحلة التي ليست لسؤال من أسئلتها
     questions: tuple[RunQuestion, ...] = ()
+    objectives: tuple[str, ...] = ()  # نص الهدفين في مرحلة الأهداف وحدها
 
 
 def _item(kind: str, item: Item) -> RunQuestion:
@@ -52,9 +57,9 @@ def _item(kind: str, item: Item) -> RunQuestion:
     return RunQuestion(
         kind,
         item.example,
-        item_stem(item),
-        () if graphs else tuple(option_text(o.text) for o in item.options),
-        answer_text(item),
+        item.stem,
+        () if graphs else tuple(o.text for o in item.options),
+        answer_source(item),
         item.answer_index,
         item.graph,
         graphs,
@@ -66,9 +71,9 @@ def _open(kind: str, question: OpenQuestion) -> RunQuestion:
     return RunQuestion(
         kind,
         question.example,
-        item_stem(problem),
+        problem.stem,
         (),
-        option_text(problem.answer),
+        problem.answer,
         None,
         problem.graph,
         (),
@@ -141,6 +146,7 @@ def run_content(
             row.hand_outs,
             () if stage.name in visible else row.graphs,
             questions.get(stage.name, ()),
+            run.objectives if stage.name == "objectives" else (),
         )
         for stage, row in zip(sheet.stages, run.rows, strict=True)
     )
