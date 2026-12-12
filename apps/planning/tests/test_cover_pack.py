@@ -19,6 +19,7 @@ from apps.papers import pdf
 from apps.papers.word.builder import CONTENT_CM
 from apps.planning import cover_pack, package_build, selectors, services
 from apps.planning.domain.check_items import period_items, split_check_questions
+from apps.planning.domain.deck import slide_phase
 from apps.planning.domain.lesson_package import CLASSWORK, EXIT, HOMEWORK, QUIZ, TITLES
 from apps.planning.domain.lesson_run import plan_of, replan, replay
 from apps.planning.domain.prep import QUIZ_STAGE, STAGE_BOUNDS
@@ -411,13 +412,23 @@ def _runs_on_its_stages(sheet, prep, run, where):
         stages = run_content(sheet, run, prep, items)
         assert not [t for s in stages for t in s.tasks if "الإجابة" in t], where
         assert all(q.answer for s in stages for q in s.questions), where
-        # أسئلة الغلق شرائح التحقّق والخروج نفسها، ومنها تمرين الكتاب حين لا صيغة: لا مثال يُسأل عنه في العرض والتحضير
-        # بلا سؤال في وضع الحصة (قرار المالك 2026-11-28: لا عبارة بلا سؤال)
+        # أسئلة التحقّق والخروج شرائحهما نفسها، ومنها تمرين الكتاب حين لا صيغة: لا مثال يُسأل عنه في العرض والتحضير
+        # بلا سؤال في وضع الحصة (قرار المالك 2026-11-28: لا عبارة بلا سؤال)، وكلٌّ في مرحلة شريحته في العرض
+        # (`slide_phase`، قرار المالك 2026-12-12): التحقّق في المستقلة (والموجّهة للحصة بلا مثال)، والخروج في الغلق
         with_item, as_open = split_check_questions(prep, items)
         exits = (prep.exit_ticket.example,) if prep.exit_ticket else ()
-        asked = [(q.kind, q.example) for s in stages if s.name == "closing" for q in s.questions]
-        expected = [*(("check", n) for n in (*with_item, *as_open)), *(("exit", n) for n in exits)]
-        assert asked == expected, where
+        expected = {"check": [*with_item, *as_open], "exit": list(exits)}
+        for kind, examples in expected.items():
+            asked = [
+                q.example
+                for s in stages
+                if s.name == slide_phase(prep, kind)
+                for q in s.questions
+                if q.kind == kind
+            ]
+            assert asked == examples, (where, kind)
+        asked = [q.kind for s in stages for q in s.questions if q.kind != "recall"]
+        assert len(asked) == sum(map(len, expected.values())), where
         # اختبار الدرس في مرحلته وحدها (`QUIZ_STAGE`، قرار المالك 2026-12-12): المصادر الأربعة لا تفترق
         if prep.quiz:
             named = [s.name for s in stages if any(TITLES[QUIZ] in t for t in s.tasks)]
