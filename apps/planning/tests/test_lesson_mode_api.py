@@ -67,9 +67,12 @@ def test_plan_is_the_teachers_prep_with_questions_kept_apart_from_their_answers(
     by_name = {s["name"]: s for s in stages}
     recall = by_name["warmup"]["questions"]
     assert recall and {q["kind"] for q in recall} == {"recall"}
+    # التحقّق في الممارسة المستقلة وبطاقة الخروج في الغلق، كشرائحهما في العرض (قرار المالك 2026-12-12)
+    check = by_name["independent"]["questions"]
+    assert check and {q["kind"] for q in check} == {"check"}
     closing = by_name["closing"]["questions"]
-    assert closing[-1]["kind"] == "exit"
-    for q in recall + closing:
+    assert [q["kind"] for q in closing] == ["exit"]
+    for q in recall + check + closing:
         assert q["answer"] and q["stem"]
         if q["answer_index"] is not None and q["options"]:
             assert q["options"][q["answer_index"]] == q["answer"]

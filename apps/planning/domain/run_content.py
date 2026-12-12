@@ -1,10 +1,11 @@
 """ما يعرضه وضع الحصة في كل مرحلة (قرار المالك 2026-12-11): ما يُفعل وما يوزَّع من `run_sheet`، وأسئلة المرحلة منفصلة
 بإجاباتها ليكشفها المعلم بزر. نقي حتمي بلا قاعدة.
 
-الأسئلة بنود العرض نفسها: التذكّر في التهيئة (تهيئة الشعبة المعتمدة إن مُرِّرت، كعرضها)، ثم في الغلق التحقّق بترتيب
-شرائحه (`split_check_questions`: بند لكل مثال يتسع له الغلق، والباقي مقاليًا) وبطاقة الخروج. ولأن خانتي التهيئة والغلق في
-التحضير تحملان السؤال بإجابته، يُكتب سطرهما الظاهر من مصدرهما بلا أسئلة (`warmup_line` و`closing_head`) فلا تظهر إجابة
-قبل كشفها، ورسوم الأسئلة مع أسئلتها لا مع المرحلة.
+الأسئلة بنود العرض نفسها، كلٌّ في مرحلة شريحته (`deck.slide_phase`، قرار المالك 2026-12-12) فلا يفترق العرض ووضع الحصة:
+التذكّر في التهيئة (تهيئة الشعبة المعتمدة إن مُرِّرت، كعرضها)، والتحقّق بترتيب شرائحه في الممارسة المستقلة وفي الموجّهة
+للحصة بلا مثال (`split_check_questions`: بند لكل مثال يتسع له، والباقي مقاليًا)، وبطاقة الخروج في الغلق. ولأن خانتي
+التهيئة والغلق في التحضير تحملان السؤال بإجابته، يُكتب سطرهما الظاهر من مصدرهما بلا أسئلة (`warmup_line` و`closing_head`)
+فلا تظهر إجابة قبل كشفها، ورسوم الأسئلة مع أسئلتها لا مع المرحلة.
 """
 
 from __future__ import annotations
@@ -15,12 +16,10 @@ from dataclasses import dataclass, field
 from apps.papers.domain.item_bank import Item
 
 from .check_items import OpenQuestion, PeriodItems, item_stem, option_text, split_check_questions
-from .deck import book_question
+from .deck import book_question, slide_phase
 from .prep import PeriodPrep
 from .prep_sheet import Graphs, PrepSheet, answer_text, closing_head, warmup_line
 from .run_sheet import RunSheet
-
-QUESTION_STAGES = {"recall": "warmup", "check": "closing", "exit": "closing"}
 
 
 @dataclass(frozen=True)
@@ -88,20 +87,25 @@ def _book(prep: PeriodPrep, kind: str, n: int) -> tuple[RunQuestion, ...]:
 def stage_questions(
     prep: PeriodPrep, items: PeriodItems, warmup: Sequence[Item] | None = None
 ) -> dict[str, tuple[RunQuestion, ...]]:
-    """أسئلة كل مرحلة بترتيب شرائحها في العرض (`deck.period_slides`)."""
-    recall = tuple(_item("recall", item) for item in (items.warmup if warmup is None else warmup))
+    """أسئلة كل مرحلة بترتيب شرائحها في العرض (`deck.period_slides`)، وكل نوع في مرحلة شريحته (`slide_phase`)."""
+    recall = [_item("recall", item) for item in (items.warmup if warmup is None else warmup)]
     with_item, as_open = split_check_questions(prep, items)
-    closing = [_item("check", items.formative[n]) for n in with_item]
+    check = [_item("check", items.formative[n]) for n in with_item]
     for n in as_open:
-        closing.extend((_open("check", items.open[n]),) if n in items.open else _book(prep, "check", n))
+        check.extend((_open("check", items.open[n]),) if n in items.open else _book(prep, "check", n))
+    exit_card: list[RunQuestion] = []
     if prep.exit_ticket:
         if items.exit is not None:
-            closing.append(_item("exit", items.exit))
+            exit_card.append(_item("exit", items.exit))
         elif items.exit_open is not None:
-            closing.append(_open("exit", items.exit_open))
+            exit_card.append(_open("exit", items.exit_open))
         else:
-            closing.extend(_book(prep, "exit", prep.exit_ticket.example))
-    return {"warmup": recall, "closing": tuple(closing)}
+            exit_card.extend(_book(prep, "exit", prep.exit_ticket.example))
+    stages: dict[str, list[RunQuestion]] = {}
+    for kind, questions in (("recall", recall), ("check", check), ("exit", exit_card)):
+        if questions:
+            stages.setdefault(slide_phase(prep, kind), []).extend(questions)
+    return {name: tuple(questions) for name, questions in stages.items()}
 
 
 def sheet_content(run: RunSheet, sheet: PrepSheet) -> tuple[RunStageContent, ...]:
