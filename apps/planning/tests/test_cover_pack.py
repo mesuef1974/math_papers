@@ -18,7 +18,7 @@ from apps.curriculum.courses import GRADE10_SLUG
 from apps.papers import pdf
 from apps.papers.word.builder import CONTENT_CM
 from apps.planning import cover_pack, package_build, selectors, services
-from apps.planning.domain.check_items import period_items
+from apps.planning.domain.check_items import period_items, split_check_questions
 from apps.planning.domain.lesson_package import CLASSWORK, EXIT, HOMEWORK, QUIZ, TITLES
 from apps.planning.domain.lesson_run import plan_of, replan, replay
 from apps.planning.domain.prep import STAGE_BOUNDS
@@ -407,9 +407,17 @@ def _runs_on_its_stages(sheet, prep, run, where):
         }, where
         clock += stage.minutes
     if prep is not None:
-        stages = run_content(sheet, run, prep, period_items(prep))
+        items = period_items(prep)
+        stages = run_content(sheet, run, prep, items)
         assert not [t for s in stages for t in s.tasks if "الإجابة" in t], where
         assert all(q.answer for s in stages for q in s.questions), where
+        # أسئلة الغلق شرائح التحقّق والخروج نفسها، ومنها تمرين الكتاب حين لا صيغة: لا مثال يُسأل عنه في العرض والتحضير
+        # بلا سؤال في وضع الحصة (قرار المالك 2026-11-28: لا عبارة بلا سؤال)
+        with_item, as_open = split_check_questions(prep, items)
+        exits = (prep.exit_ticket.example,) if prep.exit_ticket and not (prep.is_last and prep.quiz) else ()
+        asked = [(q.kind, q.example) for s in stages if s.name == "closing" for q in s.questions]
+        expected = [*(("check", n) for n in (*with_item, *as_open)), *(("exit", n) for n in exits)]
+        assert asked == expected, where
 
 
 def test_every_period_of_every_planned_course_has_a_run_sheet():

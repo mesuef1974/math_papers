@@ -1651,6 +1651,7 @@ class RunPlanOut(Schema):
     period_minutes: int
     stages: list[RunStageOut]
     notes: list[str]
+    server_time: datetime  # ساعة الخادم: الواجهة تقيس بها فرق ساعة الجهاز فتُرسل بداية الحصة بزمن الخادم
 
 
 class ClosedStageIn(Schema):
@@ -1730,6 +1731,7 @@ def run_plan(
         "period_minutes": current.plan.period_minutes,
         "stages": [{**asdict(stage), "bounds": bounds[stage.name]} for stage in current.stages],
         "notes": list(current.notes),
+        "server_time": timezone.now(),
     }
 
 
@@ -1765,13 +1767,16 @@ def run_replan(
 def run_report(
     request: HttpRequest, response: HttpResponse, course: str, lesson: str, k: int, payload: ReportIn
 ):
-    """يحفظ تقرير الحصة للشعبة (المخطط مقابل الفعلي لكل مرحلة)؛ idempotent ببدايتها، والتدقيق أعداد بلا أسماء."""
+    """يحفظ تقرير الحصة للشعبة (المخطط مقابل الفعلي لكل مرحلة)؛ idempotent ببدايتها، والتدقيق أعداد بلا أسماء.
+
+    البداية بزمن الخادم (الواجهة تصحّحها بفرق ساعة الجهاز من `server_time`)، وتُفحص بعد الشعبة: شعبة غيره 403 أولًا."""
     started_at = payload.started_at
     if timezone.is_naive(started_at):
         started_at = timezone.make_aware(started_at)
-    if started_at > timezone.now() + RUN_CLOCK_SKEW:
-        raise HttpError(422, "بداية الحصة بعد الآن")
     with _run_errors(request, course, lesson, k, payload.section):
+        selectors.owned_roster(request.user, payload.section)
+        if started_at > timezone.now() + RUN_CLOCK_SKEW:
+            raise HttpError(422, "بداية الحصة بعد الآن")
         record, created, summary, plan = lesson_mode.save(
             request.user, course, lesson, k, payload.section, started_at, _closed(payload.closed)
         )
