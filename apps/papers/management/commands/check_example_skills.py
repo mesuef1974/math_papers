@@ -9,6 +9,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from apps.core import listing
 from apps.knowledge.domain.unit_prep import unit_files, unit_prep
 from apps.papers.domain import generators
 from apps.papers.domain.skill_match import match
@@ -39,7 +40,7 @@ def page(rows: list[tuple], clips: Path) -> str:
     """صفحة محلية يراجعها المالك: نصنا وصورتا المثال الموسوم والمرجَّح من مقاطع الكتاب (تبقى خارج المستودع)."""
 
     def images(lesson: str, n: int) -> str:
-        found = sorted(clips.glob(f"{lesson}_m{n}_p*.png"))
+        found = listing.files(clips, f"{lesson}_m{n}_p*.png")
         return "".join(f'<img src="{f.resolve().as_uri()}">' for f in found) or "<p>لا مقطع</p>"
 
     body = []

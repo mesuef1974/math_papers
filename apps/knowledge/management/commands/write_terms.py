@@ -16,6 +16,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError
 from pydantic import ValidationError
 
+from apps.core import listing
 from apps.knowledge.domain.contract import COURSES_DIR, INDEX, MANIFEST, TERMS, read_course_dir
 from apps.knowledge.domain.init_lessons import lesson_file_name
 from apps.knowledge.domain.lesson_terms import held_count, merge_terms, terms_of, validate_ours
@@ -59,7 +60,7 @@ class Command(BaseCommand):
 
     def _lesson_files(self, course: str, directory: Path, source: Path, ours_file: str | None) -> None:
         old: dict[str, dict[str, Any]] = {}
-        for path in sorted((directory / "lessons").glob("lesson_*.json")):
+        for path in listing.files(directory / "lessons", "lesson_*.json"):
             lesson = read_json(path, f"ملف الدرس {path.name}")
             try:
                 LessonData.model_validate(lesson)
