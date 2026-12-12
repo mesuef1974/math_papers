@@ -19,7 +19,7 @@ from apps.papers import pdf
 from apps.papers.word.builder import CONTENT_CM
 from apps.planning import cover_pack, package_build, selectors, services
 from apps.planning.domain.check_items import period_items, split_check_questions
-from apps.planning.domain.deck import slide_phase
+from apps.planning.domain.deck_phases import slide_phase
 from apps.planning.domain.lesson_package import CLASSWORK, EXIT, HOMEWORK, QUIZ, TITLES
 from apps.planning.domain.lesson_run import plan_of, replan, replay
 from apps.planning.domain.prep import QUIZ_STAGE, STAGE_BOUNDS

@@ -1,9 +1,9 @@
 """ما يعرضه وضع الحصة في كل مرحلة (قرار المالك 2026-12-11): ما يُفعل وما يوزَّع من `run_sheet`، وأسئلة المرحلة منفصلة
 بإجاباتها ليكشفها المعلم بزر. نقي حتمي بلا قاعدة.
 
-الأسئلة بنود العرض نفسها، كلٌّ في مرحلة شريحته (`deck.slide_phase`، قرار المالك 2026-12-12) فلا يفترق العرض ووضع الحصة:
+الأسئلة بنود العرض نفسها، كلٌّ في مرحلة شريحته (`deck_phases.slide_phase`، قرار المالك 2026-12-12) فلا يفترق العرض ووضع الحصة:
 التذكّر في التهيئة (تهيئة الشعبة المعتمدة إن مُرِّرت، كعرضها)، والتحقّق بترتيب شرائحه في الممارسة المستقلة وفي الموجّهة
-للحصة بلا مثال (`split_check_questions`: بند لكل مثال يتسع له، والباقي مقاليًا)، وبطاقة الخروج في الغلق. ولأن خانتي
+للحصة بلا مثال (`split_check_questions`: بند لكل مثال تتسع له دقائق مرحلته، والباقي مقاليًا)، وبطاقة الخروج في الغلق. ولأن خانتي
 التهيئة والغلق في التحضير تحملان السؤال بإجابته، يُكتب سطرهما الظاهر من مصدرهما بلا أسئلة (`warmup_line` و`closing_head`)
 فلا تظهر إجابة قبل كشفها، ورسوم الأسئلة مع أسئلتها لا مع المرحلة.
 """
@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from apps.papers.domain.item_bank import Item
 
 from .check_items import OpenQuestion, PeriodItems, item_stem, option_text, split_check_questions
-from .deck import book_question, slide_phase
+from .deck import book_question
+from .deck_phases import slide_phase
 from .prep import PeriodPrep
 from .prep_sheet import Graphs, PrepSheet, answer_text, closing_head, warmup_line
 from .run_sheet import RunSheet

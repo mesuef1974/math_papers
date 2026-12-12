@@ -8,12 +8,11 @@ from dataclasses import replace
 import pytest
 
 from apps.curriculum.courses import GRADE10_SLUG
+from apps.knowledge.domain.contract import COURSES_DIR, TERM_PLAN
+from apps.planning.domain.check_items import MAX_BULLETS, open_bullets, period_items
 from apps.planning.domain.deck import (
     CLIP_KINDS,
-    ELASTIC_KINDS,
-    MIN_MINUTES,
     PERIOD_TEXT,
-    REVIEW_PHASE,
     ExampleClip,
     _stage_split,
     build_period_deck,
@@ -21,11 +20,14 @@ from apps.planning.domain.deck import (
     time_units,
     unit_floor,
 )
-from apps.planning.domain.deck_checks import s3_order, s3b_phases, s5_pace, s13_no_guide_text
+from apps.planning.domain.deck_checks import s3_order, s3b_phases, s5_pace, s6_density, s13_no_guide_text
+from apps.planning.domain.deck_phases import ELASTIC_KINDS, MIN_MINUTES, REVIEW_PHASE, check_room
 from apps.planning.domain.prep import QUIZ_STAGE
 from apps.planning.domain.prep_checks import PASS
 from apps.planning.domain.prep_sheet import STAGE_LABELS
 from apps.planning.selectors import lesson_preps
+
+from .test_period_deck import fake_clips
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
@@ -243,6 +245,69 @@ def test_lesson_quiz_is_in_independent_practice_in_every_last_period(preps):
             kinds.index("quiz") < kinds.index(kind)
             for kind in ("exit", "selfcheck", "homework")
             if kind in kinds
+        )
+
+
+# كل مقرر له خطة فصلية، مشتق من المجلدات لا قائمة حرفية
+TERM_PLAN_COURSES = sorted(p.name for p in COURSES_DIR.iterdir() if (p / TERM_PLAN).is_file())
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("course", TERM_PLAN_COURSES)
+def test_check_room_subtracts_what_shares_its_stage_in_the_built_deck(course, loaded_courses):
+    """شرائح التحقّق بقدر دقائق مرحلته بعد حدود ما يشاركه فيها (`check_room`، قرار المالك 2026-12-12): المطروح حدود وحدات غير
+    التحقّق في مرحلته من العرض المبني نفسه في كل حصة، فلا يفترقان إن انتقل نوع إلى مرحلته أو منها. وشرائح التحقّق تملأ سعتها ما
+    وُجدت بنود، والمرحلة التي لا تتسع لشريحة تحقّق فيها شريحة مقالية واحدة؛ ولا تزيد على ذلك إلا بالكثافة (قرار المالك
+    2026-12-12): الشريحة المقالية في حد `MAX_BULLETS` ما بقي فيها مثال ذو بند، وكل بند زائد لازم لذلك."""
+    seen = 0
+    for row in lesson_preps(course):
+        prep = row.prep
+        if not prep.formative:
+            continue
+        room = check_room(prep)
+        deck = build_period_deck(prep, fake_clips(prep))
+        units = [u for u in time_units(deck.slides) if u[0].phase == room.stage]
+        where = (prep.lesson, prep.k)
+        assert room.minutes == next(st.minutes for st in prep.stages if st.name == room.stage), where
+        assert sum(unit_floor(prep, u) for u in units if u[0].kind != "check") == room.shared, where
+        checks = [u[0] for u in units if u[0].kind == "check"]
+        essay = [s for s in checks if not s.options and not s.option_graphs]
+        asked = [s.refs[0] for s in checks if s not in essay]
+        items = period_items(prep)
+        wanted = sum(n in items.formative for n in prep.formative) + any(
+            n not in items.formative for n in prep.formative
+        )
+        fit = min(wanted, max(room.slots, 1))
+        assert len(checks) >= fit and len(essay) <= 1, where
+        bullets = len(essay[0].bullets) if essay else 0
+        assert bullets <= MAX_BULLETS or not any(n in items.formative for n in essay[0].refs), where
+        if len(checks) > fit:  # بلا آخر بند زائد تزيد المقالية على حدها
+            assert bullets + open_bullets(items, asked[-1]) > MAX_BULLETS, where
+        seen += 1
+    assert seen
+
+
+@pytest.mark.django_db
+def test_essay_slide_density_comes_before_the_stage_minutes(preps):
+    """المرحلة التي لا تتسع لشريحة تحقّق ومقاليتها فوق حد النقاط (قرار المالك 2026-12-12): يأخذ أول أمثلتها ذات البنود شريحة
+    بنده حتى تتسع، فيُبنى العرض ويجتاز S6، والمرحلة الضيقة تنبيه S5 باسمها لا حاجب."""
+    dense = []
+    for prep in preps:
+        if not prep.formative or check_room(prep).slots:
+            continue
+        items = period_items(prep)
+        if sum(open_bullets(items, n) for n in prep.formative) > MAX_BULLETS:
+            dense.append(prep)
+    assert dense
+    for prep in dense:
+        deck = build_period_deck(prep, _clips(prep))
+        checks = [s for s in deck.slides if s.kind == "check"]
+        assert len(checks) > 1 and any(s.options or s.option_graphs for s in checks), prep.lesson
+        assert s6_density(deck).status == PASS, prep.lesson
+        pace = s5_pace(deck, prep)
+        assert not pace.blocking
+        assert any(line.startswith(f"{STAGE_LABELS[check_room(prep).stage]}:") for line in pace.details), (
+            prep.lesson
         )
 
 
