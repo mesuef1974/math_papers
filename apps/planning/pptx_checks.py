@@ -1,4 +1,4 @@
-"""معايير عرض الحصة على ملف PPTX الناتج (`docs/lesson_prep_plan.md`، «معايير العرض»): S7 وS8 وS12 وS15 وS16 وS17، وكلها حاجبة.
+"""معايير عرض الحصة على ملف PPTX الناتج (`docs/lesson_prep_plan.md`، «معايير العرض»): S7 وS8 وS12 وS15 وS16 وS17 وS18، وكلها حاجبة.
 
 تقرأ الملف نفسه لا النموذج، فتشهد على ما سيراه المعلم: هندسة مقطع المثال ورسم البند ودقتهما، وألوان الأشكال والنص وخط العناوين وتباينها،
 وسلامة الحزمة (كل جزء يُقرأ وكل علاقة تصل ولكل جزء نوع ولا عنصر نائب فارغ) وحتميتها. python-pptx خارج lockfile، فالفتح
@@ -27,6 +27,7 @@ from .pptx_export import (
     PALETTE,
     STEP_BOX,
     STEP_PREFIX,
+    TIMER_PREFIX,
     TITLE_FONT,
     WHITE,
     fills_width,
@@ -327,6 +328,46 @@ def s17_answer_reveal(data: bytes) -> CheckResult:
     return _result("S17", problems)
 
 
+def s18_slide_timer(data: bytes) -> CheckResult:
+    """مؤقت الشريحة (قرار المالك 2026-12-12): شكل مؤقت واحد على الأكثر يُخرجه مؤثر «مسح» (presetID 22) بمدة موجبة في أول
+    مجموعة من التسلسل الرئيس تبدأ مع الشريحة (`onBegin`)، ولا مؤثر مؤقت لغير شكل مؤقت؛ والتسلسل حينها بلا قفز
+    (`nextAc="none"`)، وإلا أنهت نقرة كشف الإجابة الشريط قبل وقته (مقيس في عرض حقيقي في PowerPoint)."""
+    problems = []
+    with zipfile.ZipFile(BytesIO(data)) as z:
+        for k, name in enumerate(_slide_names(z), 1):
+            root = _xml(z.read(name))
+            shapes = {c.get("id"): c.get("name", "") for c in root.iter(f"{{{P}}}cNvPr")}
+            markers = [i for i, shape in shapes.items() if shape.startswith(TIMER_PREFIX)]
+            effects = [
+                ctn
+                for ctn in root.iter(f"{{{P}}}cTn")
+                if ctn.get("presetClass") == "exit" and ctn.get("presetID") == "22"
+            ]
+            if len(markers) > 1:
+                problems.append(f"الشريحة {k}: {len(markers)} أشكال مؤقت")
+            targets = []
+            for ctn in effects:
+                target = ctn.find(".//p:spTgt", NS)
+                spid = None if target is None else target.get("spid")
+                targets.append(spid)
+                if spid not in markers:
+                    problems.append(f"الشريحة {k}: مؤثر مؤقت لغير شكل مؤقت {spid}")
+                wipe = ctn.find("p:childTnLst/p:animEffect/p:cBhvr/p:cTn", NS)
+                if wipe is None or not (wipe.get("dur") or "").isdigit() or int(wipe.get("dur")) <= 0:
+                    problems.append(f"الشريحة {k}: مؤقت بلا مدة موجبة")
+            problems += [f"الشريحة {k}: مؤقت بلا مؤثر" for i in markers if i not in targets]
+            if not effects:
+                continue
+            seq = root.find(".//p:seq", NS)
+            first = seq.find("p:cTn/p:childTnLst/p:par", NS)
+            starts = [] if first is None else first.findall("p:cTn/p:stCondLst/p:cond", NS)
+            if not any(c.get("evt") == "onBegin" for c in starts) or effects[0] not in list(first.iter()):
+                problems.append(f"الشريحة {k}: المؤقت لا يبدأ مع الشريحة")
+            if seq.get("nextAc") != "none":
+                problems.append(f"الشريحة {k}: النقرة تقفز المؤقت إلى نهايته (nextAc)")
+    return _result("S18", problems)
+
+
 def check_pptx(data: bytes, rebuilt: bytes) -> tuple[CheckResult, ...]:
     """معايير الملف بترتيب رموزها."""
     return (
@@ -336,4 +377,5 @@ def check_pptx(data: bytes, rebuilt: bytes) -> tuple[CheckResult, ...]:
         s15_native_math(data),
         s16_graph_clarity(data),
         s17_answer_reveal(data),
+        s18_slide_timer(data),
     )
