@@ -341,12 +341,12 @@ onBeforeUnmount(() => {
 
       <section v-else class="panel report" aria-live="polite">
         <h2>تقرير الحصة</h2>
-        <p v-if="run.reporting" role="status">يُحفظ التقرير…</p>
+        <p v-if="run.reporting" role="status">{{ run.section ? "يُحفظ التقرير…" : "يُعَدّ الملخص…" }}</p>
         <template v-if="run.reportError">
           <p class="alert alert-error" role="alert">{{ run.reportError }}</p>
           <div class="actions">
             <button type="button" class="btn btn-primary" data-test="report-retry" @click="run.sendReport()">
-              أعد حفظ التقرير
+              {{ run.section ? "أعد حفظ التقرير" : "أعد المحاولة" }}
             </button>
             <button type="button" class="btn btn-secondary" data-test="report-discard" @click="discard">
               أهمل الحصة
