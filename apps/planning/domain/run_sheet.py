@@ -80,8 +80,10 @@ def _tasks(sheet: PrepSheet, name: str, strategy: str) -> tuple[str, ...]:
         terms = "، ".join(ar for ar, _ in sheet.terms)
         read = f"يقرأ {objectives_label(len(objectives))} على الطلاب"
         return (read,) + ((f"المصطلحات: {terms}",) if terms else ())
-    if name in ("direct", OTHER_STAGE):
+    if name == "direct":
         return _heads([o.teach_activity for o in objectives])
+    if name == OTHER_STAGE:  # نشاط حصة غير الدرس: عمل كل صف ثم تقييمه (تعليمات الاختبار ثم الاختبار)
+        return _heads([text for o in objectives for text in (o.teach_activity, o.check_activity)])
     if name == "guided":
         return _heads([o.teach_assessment for o in objectives])
     if name == "independent":

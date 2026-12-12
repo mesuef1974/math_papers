@@ -136,14 +136,25 @@ def save_run_report(
     started_at: datetime,
     course: str = selectors.PLAN_COURSE,
     period: int | None = None,
+    *,
+    non_lesson: bool = False,
 ) -> tuple[LessonRunRecord, bool]:
     """يحفظ تقرير حصة (المخطط مقابل الفعلي لكل مرحلة)؛ المفتاح بداية الحصة فتكرار الحفظ لا يضاعف التقرير. `period` رقم
-    الحصة في الدرس (وضع الحصة يمرّره، والسجل القديم بلا رقم)."""
+    الحصة في الدرس (وضع الحصة يمرّره، والسجل القديم بلا رقم). ومع `non_lesson` فـ `lesson_code` مفتاح بند غير الدرس في
+    الخطة («quiz-u1») يُحفظ بمقرره بلا درس (قرار المالك 2026-12-12)."""
+    if non_lesson:
+        try:
+            found = curriculum.course_by_slug(course)
+        except curriculum.UnknownCourseError as error:
+            raise PlanningError(f"المقرر غير موجود: {course}") from error
+        where = {"lesson": None, "course": found, "item": lesson_code}
+    else:
+        where = {"lesson": _lesson(course, lesson_code)}
     return LessonRunRecord.objects.update_or_create(
         owner=owner,
         section=_section(section),
-        lesson=_lesson(course, lesson_code),
         started_at=started_at,
+        **where,
         defaults={
             "period": period,
             "period_minutes": run.plan.period_minutes,

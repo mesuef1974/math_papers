@@ -233,7 +233,7 @@ watch(selected, (value, previous) => {
         >
       </a>
     </form>
-    <p v-if="sheet && isLesson && preps.section" class="run-entry">
+    <p v-if="sheet && preps.section" class="run-entry">
       <button
         type="button"
         class="btn btn-primary"

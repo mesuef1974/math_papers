@@ -1644,6 +1644,8 @@ class RunStageOut(Schema):
 class RunPlanOut(Schema):
     course: str
     lesson: str
+    title: str
+    kind: str  # lesson أو نوع حصة غير الدرس (quiz، review...)
     k: int
     section: str
     period_minutes: int
@@ -1697,12 +1699,11 @@ class ReportOut(Schema):
 
 @contextmanager
 def _run_errors(request: HttpRequest, course: str, lesson: str, k: int, section: str):
-    """شعبة المعلم قبل أي قراءة (403 ويُسجَّل `run.denied`)، و404 لحصة مجهولة، و422 لحصة غير الدرس أو سجل لا يتبع
-    خطة الحصة."""
+    """شعبة المعلم قبل أي قراءة (403 ويُسجَّل `run.denied`)، و404 لحصة مجهولة، و422 لسجل لا يتبع خطة الحصة."""
     with _section_errors(request, "run", f"{course}/{lesson}/{k}/{section.strip()[:20]}"):
         try:
             yield
-        except PlanningError as error:  # NotALessonPeriodError وRunError
+        except PlanningError as error:  # RunError
             raise HttpError(422, str(error)) from error
 
 
@@ -1722,6 +1723,8 @@ def run_plan(
     return {
         "course": course,
         "lesson": lesson,
+        "title": current.title,
+        "kind": current.kind,
         "k": k,
         "section": current.section,
         "period_minutes": current.plan.period_minutes,
