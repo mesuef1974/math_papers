@@ -123,6 +123,10 @@ async function toggleFullscreen() {
     // مرفوض أو غير مدعوم
   }
 }
+// رمز الدرس بعزل اتجاهه (LRM)، وعنوان حصة غير الدرس بفاصلة؛ نص واحد فلا يضيع الفراغ بين قالبين
+const periodName = computed(() =>
+  !plan.value ? "" : plan.value.kind === "lesson" ? `\u2066${plan.value.lesson}\u2069` : `${plan.value.title}،`,
+);
 const syncFullscreen = () => (fullscreen.value = !!document.fullscreenElement);
 
 onMounted(() => {
@@ -144,8 +148,7 @@ onBeforeUnmount(() => {
       <div class="run-title">
         <h1>
           وضع الحصة<template v-if="plan">:
-            <template v-if="plan.kind === 'lesson'"><bdi dir="ltr">{{ plan.lesson }}</bdi> </template
-            ><template v-else>{{ plan.title }}، </template>الحصة {{ plan.k }} للشعبة
+            {{ periodName }} الحصة {{ plan.k }} للشعبة
             <bdi>{{ plan.section }}</bdi></template
           >
         </h1>
