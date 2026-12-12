@@ -80,6 +80,8 @@ describe("LessonRunPage", () => {
     const wrapper = mountPage();
     await flushPromises();
     expect(get).toHaveBeenCalledWith("/preps/g10-s1/1.2/1/run?section=10%2F3");
+    // فراغ بين رمز الدرس و«الحصة» (ضاع مرة بين قالبين)
+    expect(wrapper.find("h1").text()).toContain("1.2\u2069 الحصة 1 للشعبة");
     await wrapper.find('[data-test="run-start"]').trigger("click");
     expect(wrapper.find('[data-test="run-questions"]').text()).toContain("أوجد رأس القطع");
     expect(wrapper.find('[data-test="answer"]').exists()).toBe(false);
@@ -118,7 +120,7 @@ describe("LessonRunPage", () => {
     const wrapper = mountPage();
     await flushPromises();
     const title = wrapper.find("h1").text();
-    expect(title).toContain("اختبار قصير: الوحدة 1");
+    expect(title).toContain("اختبار قصير: الوحدة 1، الحصة 1 للشعبة");
     expect(title).not.toContain("quiz-u1");
     await wrapper.find('[data-test="run-start"]').trigger("click");
     await wrapper.find('[data-test="run-skip"]').trigger("click");
