@@ -1,6 +1,6 @@
 """مسارات وضع الحصة (قرار المالك 2026-12-11): خطة حصة الشعبة بمراحل تحضير المعلم ونصها وأسئلتها بلا إجابة ظاهرة، واقتراح
 دقائق الباقي من سجل الواجهة بلا حالة على الخادم، وحفظ التقرير idempotent برقم الحصة؛ و403 لشعبة ليست للمعلم في المسارات
-الثلاثة قبل أي قراءة (ويُسجَّل)، و404 لحصة مجهولة، و422 لحصة غير الدرس ولسجل لا يتبع الخطة، والتدقيق أعداد بلا أسماء."""
+الثلاثة قبل أي قراءة (ويُسجَّل)، و404 لحصة مجهولة، و422 لسجل لا يتبع الخطة؛ وحصة غير الدرس بمراحل ورقتها الثلاث وتقريرها بمفتاح بندها، والتدقيق أعداد بلا أسماء."""
 
 import json
 
@@ -75,6 +75,10 @@ def test_plan_is_the_teachers_prep_with_questions_kept_apart_from_their_answers(
             assert q["options"][q["answer_index"]] == q["answer"]
     # الورقة الصفية في المستقلة، وبطاقة الخروج في الغلق كسير الحصة
     assert by_name["closing"]["hand_outs"] or by_name["independent"]["hand_outs"] or plan["notes"]
+
+
+def test_plan_carries_the_lesson_title_and_kind(plan):
+    assert plan["kind"] == "lesson" and plan["title"]
 
 
 def test_replan_on_time_returns_the_rest_of_the_plan(client, plan):
@@ -157,16 +161,65 @@ def test_other_section_is_refused_on_every_route_and_logged(client):
     assert not LessonRunRecord.objects.exists()
 
 
-def test_unknown_period_and_non_lesson_period(client):
+def test_unknown_period_is_404(client):
     assert (
         client.get(f"/api/v1/preps/{GRADE10_SLUG}/{LESSON}/99/run", {"section": SECTION}).status_code == 404
     )
-    other = selectors.non_lesson_preps(GRADE10_SLUG)[0].prep
-    url = f"/api/v1/preps/{GRADE10_SLUG}/{other.slug}/{other.k}/run"
-    assert client.get(url, {"section": SECTION}).status_code == 422
-    assert post(client, f"{url}/replan", {"section": SECTION}).status_code == 422
-    body = {"section": SECTION, "started_at": STARTED, "closed": []}
-    assert post(client, f"{url}/report", body).status_code == 422
+    assert client.get(f"/api/v1/preps/{GRADE10_SLUG}/quiz-u99/1/run", {"section": SECTION}).status_code == 404
+
+
+def _non_lesson(kind: str):
+    return next(p.prep for p in selectors.non_lesson_preps(GRADE10_SLUG) if p.prep.kind == kind)
+
+
+def test_non_lesson_period_runs_its_three_stages_and_saves_its_report_by_item(client):
+    """قرار المالك 2026-12-12: التهيئة والنشاط والغلق بدقائق ورقتها، وصفوف النشاط مهام (العمل ثم تقييمه)، وأوراقها
+    المولّدة فيما يوزَّع بلا أسئلة كشف، وتقريرها بمقررها ومفتاح بندها بلا درس."""
+    quiz = _non_lesson("quiz")
+    url = f"/api/v1/preps/{GRADE10_SLUG}/{quiz.slug}/{quiz.k}/run"
+    response = client.get(url, {"section": SECTION})
+    assert response.status_code == 200, response.content
+    assert "no-store" in response["Cache-Control"]
+    plan = response.json()
+    assert (plan["title"], plan["kind"]) == (quiz.title, "quiz")
+    stages = plan["stages"]
+    assert [s["name"] for s in stages] == ["warmup", "activity", "closing"]
+    assert [s["minutes"] for s in stages] == [5, 30, 10] and plan["period_minutes"] == 45
+    assert all(not s["questions"] for s in stages)
+    activity = stages[1]
+    assert activity["tasks"][0] == "تعليمات الاختبار وتوزيع الأوراق"
+    assert activity["tasks"][1].startswith("الاختبار القصير")
+    assert activity["hand_outs"] == [p.label for p in quiz.papers]
+    assert not stages[0]["hand_outs"] and not stages[2]["hand_outs"]
+
+    late = [{"phase": "warmup", "seconds": 8 * 60}]
+    replan = post(client, f"{url}/replan", {"section": SECTION, "closed": late, "elapsed": 0})
+    assert replan.status_code == 200 and replan.json()["stage"] == "activity"
+    assert sum(replan.json()["minutes"].values()) == 37
+
+    closed = [{"phase": s["name"], "seconds": s["minutes"] * 60} for s in stages]
+    body = {"section": SECTION, "started_at": STARTED, "closed": closed}
+    first = post(client, f"{url}/report", body)
+    again = post(client, f"{url}/report", body)
+    assert first.status_code == again.status_code == 200
+    assert first.json()["created"] and not again.json()["created"] and again.json()["finished"]
+    assert [p["label"] for p in again.json()["phases"]] == ["التهيئة", "النشاط", "الغلق"]
+    record = LessonRunRecord.objects.get()
+    assert record.lesson is None and (record.course.slug, record.item, record.period) == (
+        GRADE10_SLUG,
+        quiz.slug,
+        quiz.k,
+    )
+    lesson_body = {"section": SECTION, "started_at": STARTED, "closed": []}  # البداية نفسها لدرس لا تتعارض
+    assert post(client, f"{BASE}/report", lesson_body).status_code == 200
+    assert LessonRunRecord.objects.count() == 2
+
+
+def test_non_lesson_period_still_refuses_another_section(client):
+    quiz = _non_lesson("quiz")
+    url = f"/api/v1/preps/{GRADE10_SLUG}/{quiz.slug}/{quiz.k}/run"
+    assert client.get(url, {"section": OTHER}).status_code == 403
+    assert AuditLog.objects.filter(action="run.denied").count() == 1
 
 
 def test_routes_need_a_session():

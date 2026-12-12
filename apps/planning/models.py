@@ -54,15 +54,30 @@ class ClassOutcomeRecord(TimeStampedModel):
 
 
 class LessonRunRecord(TimeStampedModel):
-    """تقرير حصة جرت: المخطط مقابل الفعلي لكل طور، كما سجّله وضع الحصة."""
+    """تقرير حصة جرت: المخطط مقابل الفعلي لكل طور، كما سجّله وضع الحصة. حصة الدرس بدرسها، وحصة غير الدرس (قرار المالك
+    2026-12-12) بمقررها ومفتاح بندها في الخطة («quiz-u1») بلا درس."""
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="lesson_runs", verbose_name="المعلم"
     )
     section = models.CharField(max_length=20, verbose_name="الشعبة")
     lesson = models.ForeignKey(
-        "curriculum.Lesson", on_delete=models.PROTECT, related_name="lesson_runs", verbose_name="الدرس"
+        "curriculum.Lesson",
+        on_delete=models.PROTECT,
+        related_name="lesson_runs",
+        null=True,
+        blank=True,
+        verbose_name="الدرس",
     )
+    course = models.ForeignKey(
+        "curriculum.Course",
+        on_delete=models.PROTECT,
+        related_name="lesson_runs",
+        null=True,
+        blank=True,
+        verbose_name="المقرر",
+    )
+    item = models.CharField(max_length=40, blank=True, default="", verbose_name="بند غير الدرس")
     period = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="رقم الحصة في الدرس")
     period_minutes = models.PositiveSmallIntegerField(verbose_name="زمن الحصة بالدقائق")
     started_at = models.DateTimeField(verbose_name="بدأت في")
@@ -77,10 +92,21 @@ class LessonRunRecord(TimeStampedModel):
             models.UniqueConstraint(
                 fields=["owner", "section", "lesson", "started_at"], name="planning_run_one_per_lesson_start"
             ),
+            models.UniqueConstraint(
+                fields=["owner", "section", "course", "item", "started_at"],
+                condition=Q(lesson__isnull=True),
+                name="planning_run_one_per_item_start",
+            ),
+            models.CheckConstraint(
+                condition=Q(lesson__isnull=False, item="")
+                | (Q(lesson__isnull=True, course__isnull=False) & ~Q(item="")),
+                name="planning_run_lesson_or_item",
+            ),
         ]
 
     def __str__(self) -> str:
-        return f"{self.section} · {self.lesson.code} @ {self.started_at:%Y-%m-%d %H:%M}"
+        code = self.lesson.code if self.lesson_id else self.item
+        return f"{self.section} · {code} @ {self.started_at:%Y-%m-%d %H:%M}"
 
 
 # ───── مراجعة المعلم لأهداف حصته (docs/teacher_objective_review_plan.md) ─────
