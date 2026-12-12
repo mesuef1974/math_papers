@@ -43,6 +43,7 @@ export interface RunPlan {
   period_minutes: number;
   stages: RunStage[];
   notes: string[];
+  server_time?: string; // ساعة الخادم عند بناء الخطة (ISO): منها فرق ساعة الجهاز
 }
 
 export interface ClosedStage {
@@ -79,6 +80,7 @@ interface Saved {
   phaseStartedAt: number;
   closed: ClosedStage[];
   targets: Record<string, number>;
+  offset?: number; // فرق ساعة الخادم عن الجهاز عند البداية: مفتاح التقرير ثابت بعد إعادة التحميل
 }
 
 export const QUESTION_KIND_LABELS: Record<QuestionKind, string> = {
@@ -91,6 +93,14 @@ const STORAGE_PREFIX = "lesson-run:";
 // حصة محفوظة بدأت قبل هذا لا تُستأنف: الخادم يرفض أي زمن فوق أربع ساعات (`MAX_RUN_SECONDS`).
 export const MAX_RUN_MS = 4 * 3600 * 1000;
 const EPS = 1e-9;
+export const TOO_LONG = "تُركت الحصة مفتوحة أكثر من أربع ساعات فلا يقبلها الخادم: ابدأها من جديد.";
+
+// فرق ساعة الخادم عن ساعة الجهاز (ms) من `server_time` لحظة وصول الخطة؛ صفر بلا ساعة خادم صالحة. الأزمنة فروق طوابع
+// الجهاز، وبداية الحصة في التقرير وحدها بزمن الخادم، فلا يرفضها جهاز ساعته متقدمة (منطقة زمنية خاطئة).
+export function clockOffset(serverTime: string | undefined, received: number): number {
+  const server = serverTime ? Date.parse(serverTime) : NaN;
+  return Number.isFinite(server) ? server - received : 0;
+}
 
 export function runPath(course: string, lesson: string, k: number): string {
   return `${prepPath(course, lesson, k)}/run`;
@@ -123,6 +133,7 @@ export const useLessonRunStore = defineStore("lessonRun", {
     section: "",
     plan: null as RunPlan | null,
     startedAt: null as number | null, // طابع بداية الحصة (ms)؛ مفتاح التقرير فلا يُعاد حسابه
+    offset: 0, // فرق ساعة الخادم عن الجهاز (ms)، `clockOffset`
     phaseStartedAt: 0,
     closed: [] as ClosedStage[],
     targets: {} as Record<string, number>, // دقائق معتمدة لمراحل باقية (المجموع الكلي للجارية كما يقرؤه `replay`)
@@ -165,6 +176,7 @@ export const useLessonRunStore = defineStore("lessonRun", {
         const plan = await api.get<RunPlan>(`${runPath(course, lesson, k)}${sectionQuery(section)}`);
         if (mine !== ticket) return;
         this.plan = plan;
+        this.offset = clockOffset(plan.server_time, Date.now());
         this.restore();
       } catch (error) {
         if (mine === ticket) this.error = failure(error, "تعذّرت قراءة خطة الحصة.");
@@ -194,6 +206,7 @@ export const useLessonRunStore = defineStore("lessonRun", {
           this.phaseStartedAt = saved.phaseStartedAt;
           this.closed = saved.closed;
           this.targets = saved.targets ?? {};
+          if (typeof saved.offset === "number" && Number.isFinite(saved.offset)) this.offset = saved.offset;
           if (this.finished) void this.sendReport();
           return;
         }
@@ -209,6 +222,7 @@ export const useLessonRunStore = defineStore("lessonRun", {
         phaseStartedAt: this.phaseStartedAt,
         closed: this.closed,
         targets: this.targets,
+        offset: this.offset,
       };
       try {
         storage()?.setItem(this.storageKey, JSON.stringify(saved));
@@ -235,6 +249,11 @@ export const useLessonRunStore = defineStore("lessonRun", {
     },
     periodSeconds(now: number): number {
       return this.startedAt === null ? 0 : Math.max(now - this.startedAt, 0) / 1000;
+    },
+    // زمن فوق حدّ الخادم (`MAX_RUN_SECONDS`) في مرحلة مغلقة أو في الجارية: لا يُرسل طلب يُرفض دائمًا برسالة عامة.
+    tooLong(elapsed = 0): boolean {
+      const limit = MAX_RUN_MS / 1000;
+      return elapsed > limit || this.closed.some((c) => c.seconds > limit);
     },
     // دقائق المرحلة المعمول بها: المعتمدة بعد إعادة التوزيع، وإلا المخططة.
     target(stage: RunStage): number {
@@ -270,6 +289,10 @@ export const useLessonRunStore = defineStore("lessonRun", {
       if (!stage || this.startedAt === null || this.suggesting) return;
       const mine = ticket;
       const elapsed = this.phaseSeconds(now);
+      if (this.tooLong(elapsed)) {
+        this.suggestError = TOO_LONG;
+        return;
+      }
       this.suggesting = true;
       this.suggestError = "";
       try {
@@ -306,13 +329,17 @@ export const useLessonRunStore = defineStore("lessonRun", {
     // التقرير بعد إغلاق آخر مرحلة: يُعاد بالسجل نفسه عند فشله، والسجل يبقى حتى يُحفظ.
     async sendReport() {
       if (this.startedAt === null || !this.finished || this.reporting) return;
+      if (this.tooLong()) {
+        this.reportError = TOO_LONG;
+        return;
+      }
       const mine = ticket;
       this.reporting = true;
       this.reportError = "";
       try {
         const out = await api.post<RunReport>(`${runPath(this.course, this.lesson, this.k)}/report`, {
           section: this.section,
-          started_at: new Date(this.startedAt).toISOString(),
+          started_at: new Date(this.startedAt + this.offset).toISOString(),
           closed: this.closed,
         });
         if (mine !== ticket) return;
@@ -324,8 +351,12 @@ export const useLessonRunStore = defineStore("lessonRun", {
         if (mine === ticket) this.reporting = false;
       }
     },
-    // يلغي الحصة الجارية بلا تقرير (قرار المالك: التقرير عند النهاية وحدها).
+    // يلغي الحصة الجارية بلا تقرير (قرار المالك: التقرير عند النهاية وحدها). ردّ اقتراح أو تقرير أُرسل قبل الإلغاء
+    // يُهمل (`ticket`) فلا يظهر في حصة بدأت بعده ولا يمحو سجلها.
     abandon() {
+      ticket += 1;
+      this.suggesting = false;
+      this.reporting = false;
       this.forget();
       this.startedAt = null;
       this.phaseStartedAt = 0;

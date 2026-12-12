@@ -454,11 +454,22 @@ def _open_texts(
         parts = tuple(isolate_outside_math(part) for part in question_parts(question.problem))
         answer = isolate_number_ranges(plain_math(question.problem.answer))
         return parts, (_t("open_note", ref=ref, answer=answer),)
+    book = book_question(prep, n, exit=exit)
+    if book is None:
+        return (_t("skill_question", ref=ref),), ()
+    question, note = book
+    return (question,), (note,)
+
+
+def book_question(prep: PeriodPrep, n: int, *, exit: bool = False) -> tuple[str, str] | None:
+    """(سؤال تمرين الكتاب على مهارة المثال، ملاحظته بمرجع إجابته) حين لا صيغة تولّد سؤال المثال؛ None لمثال بلا تمرين.
+    المصدر الواحد لشريحة العرض ولسؤال وضع الحصة (`run_content.stage_questions`)."""
     number = book_exercise(prep, n, exit=exit)
     if number is None:
-        return (_t("skill_question", ref=ref),), ()
+        return None
+    ref = book_ref("المثال", n, prep.pages.get(n))
     exercise = book_ref("التمرين", number, prep.exercise_pages.get(number))
-    return (_t("book_question", exercise=exercise, ref=ref),), (_t("book_note", exercise=exercise),)
+    return _t("book_question", exercise=exercise, ref=ref), _t("book_note", exercise=exercise)
 
 
 def _slide(kind: str, title: str, **fields) -> PeriodSlide:

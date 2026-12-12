@@ -85,6 +85,27 @@ describe("LessonRunPage", () => {
     expect(wrapper.find('[data-test="answer"]').text()).toContain("ب) (2, 1)");
   });
 
+  it("إلغاء الحصة لا يترك أثرًا: البدء من جديد بلا إجابة مكشوفة، والأحمر يطلب الاقتراح ثانية", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    post.mockResolvedValue({ stage: "warmup", overrun: true, minutes: null, left: 39, shortfall: 2, surplus: 0 });
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.find('[data-test="run-start"]').trigger("click");
+    await wrapper.find('[data-test="reveal"]').trigger("click");
+    vi.advanceTimersByTime(6 * 60_000);
+    await flushPromises();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-test="answer"]').exists()).toBe(true);
+
+    await wrapper.find('[data-test="run-abandon"]').trigger("click");
+    await wrapper.find('[data-test="run-start"]').trigger("click");
+    expect(wrapper.find('[data-test="run-questions"]').text()).toContain("أوجد رأس القطع");
+    expect(wrapper.find('[data-test="answer"]').exists()).toBe(false);
+    vi.advanceTimersByTime(6 * 60_000);
+    await flushPromises();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
   it("حمولة الخادم الحقيقية: حرف الخيار قبل نص إجابته، والمقالي بلا خيارات ولا حرف", async () => {
     get.mockResolvedValue(real);
     const wrapper = mountPage();

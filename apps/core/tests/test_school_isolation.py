@@ -622,11 +622,11 @@ def test_the_check_catches_a_fabricated_leak():
     assert leaks(FakeResponse(404, escaped, "application/json"), secret) == []
 
 
-VOLATILE = {"url", "link", "token", "expires_at"}
+VOLATILE = {"url", "link", "token", "expires_at", "server_time"}  # الروابط الموقّعة وساعة الخادم في خطة الحصة
 
 
 def canonical(response) -> tuple:
-    """الرد بلا ما يتغير بين طلبين متتاليين (الروابط الموقّعة بختم زمني)؛ الملف المضغوط (Word والعرض والحزم) تجزئة
+    """الرد بلا ما يتغير بين طلبين متتاليين (الروابط الموقّعة بختم زمني وساعة الخادم)؛ الملف المضغوط (Word والعرض والحزم) تجزئة
     كل عضو فيه، فيسمّي الفرق العضو الذي تغيّر."""
     raw = body_of(response)
     if raw[:2] == b"PK":
