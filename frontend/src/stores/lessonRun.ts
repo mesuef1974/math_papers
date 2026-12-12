@@ -15,7 +15,7 @@ export type QuestionKind = "recall" | "check" | "exit";
 export interface RunQuestion {
   kind: QuestionKind;
   example: number | null;
-  stem: string;
+  stem: string; // بصيغته $...$ تُرسم بـ MathText، وكذلك الخيارات والإجابة
   options: string[];
   answer: string;
   answer_index: number | null;
@@ -33,6 +33,7 @@ export interface RunStage {
   hand_outs: string[];
   graphs: Graph[];
   questions: RunQuestion[];
+  objectives?: string[]; // نص الهدفين في مرحلة الأهداف وحدها
 }
 
 export interface RunPlan {
