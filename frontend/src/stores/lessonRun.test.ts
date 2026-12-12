@@ -11,7 +11,7 @@ vi.mock("@/api/client", async (importOriginal) => {
   };
 });
 
-const { useLessonRunStore } = await import("@/stores/lessonRun");
+const { TOO_LONG, useLessonRunStore } = await import("@/stores/lessonRun");
 
 const stage = (name: string, minutes: number) => ({
   name,
@@ -190,6 +190,60 @@ describe("lessonRun store", () => {
     const again = await opened();
     expect(again.started).toBe(false);
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("بداية الحصة في التقرير بزمن الخادم: جهاز ساعته متقدمة ثلاث ساعات، والفرق ثابت بعد إعادة التحميل", async () => {
+    const AHEAD = 3 * 3600 * 1000;
+    const now = vi.spyOn(Date, "now").mockReturnValue(T0 + AHEAD);
+    calls.get.mockResolvedValue({ ...plan(), server_time: new Date(T0).toISOString() });
+    const first = useLessonRunStore();
+    await first.open("g10-s1", "1.2", 1, "10/3");
+    first.start(T0 + AHEAD);
+    first.advance(T0 + AHEAD + 5 * 60_000);
+
+    // إعادة التحميل بعد ثوانٍ وساعة الخادم في ردها تختلف بزمن الطلب: الفرق المحفوظ عند البداية هو المعتمد
+    setActivePinia(createPinia());
+    now.mockReturnValue(T0 + AHEAD + 6 * 60_000);
+    calls.get.mockResolvedValue({ ...plan(), server_time: new Date(T0 + 6 * 60_000 + 700).toISOString() });
+    const again = useLessonRunStore();
+    await again.open("g10-s1", "1.2", 1, "10/3");
+    expect(again.closed).toHaveLength(1);
+    calls.post.mockResolvedValue({ created: true, finished: true, planned_minutes: 45, actual_minutes: 44, phases: [] });
+    again.advance(T0 + AHEAD + 25 * 60_000);
+    again.advance(T0 + AHEAD + 44 * 60_000);
+    await vi.waitFor(() => expect(again.report).not.toBeNull());
+    expect(calls.post.mock.calls[0][1].started_at).toBe(new Date(T0).toISOString());
+    now.mockRestore();
+  });
+
+  it("ردّ اقتراح أُرسل قبل الإلغاء لا يظهر في الحصة التالية، وزر الاقتراح لا يبقى معطّلًا", async () => {
+    let answer: (value: unknown) => void = () => {};
+    calls.post.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const store = await opened();
+    store.start(T0);
+    const pending = store.suggest(min(6));
+    expect(store.suggesting).toBe(true);
+    store.abandon();
+    expect(store.suggesting).toBe(false);
+    store.start(min(7));
+    answer({ stage: "warmup", overrun: true, minutes: { warmup: 9, teach: 18, closing: 18 }, left: 45, shortfall: 0, surplus: 0 });
+    await pending;
+    expect(store.suggestion).toBeNull();
+    expect(store.suggesting).toBe(false);
+  });
+
+  it("مرحلة تُركت أكثر من أربع ساعات: لا اقتراح ولا تقرير يُرسل، ورسالة بسببها", async () => {
+    const store = await opened();
+    store.start(T0);
+    const late = T0 + 4 * 3600 * 1000 + 1000;
+    await store.suggest(late);
+    expect(store.suggestError).toBe(TOO_LONG);
+    store.advance(late);
+    store.advance(late);
+    store.advance(late);
+    await store.sendReport();
+    expect(store.reportError).toBe(TOO_LONG);
+    expect(calls.post).not.toHaveBeenCalled();
   });
 
   it("الإلغاء يمحو الحصة بلا تقرير، وبعد تقرير مرفوض يعيد الشعبة إلى البداية", async () => {

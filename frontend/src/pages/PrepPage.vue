@@ -122,7 +122,8 @@ const others = computed(
 // الصفحة التي تملأ النافذة على كل حال.
 async function startRun() {
   if (!sheet.value) return;
-  await document.documentElement.requestFullscreen?.().catch(() => undefined);
+  // يُطلب في نقرة المعلم نفسها ولا يُنتظر: قد لا يستقر وعده (متصفح مضمَّن أو إذن معلّق) فلا تُفتح الصفحة أبدًا
+  void document.documentElement.requestFullscreen?.().catch(() => undefined);
   await router.push({
     name: "lesson-run",
     query: {

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from apps.papers.domain.item_bank import Item
 
 from .check_items import OpenQuestion, PeriodItems, item_stem, option_text, split_check_questions
+from .deck import book_question
 from .prep import PeriodPrep
 from .prep_sheet import Graphs, PrepSheet, answer_text, closing_head, warmup_line
 from .run_sheet import RunSheet
@@ -75,6 +76,15 @@ def _open(kind: str, question: OpenQuestion) -> RunQuestion:
     )
 
 
+def _book(prep: PeriodPrep, kind: str, n: int) -> tuple[RunQuestion, ...]:
+    """سؤال تمرين الكتاب كشريحته حين لا صيغة تولّد سؤال المثال، وكشفه مرجع إجابته في الدليل؛ لا شيء لمثال بلا تمرين."""
+    book = book_question(prep, n, exit=kind == "exit")
+    if book is None:
+        return ()
+    question, note = book
+    return (RunQuestion(kind, n, question, (), note, None),)
+
+
 def stage_questions(
     prep: PeriodPrep, items: PeriodItems, warmup: Sequence[Item] | None = None
 ) -> dict[str, tuple[RunQuestion, ...]]:
@@ -82,12 +92,15 @@ def stage_questions(
     recall = tuple(_item("recall", item) for item in (items.warmup if warmup is None else warmup))
     with_item, as_open = split_check_questions(prep, items)
     closing = [_item("check", items.formative[n]) for n in with_item]
-    closing += [_open("check", items.open[n]) for n in as_open if n in items.open]
+    for n in as_open:
+        closing.extend((_open("check", items.open[n]),) if n in items.open else _book(prep, "check", n))
     if prep.exit_ticket:
         if items.exit is not None:
             closing.append(_item("exit", items.exit))
         elif items.exit_open is not None:
             closing.append(_open("exit", items.exit_open))
+        else:
+            closing.extend(_book(prep, "exit", prep.exit_ticket.example))
     return {"warmup": recall, "closing": tuple(closing)}
 
 

@@ -88,12 +88,20 @@ function suggest() {
   tick();
   void run.suggest(now.value);
 }
+// الحصة الملغاة لا تترك أثرًا في التالية: ما كُشف من إجابات (فلا تظهر على الشاشة المعروضة عند البدء من جديد) والمرحلة
+// التي طُلب اقتراحها (فيُطلب الاقتراح التلقائي في الحصة الجديدة).
+function cancel(message: string) {
+  if (!window.confirm(message)) return;
+  run.abandon();
+  revealed.value = new Set();
+  asked.value = "";
+}
 function abandon() {
-  if (window.confirm("تُلغى الحصة الجارية بلا تقرير. أتريد ذلك؟")) run.abandon();
+  cancel("تُلغى الحصة الجارية بلا تقرير. أتريد ذلك؟");
 }
 // التقرير الذي يرفضه الخادم دائمًا (حصة تُركت ساعات) لا يحبس الشعبة: يُهمل فتبدأ الحصة من جديد.
 function discard() {
-  if (window.confirm("تُهمل هذه الحصة بلا تقرير. أتريد ذلك؟")) run.abandon();
+  cancel("تُهمل هذه الحصة بلا تقرير. أتريد ذلك؟");
 }
 
 // الاقتراح يُطلب مرة حين تتحول المرحلة إلى الأحمر، لا استطلاعًا.
@@ -115,6 +123,10 @@ async function toggleFullscreen() {
     // مرفوض أو غير مدعوم
   }
 }
+// رمز الدرس بعزل اتجاهه (LRM)، وعنوان حصة غير الدرس بفاصلة؛ نص واحد فلا يضيع الفراغ بين قالبين
+const periodName = computed(() =>
+  !plan.value ? "" : plan.value.kind === "lesson" ? `\u2066${plan.value.lesson}\u2069` : `${plan.value.title}،`,
+);
 const syncFullscreen = () => (fullscreen.value = !!document.fullscreenElement);
 
 onMounted(() => {
@@ -136,8 +148,7 @@ onBeforeUnmount(() => {
       <div class="run-title">
         <h1>
           وضع الحصة<template v-if="plan">:
-            <template v-if="plan.kind === 'lesson'"><bdi dir="ltr">{{ plan.lesson }}</bdi> </template
-            ><template v-else>{{ plan.title }}، </template>الحصة {{ plan.k }} للشعبة
+            {{ periodName }} الحصة {{ plan.k }} للشعبة
             <bdi>{{ plan.section }}</bdi></template
           >
         </h1>
@@ -272,7 +283,9 @@ onBeforeUnmount(() => {
           >
             اقترح دقائق الباقي
           </button>
-          <button type="button" class="btn btn-secondary" @click="abandon">ألغِ الحصة</button>
+          <button type="button" class="btn btn-secondary" data-test="run-abandon" @click="abandon">
+            ألغِ الحصة
+          </button>
         </div>
 
         <p v-if="run.suggestError" class="alert alert-error" role="alert">{{ run.suggestError }}</p>

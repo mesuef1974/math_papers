@@ -144,10 +144,18 @@ def test_report_is_saved_once_per_start_with_its_period_and_counts_only(client, 
     assert not any(name in json.dumps(log.payload, ensure_ascii=False) for log in logs for name in NAMES)
 
 
-def test_report_from_the_future_is_rejected(client):
+def test_report_start_is_in_server_time_and_checked_after_the_section(client):
+    # الخطة تحمل ساعة الخادم فتصحّح الواجهة بها بداية الحصة، فلا يُرفض تقرير جهاز ساعته متقدمة
+    before = timezone.now()
+    plan = client.get(BASE, {"section": SECTION}).json()
+    assert before <= timezone.datetime.fromisoformat(plan["server_time"]) <= timezone.now()
     future = (timezone.now() + timezone.timedelta(hours=1)).isoformat()
     body = {"section": SECTION, "started_at": future, "closed": []}
     assert post(client, f"{BASE}/report", body).status_code == 422
+    # وشعبة غيره 403 قبل فحص البداية، ويُسجَّل رفضها كباقي المسارات
+    assert post(client, f"{BASE}/report", {**body, "section": OTHER}).status_code == 403
+    assert AuditLog.objects.filter(action="run.denied").count() == 1
+    assert not LessonRunRecord.objects.exists()
 
 
 def test_other_section_is_refused_on_every_route_and_logged(client):
