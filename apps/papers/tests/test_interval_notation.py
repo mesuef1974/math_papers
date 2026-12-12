@@ -73,7 +73,13 @@ def generated_texts() -> tuple[tuple[str, str, int, str], ...]:
         for fn in fns:
             for seed in SEEDS:
                 problem = fn(random.Random(seed))
-                texts = (problem.stem, problem.stem_for("mcq"), problem.answer, *problem.wrong, *problem.steps)
+                texts = (
+                    problem.stem,
+                    problem.stem_for("mcq"),
+                    problem.answer,
+                    *problem.wrong,
+                    *problem.steps,
+                )
                 out.extend((f"{course}/{lesson}", fn.__name__, seed, t) for t in texts)
     return tuple(out)
 

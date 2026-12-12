@@ -2964,7 +2964,8 @@ def written_intervals(graph):
     for low, high, closed_low, closed_high in graph["intervals"]:
         start = "-\\infty" if low is None else int(low)
         end = "\\infty" if high is None else int(high)
-        texts.append(f"الفترة ${'[' if closed_low else ']'}{start},{end}{']' if closed_high else '['}$")
+        left, right = ("[" if closed_low else "]"), ("]" if closed_high else "[")
+        texts.append(rf"الفترة $\left{left}{start},{end}\right{right}$")
     return " أو ".join(texts)
 
 
