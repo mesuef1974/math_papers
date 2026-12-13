@@ -32,7 +32,7 @@ from apps.papers.domain.generators import ERROR_KINDS
 from apps.papers.domain.item_bank import Item
 from apps.papers.domain.remedial import StudentError, original_fingerprints
 from apps.papers.selectors import print_profile, saved_paper
-from apps.papers.services import CopyError, copy_digest, copy_paper
+from apps.papers.services import CopyError, copy_digest, copy_paper, lessons_offering_error_spotting
 from apps.papers.sheet_code import InvalidSheetCodeError, Recipe, SavedCopy, decode
 
 from .domain.adaptive_prep import (
@@ -1036,6 +1036,7 @@ def lesson_preps(
     for (c, code, _), number in SKILL_EXAMPLES.items():
         if c == course:
             generators.setdefault(code, set()).add(number)
+    error_spotting = bool(lessons_offering_error_spotting(course))
 
     order = plan.lessons()
     titles = dict(Lesson.objects.filter(course__slug=course).values_list("code", "title"))
@@ -1087,6 +1088,7 @@ def lesson_preps(
                 authored=None if unit is None else unit.objectives(code),
                 audience=None if unit is None else unit.audience,
                 teacher=edit.edit_for(period.k, default_groups),
+                error_spotting=error_spotting,
             )
             prep = reserve_exit(prep)
             prep = replace(prep, lesson_title=titles.get(code, ""), terms=terms.get(code, ()))

@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 
 import pytest
 
-from apps.curriculum.courses import GRADE10_SLUG
+from apps.curriculum.courses import GRADE10_SLUG, GRADE12_S2_SLUG, GRADE12_SLUG
 from apps.knowledge.domain.book_numbers import annotate
 from apps.knowledge.domain.course_index import (
     AnalysisRow,
@@ -19,10 +19,13 @@ from apps.knowledge.domain.course_index import (
     VocabularyCount,
 )
 from apps.knowledge.domain.unit_prep import AuthoredObjective, LessonObjectives, UnitPrep, unit_problems
+from apps.papers.services import lessons_offering_error_spotting
 from apps.planning.domain.deck import _period_example_notes
 from apps.planning.domain.prep import (
     DIFFERENTIATION_SIZE,
     DIGEST_OMITS_DEFAULT,
+    EXIT_STRATEGY,
+    FIND_ERROR_STRATEGY,
     GENERATED_PRACTICE,
     PERIOD_MINUTES,
     STAGE_NAMES,
@@ -155,20 +158,100 @@ def test_stages_follow_gradual_release_and_sum_to_45(preps):
         assert sum(s.minutes for s in stages) == PERIOD_MINUTES
 
 
-def _stage_strategy(profile: LessonProfile, stage: str) -> str | None:
-    return next(
-        s.strategy for s in _stages(tuple(LIBRARY.values()), profile, max(profile.dok)) if s.name == stage
+def _stage_strategy(
+    profile: LessonProfile,
+    stage: str,
+    k: int = 2,
+    *,
+    exit_card: bool = True,
+    error_spotting: bool = True,
+    forced: dict[str, str] | None = None,
+) -> str | None:
+    stages = _stages(
+        tuple(LIBRARY.values()),
+        profile,
+        max(profile.dok),
+        chosen_by_teacher=forced,
+        k=k,
+        exit_card=exit_card,
+        error_spotting=error_spotting,
     )
+    return next(s.strategy for s in stages if s.name == stage)
+
+
+EVALUATING = LessonProfile(bloom=frozenset({"تحليل", "تقويم"}), dok=frozenset({1, 2, 3}))
 
 
 def test_stage_strategies_follow_objective_bloom_with_dok():
     """بلوم أهداف الدرس يدخل اختيار استراتيجية المرحلة مع DOK بالدرجة نفسها التي يرتّب بها المنتقي (`strategies.score`)."""
     depths = frozenset({1, 2, 3})
-    assert _stage_strategy(LessonProfile(dok=depths), "independent") == "practice-find-the-error"
     applying = LessonProfile(bloom=frozenset({"تطبيق"}), dok=depths)
-    assert _stage_strategy(applying, "independent") == "practice-graded-independent"
-    evaluating = LessonProfile(bloom=frozenset({"تحليل", "تقويم"}), dok=depths)
-    assert _stage_strategy(evaluating, "independent") == "practice-find-the-error"
+    assert {_stage_strategy(applying, "independent", k) for k in (1, 2, 3)} == {
+        "practice-graded-independent",
+        "practice-partner-roles",
+    }
+    assert [_stage_strategy(EVALUATING, "independent", k) for k in (2, 3, 4)] == [FIND_ERROR_STRATEGY] * 3
+
+
+def test_tied_strategies_rotate_between_the_lesson_periods():
+    """قرار المالك 2026-12-13: المتعادلة في الدرجة تتناوب بترتيب الحصة لا حسمًا أبجديًا واحدًا، و«ابحث عن الخطأ» آخرها."""
+    plain = LessonProfile(dok=frozenset({1, 2, 3}))
+    picks = [_stage_strategy(plain, "independent", k) for k in (1, 2, 3, 4)]
+    assert picks == [
+        "practice-graded-independent",
+        "practice-partner-roles",
+        FIND_ERROR_STRATEGY,
+        "practice-graded-independent",
+    ]
+    assert [_stage_strategy(plain, "independent", k) for k in (1, 2, 3, 4)] == picks  # حتمي
+
+
+def test_find_the_error_waits_for_a_later_period_of_a_spotting_course():
+    """قرار المالك 2026-12-13: لا «ابحث عن الخطأ» في الحصة الأولى ولا في مقرر بلا صيغة «اكتشف الخطأ» ولو كانت الأنسب."""
+    assert _stage_strategy(EVALUATING, "independent", 1) != FIND_ERROR_STRATEGY
+    assert _stage_strategy(EVALUATING, "independent", 2, error_spotting=False) != FIND_ERROR_STRATEGY
+    assert _stage_strategy(EVALUATING, "independent", 2) == FIND_ERROR_STRATEGY
+
+
+def test_closing_strategy_follows_the_exit_card():
+    """«بطاقة الخروج» للحصة التي لها بطاقة خروج وحدها ولو فاقتها غيرها درجة، والأخيرة بلا بطاقة لا تأخذها (قرار المالك
+    2026-12-13: غلق الحصة الأخيرة لا يقول «يطرح سؤال الخروج ويفرز البطاقات»)."""
+    for k in (1, 2, 3):
+        assert _stage_strategy(EVALUATING, "closing", k) == EXIT_STRATEGY
+        assert _stage_strategy(EVALUATING, "closing", k, exit_card=False) != EXIT_STRATEGY
+
+
+def test_teacher_choice_is_not_limited_by_the_derivation_rules():
+    """قيود الاشتقاق لا تمس اختيار المعلم المحفوظ، فلا يصير تعديله `invalid`."""
+    forced = {"independent": FIND_ERROR_STRATEGY, "closing": EXIT_STRATEGY}
+    for stage, slug in forced.items():
+        assert (
+            _stage_strategy(EVALUATING, stage, 1, exit_card=False, error_spotting=False, forced=forced)
+            == slug
+        )
+
+
+@pytest.mark.parametrize("course", [GRADE10_SLUG, GRADE12_SLUG, GRADE12_S2_SLUG])
+def test_derivation_rules_hold_in_every_planned_period(loaded_courses, course):
+    """كل حصة دروس مخططة تُبنى، وغلقها «بطاقة الخروج» إن كانت لها بطاقة وإلا غيرها، و«ابحث عن الخطأ» لا في الحصة الأولى
+    ولا في مقرر بلا صيغة «اكتشف الخطأ»؛ والمتعادلة لا تملأ مرحلة في كل حصص المقرر بحسم أبجدي."""
+    spotting = bool(lessons_offering_error_spotting(course))
+    rows = lesson_preps(course)
+    assert rows
+    picked: dict[str, set[str]] = {}
+    for row in rows:
+        p = row.prep
+        stages = {s.name: s.strategy for s in p.stages}
+        where = (course, p.lesson, p.k)
+        assert (stages["closing"] == EXIT_STRATEGY) == (p.exit_ticket is not None), where
+        if p.k == 1 or not spotting:
+            assert stages["independent"] != FIND_ERROR_STRATEGY, where
+        for name in (
+            "independent",
+            "closing",
+        ):  # تتعادل فيهما استراتيجيات في كل مقرر مخطط؛ الشرح بلا تعادل في العاشر
+            picked.setdefault(name, set()).add(stages[name] or "")
+    assert all(len(slugs) > 1 for slugs in picked.values()), picked
 
 
 def test_lesson_blooms_skip_unclassified_objectives(preps):

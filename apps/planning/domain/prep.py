@@ -51,6 +51,10 @@ DEPTH_SHIFT = {1: 0, 2: 0, 3: 1, 4: 2}
 
 # استراتيجية التهيئة واحدة: سؤالا بداية محددان بإجابتيهما (قرار المالك 2026-11-28)
 WARMUP_STRATEGY = "opening-warmup-question"
+# غلق الحصة: «بطاقة الخروج» للحصة التي لها بطاقة خروج وحدها، وغيرها لا يختارها الاشتقاق (قرار المالك 2026-12-13)
+EXIT_STRATEGY = "close-exit-ticket"
+# «ابحث عن الخطأ» لا يختارها الاشتقاق في الحصة الأولى من الدرس ولا في مقرر بلا صيغة «اكتشف الخطأ» (قرار المالك 2026-12-13)
+FIND_ERROR_STRATEGY = "practice-find-the-error"
 
 # أفعال الأهداف بعمق DOK (بصياغتنا)، والمرفوضة لأنها لا تُقاس
 VERBS_BY_DOK: dict[int, tuple[str, ...]] = {
@@ -520,15 +524,48 @@ def lesson_blooms(lesson: LessonIndex) -> frozenset[str]:
     return frozenset(b for b in lesson.objectives_bloom if b != "unclassified")
 
 
+def _derivable(strategy: Strategy, k: int, exit_card: bool, error_spotting: bool) -> bool:
+    """هل يختار الاشتقاق الاستراتيجية للحصة `k` (قرار المالك 2026-12-13)؟ «بطاقة الخروج» للحصة التي لها بطاقة خروج وحدها،
+    و«ابحث عن الخطأ» لا في الحصة الأولى ولا في مقرر بلا صيغة «اكتشف الخطأ». اختيار المعلم لا يتقيد بهذا."""
+    if strategy.phase == "close" and (strategy.slug == EXIT_STRATEGY) != exit_card:
+        return False
+    return strategy.slug != FIND_ERROR_STRATEGY or (k > 1 and error_spotting)
+
+
+def _derived_strategy(
+    fits: Sequence[Strategy],
+    profile: LessonProfile,
+    ideal: float,
+    k: int,
+    exit_card: bool,
+    error_spotting: bool,
+) -> Strategy:
+    """أنسب استراتيجية للمرحلة بـ `strategies.score`، والمتعادلة في الدرجة تتناوب بين حصص الدرس بترتيب `k` (قرار المالك
+    2026-12-13) لا حسمًا أبجديًا واحدًا لكل الحصص. «ابحث عن الخطأ» آخر المتعادلات، فالحصة الأولى التي لا تأخذها تبدأ الدورة
+    بغيرها والثانية تبلغها. ما لا يجيزه `_derivable` لا يُختار إلا إن لم يبق غيره."""
+    pool = [s for s in fits if _derivable(s, k, exit_card, error_spotting)] or list(fits)
+    best = max(score(s, profile, ideal) for s in pool)
+    ties = sorted(
+        (s for s in pool if score(s, profile, ideal) == best),
+        key=lambda s: (s.slug == FIND_ERROR_STRATEGY, s.slug),
+    )
+    return ties[(k - 1) % len(ties)]
+
+
 def _stages(
     library: Sequence[Strategy],
     profile: LessonProfile,
     max_dok: int,
     minutes: int = PERIOD_MINUTES,
     chosen_by_teacher: Mapping[str, str] | None = None,
+    *,
+    k: int = 1,
+    exit_card: bool = True,
+    error_spotting: bool = False,
 ) -> tuple[Stage, ...]:
-    """المراحل الست: لكل مرحلة أنسب استراتيجية بلا موارد لبلوم أهداف الدرس وعمق الحصة (`strategies.score`، أو ما اختاره
-    المعلم منها)، ثم الدقائق ضمن حدّي المرحلة واستراتيجيتها ومجموعها الزمن."""
+    """المراحل الست: لكل مرحلة أنسب استراتيجية بلا موارد لبلوم أهداف الدرس وعمق الحصة (`_derived_strategy`، أو ما اختاره
+    المعلم منها)، ثم الدقائق ضمن حدّي المرحلة واستراتيجيتها ومجموعها الزمن. `k` ترتيب الحصة في الدرس، و`exit_card` أن لها
+    بطاقة خروج، و`error_spotting` أن للمقرر صيغة «اكتشف الخطأ»."""
     forced = chosen_by_teacher or {}
     shift = DEPTH_SHIFT.get(max_dok, 0)
     ideal: dict[str, float] = {}
@@ -546,7 +583,7 @@ def _stages(
                 if strategy is None:
                     raise PrepError(f"الاستراتيجية {forced[name]} لا تصلح للمرحلة {name}")
             else:
-                strategy = sorted(fits, key=lambda s: (-score(s, profile, ideal[name]), s.slug))[0]
+                strategy = _derived_strategy(fits, profile, ideal[name], k, exit_card, error_spotting)
             lo, hi = max(strategy.min, lo), min(strategy.max, hi)
         chosen[name] = strategy.slug if strategy else None
         bounds[name] = (lo, hi)
@@ -577,9 +614,11 @@ def build_prep(
     authored: Mapping[int, AuthoredObjective] | None = None,
     audience: str | None = None,
     teacher: TeacherEdit | None = None,
+    error_spotting: bool = False,
 ) -> PeriodPrep:
     """تحضير الحصة `k` من حصص الدرس (`groups` من `allocate` أو توزيع المعلم): مشتق كله من مدخلاته، فالمدخل نفسه يعطي
-    التحضير نفسه. `teacher` تعديل المعلم لهذه الحصة: استراتيجيات اختارها لمراحل وتمارين حذفها من كل تدريبات الحصة."""
+    التحضير نفسه. `teacher` تعديل المعلم لهذه الحصة: استراتيجيات اختارها لمراحل وتمارين حذفها من كل تدريبات الحصة.
+    `error_spotting` أن للمقرر صيغة «اكتشف الخطأ» (`papers.services.lessons_offering_error_spotting`)، فتصلح «ابحث عن الخطأ»."""
     edit = teacher or TeacherEdit()
     n = len(groups)
     if not 1 <= k <= n:
@@ -645,6 +684,9 @@ def build_prep(
             LessonProfile(bloom=lesson_blooms(lesson), dok=depths),
             max(depths, default=1),
             chosen_by_teacher=edit.strategies,
+            k=k,
+            exit_card=exit_ticket is not None,
+            error_spotting=error_spotting,
         ),
         task_guide=(basic_path, advanced_path),
         unit_status=unit_status,
