@@ -354,7 +354,7 @@ def package_problems(
                 if entry_snapshot(entry).get("option_graphs") != list(options):
                     found["B6"].append(f"{sheet.title}: بند المثال {entry.example} بلا رسوم خياراته")
             if isinstance(entry, BookEntry) and entry.number in blocked:
-                found["B4"].append(f"{sheet.title}: التمرين {entry.number}")
+                found["B4"].append(f"{sheet.title}: {book_ref('التمرين', entry.number, entry.page)}")
             if entry.example not in described:
                 found["B5"].append(f"{sheet.title}: بند المثال {entry.example} بلا هدف")
     return found

@@ -119,6 +119,23 @@
    "kind": "practice"
   }
  ],
+ "exercise_pages": [
+  {
+   "first": 1,
+   "last": 25,
+   "page": 143
+  },
+  {
+   "first": 30,
+   "last": 51,
+   "page": 144
+  },
+  {
+   "first": 52,
+   "last": 55,
+   "page": 145
+  }
+ ],
  "examples": [
   {
    "number": 1,

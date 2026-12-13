@@ -333,7 +333,7 @@ def test_t8_fails_on_empty_or_off_guide_lists(middle):
     """والرسالة باسم القائمة كما يقرؤه المعلم (`LIST_LABELS`) لا باسمها في الشيفرة."""
     assert _fails(t8_differentiation(replace(middle, basic=()))).details == ("المسار الأساسي: فارغ",)
     off = _fails(t8_differentiation(replace(middle, advanced=(*middle.advanced, 99)))).details
-    assert off == ("المسار المتقدم: خارج دليل المهام أو أمثلة الحصة [99]",)
+    assert off == ("المسار المتقدم: خارج دليل المهام أو أمثلة الحصة 99",)
 
 
 def test_t9_wants_one_exercise_per_objective(middle):
@@ -695,7 +695,7 @@ def test_classwork_from_a_practice_row_fails_t4_and_exit_depth_reads_try_rows():
     assert example.dok_of(stray) is not None and stray in {x for _, ex in example.all_rows for x in ex}
     work = (Classwork(example.n, example.practice[0][0], (stray,)), *first.classwork[1:])
     failed = t4_classwork(replace(first, classwork=work))
-    assert failed.status == FAIL and f"تدريب ليس من صفوفه [{stray}]" in failed.details[0]
+    assert failed.status == FAIL and f"تدريب ليس من صفوفه {stray}" in failed.details[0]
     # عمق بطاقة الخروج من صفوف try والتدريب الصفي وحدها: عمق لا يحمله إلا صف practice ليس منها
     deep = replace(example, practice=((3, example.practice[0][1]),))
     period = replace(first, examples=(deep, *first.examples[1:]), exit_ticket=ExitTicket(example.n, 3))
