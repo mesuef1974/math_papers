@@ -36,7 +36,6 @@ from .deck import (
     REPRESENTATION_LABELS,
     REVEAL_KINDS,
     SELF_LEVELS,
-    SLIDE_PHASE,
     ExampleClip,
     PeriodDeck,
     PeriodSlide,
@@ -44,11 +43,11 @@ from .deck import (
     minutes_note,
     objective_bullet,
     period_deck_key,
-    slide_phase,
     time_units,
     try_alt,
     unit_floor,
 )
+from .deck_phases import SLIDE_PHASE, has_differentiation, slide_phase
 from .plain_math import plain_math
 from .prep import STAGE_NAMES, PeriodPrep, Recall
 from .prep_checks import PASS, CheckResult, _result, blocking_failures
@@ -151,7 +150,7 @@ def s3b_phases(deck: PeriodDeck, prep: PeriodPrep) -> CheckResult:
         "objectives": bool(prep.objectives),
         "example": bool(prep.examples),
         "classwork": bool(prep.classwork),
-        "differentiation": bool(prep.basic or prep.advanced or prep.generated_practice),
+        "differentiation": has_differentiation(prep),
         "check": bool(prep.formative),
         "exit": bool(prep.exit_ticket),
         "quiz": bool(prep.quiz),

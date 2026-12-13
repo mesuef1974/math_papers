@@ -26,6 +26,7 @@ from apps.papers.domain.item_bank import (
     skill_examples,
 )
 
+from .deck_phases import check_room
 from .plain_math import convertible, plain_math
 from .prep import PeriodPrep, prep_digest
 
@@ -34,6 +35,7 @@ MAX_ITEM_LINES = 2
 WARMUP_QUESTIONS = 2
 SEED_TRIES = 8
 ITEM_LINE_CHARS = 60  # كـ `deck.LINE_CHARS`: حروف السطر بخط 24pt
+MAX_BULLETS = 6  # نقاط الشريحة على الأكثر (S6): المصدر الواحد للعرض ومعياره وتقسيم أسئلة التحقّق
 # حروف السطر في شريحة بند برسم: صندوق نصها هذه النسبة من عرض المحتوى والصورة في الباقي (S6 وتخطيط الشريحة)
 GRAPH_LINE_CHARS = 36
 ITEMS_CACHE_SIZE = 512  # حصص تُحفظ بنودها في العملية: مقرران كاملان وزيادة
@@ -41,7 +43,7 @@ ITEMS_CACHE_SIZE = 512  # حصص تُحفظ بنودها في العملية: م
 
 @dataclass(frozen=True)
 class OpenQuestion:
-    """سؤال محدد بإجابته بلا خيارات: لما لا بند موضوعي له أو لا تتسع دقائق الغلق لشريحة بنده (قرار المالك 2026-11-28)."""
+    """سؤال محدد بإجابته بلا خيارات: لما لا بند موضوعي له أو لا تتسع دقائق مرحلة التحقّق لشريحة بنده (قرار المالك 2026-11-28 و2026-12-12)."""
 
     example: int
     seed: str
@@ -385,18 +387,31 @@ def _open_question(
     return OpenQuestion(example, used, problem)
 
 
+def open_bullets(items: PeriodItems, n: int) -> int:
+    """نقاط سؤال المثال `n` على الشريحة المقالية كما يبنيها `deck._open_texts`: أجزاء سؤاله المقالي، أو نقطة لتمرين الكتاب
+    أو مرجع المثال."""
+    question = items.open.get(n)
+    return len(question_parts(question.problem)) if question is not None else 1
+
+
 def split_check_questions(prep: PeriodPrep, items: PeriodItems) -> tuple[list[int], tuple[int, ...]]:
-    """أمثلة التقييم البنائي بشريحة بند لكل منها، والباقي (بلا بند أو فوق ما تتسع له دقائق الغلق، شريحة بدقيقة على الأقل)
-    أسئلة مقالية في شريحة واحدة."""
-    closing = next((st.minutes for st in prep.stages if st.name == "closing"), 0)
-    others = bool(prep.exit_ticket) + bool(prep.quiz) + prep.has_homework
-    budget = max(closing - others, 0)
+    """أمثلة التقييم البنائي بشريحة بند لكل منها، والباقي (بلا بند، أو فوق ما تتسع له دقائق مرحلة التحقّق بعد حدود ما يشاركه
+    فيها: `deck_phases.check_room`، قرار المالك 2026-12-12) أسئلة مقالية في شريحة واحدة. والكثافة قبل الدقائق (قرار المالك
+    2026-12-12): ما زادت الشريحة المقالية على `MAX_BULLETS` أخذ أول أمثلتها ذات البنود شريحة بنده، والمرحلة الضيقة تنبيه S5.
+    المصدر الواحد للعرض وورقة التحضير ووضع الحصة."""
+    slots = check_room(prep).slots
     with_item = [n for n in prep.formative if n in items.formative]
     as_open = [n for n in prep.formative if n not in items.formative]
-    if len(with_item) + bool(as_open) > budget:
-        keep = max(budget - 1, 0)
+    if len(with_item) + bool(as_open) > slots:
+        keep = max(slots - 1, 0)
         as_open = [n for n in prep.formative if n not in with_item[:keep]]
         with_item = with_item[:keep]
+    while sum(open_bullets(items, n) for n in as_open) > MAX_BULLETS:
+        promoted = next((n for n in as_open if n in items.formative), None)
+        if promoted is None:
+            break
+        as_open.remove(promoted)
+        with_item = [n for n in prep.formative if n in with_item or n == promoted]
     return with_item, tuple(as_open)
 
 
