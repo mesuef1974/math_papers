@@ -2,6 +2,7 @@ import random
 
 import pytest
 
+from apps.curriculum.courses import DEFAULT_COURSE
 from apps.curriculum.models import Blueprint, BlueprintItem
 from apps.papers.domain.generators import available_lessons
 
@@ -78,6 +79,40 @@ def test_worksheet_reaches_maximum_size_for_every_lesson(client, lesson):
     questions = res.json()["questions"]
     assert len(questions) == 20
     assert {q["parts"][0]["lesson"] for q in questions} == {lesson}
+    assert_easy_to_hard(questions, DEFAULT_COURSE)
+
+
+def assert_easy_to_hard(questions: list[dict], course: str) -> None:
+    """قرار المالك 2026-12-13: مسائل ورقة العمل بالمستوى K ثم A ثم R، والمتساوي بترتيب مثال الكتاب، مرقّمة من 1."""
+    from apps.papers.domain.generators import skill_example
+
+    assert [q["number"] for q in questions] == list(range(1, len(questions) + 1))
+    keys = []
+    for question in questions:
+        part = question["parts"][0]
+        example = skill_example(course, part["lesson"], part["variant"])
+        keys.append(("KAR".index(part["level"]), example is None, example or 0))
+    assert keys == sorted(keys), keys
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("loaded_courses")
+@pytest.mark.parametrize("seed", range(4))
+def test_worksheet_goes_from_easy_to_hard_and_form_b_follows(seed):
+    """ورقة العاشر بمسألة «اكتشف الخطأ» آخرًا بعد المرتَّبة، والنموذج ب بترتيب مستويات أ نفسه؛ والبذرة تعيد الورقة نفسها."""
+    from apps.curriculum.courses import GRADE10_SLUG
+    from apps.papers import services
+
+    for lesson in sorted(services.lessons_offering_error_spotting(GRADE10_SLUG)):
+        a = services.build_worksheet(lesson, 8, seed, course=GRADE10_SLUG, spotting=True)
+        assert services.build_worksheet(lesson, 8, seed, course=GRADE10_SLUG, spotting=True) == a
+        *ordered, spot = a["questions"]
+        assert_easy_to_hard(ordered, GRADE10_SLUG)
+        assert spot["number"] == len(a["questions"]) and "spotting" in spot["parts"][0]
+        b = services.build_worksheet(lesson, 8, seed, form="B", course=GRADE10_SLUG, spotting=True)
+        assert [q["parts"][0]["level"] for q in b["questions"]] == [
+            q["parts"][0]["level"] for q in a["questions"]
+        ]
 
 
 @pytest.mark.django_db
