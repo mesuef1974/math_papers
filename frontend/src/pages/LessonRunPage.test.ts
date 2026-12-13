@@ -240,6 +240,7 @@ describe("LessonRunPage", () => {
 
   it("إغلاق آخر مرحلة يحفظ التقرير ويعرض ملخصه", async () => {
     post.mockResolvedValue({
+      saved: true,
       created: true,
       finished: true,
       planned_minutes: 45,
@@ -268,12 +269,14 @@ describe("LessonRunPage", () => {
     });
     // الأزمنة دقائق وثوانٍ لا كسورًا عشرية (ملاحظة تجربة 2026-12-12)
     expect(wrapper.find('[data-test="report-summary"]').text()).toContain("44:00 من 45 دقيقة");
+    expect(wrapper.find('[data-test="report-summary"]').text()).toContain("وحُفظ تقريرها للشعبة");
     expect(wrapper.find(".stages li.done").text()).toContain("4:00 من 5 د");
     expect(wrapper.findAll(".report-table tbody tr")).toHaveLength(2);
   });
 
-  it("المرحلة المغلقة والتقرير بالدقائق والثواني، والكسر يُقرَّب إلى الثانية", async () => {
+  it("المرحلة المغلقة والتقرير بالدقائق والثواني، والكسر يُقرَّب إلى الثانية، وغير المحفوظ يُقال", async () => {
     post.mockResolvedValue({
+      saved: false,
       created: true,
       finished: true,
       planned_minutes: 45,
@@ -295,6 +298,7 @@ describe("LessonRunPage", () => {
     const cells = wrapper.findAll(".report-table tbody td").map((td) => td.text());
     expect(cells).toEqual(["5", "2:18", "متخطّاة", "40", "40:01", "أُنجزت"]);
     expect(wrapper.find('[data-test="report-summary"]').text()).toContain("42:19 من 45 دقيقة");
+    expect(wrapper.find('[data-test="report-summary"]').text()).toContain("لا يُحفظ تقرير لحصة بلا شعبة");
     expect(wrapper.find(".report").text()).not.toMatch(/\d\.\d/);
   });
 

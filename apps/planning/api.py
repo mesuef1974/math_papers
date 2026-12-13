@@ -16,9 +16,9 @@
 - POST /preps/<مقرر>/<درس>/<k>/exit-cards  بطاقات الخروج بأسماء شعبة المعلم ورموزها الموقَّعة (M7.1) PDF أو Word: مهمة
   ملف تُستطلع بمسارات /pdf نفسها؛ 403 لشعبة ليست له و503 بلا وسيط في الإنتاج
 - GET  /preps/<مقرر>/<درس>/<k>/run?section=  وضع الحصة: مراحل تحضير المعلم بدقائقها وحدّيها وما يُفعل وما يوزَّع وأسئلتها
-  بإجاباتها منفصلة للكشف (403 لشعبة ليست له، و422 لحصة غير الدرس)
+  بإجاباتها منفصلة للكشف (403 لشعبة ليست له؛ وبلا شعبة بتحضيره كما هو)
 - POST /preps/<مقرر>/<درس>/<k>/run/replan  اقتراح دقائق المراحل الباقية من سجل الواجهة، أو العجز والفائض بقدرهما
-- POST /preps/<مقرر>/<درس>/<k>/run/report  تقرير الحصة للشعبة (المخطط مقابل الفعلي)، idempotent ببدايتها
+- POST /preps/<مقرر>/<درس>/<k>/run/report  تقرير الحصة للشعبة (المخطط مقابل الفعلي)، idempotent ببدايتها؛ وبلا شعبة الملخص وحده بلا حفظ
 - PUT  /preps/<مقرر>/<درس>/<k>/objectives/<مثال>  نسخة المعلم من شرط الهدف ومعياره، واقتراحها اختياريًا
 - DELETE /preps/<مقرر>/<درس>/<k>/objectives/<مثال>  استرجاع النص المعتمد
 - POST /preps/<مقرر>/<درس>/<k>/review  علامة «راجعتُ أهداف الحصة»
@@ -1615,7 +1615,7 @@ RUN_CLOCK_SKEW = timedelta(minutes=1)  # فرق ساعة الجهاز المقب
 
 
 class RunQuery(Schema):
-    section: str = Field(max_length=20)
+    section: str = Field("", max_length=20)  # فارغة: الحصة بتحضير المعلم بلا شعبة ولا يُحفظ تقريرها
 
 
 class RunQuestionOut(Schema):
@@ -1662,7 +1662,7 @@ class ClosedStageIn(Schema):
 
 
 class ReplanIn(Schema):
-    section: str = Field(max_length=20)
+    section: str = Field("", max_length=20)
     closed: list[ClosedStageIn] = Field(default=[], max_length=12)
     elapsed: float = Field(0, ge=0, le=MAX_RUN_SECONDS)  # ثواني المرحلة الجارية
     targets: dict[str, Annotated[int, Field(ge=0, le=240)]] = Field(default={}, max_length=12)
@@ -1678,7 +1678,7 @@ class ReplanOut(Schema):
 
 
 class ReportIn(Schema):
-    section: str = Field(max_length=20)
+    section: str = Field("", max_length=20)
     started_at: datetime
     closed: list[ClosedStageIn] = Field(max_length=12)
 
@@ -1692,6 +1692,7 @@ class ReportPhaseOut(Schema):
 
 
 class ReportOut(Schema):
+    saved: bool  # لا يُحفظ تقرير الحصة بلا شعبة
     created: bool
     finished: bool
     planned_minutes: int
@@ -1775,7 +1776,8 @@ def run_report(
     if timezone.is_naive(started_at):
         started_at = timezone.make_aware(started_at)
     with _run_errors(request, course, lesson, k, payload.section):
-        selectors.owned_roster(request.user, payload.section)
+        if payload.section.strip():
+            selectors.owned_roster(request.user, payload.section)
         if started_at > timezone.now() + RUN_CLOCK_SKEW:
             raise HttpError(422, "بداية الحصة بعد الآن")
         record, created, summary, plan = lesson_mode.save(
@@ -1785,8 +1787,9 @@ def run_report(
     record_audit(
         action="run.report",
         actor=request.user,
-        target=f"{course}/{lesson}/{k}/{record.section}",
+        target=f"{course}/{lesson}/{k}/{record.section if record else ''}",
         payload={
+            "saved": record is not None,
             "created": created,
             "finished": summary.finished,
             "phases": len(summary.phases),
@@ -1796,6 +1799,7 @@ def run_report(
     )
     response["Cache-Control"] = "private, no-store"
     return {
+        "saved": record is not None,
         "created": created,
         "finished": summary.finished,
         "planned_minutes": summary.planned_minutes,

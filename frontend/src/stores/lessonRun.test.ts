@@ -52,11 +52,16 @@ describe("lessonRun store", () => {
     sessionStorage.clear();
   });
 
-  it("يقرأ خطة الحصة للشعبة، وبلا شعبة لا يطلب شيئًا", async () => {
-    const empty = useLessonRunStore();
-    await empty.open("g10-s1", "1.2", 1, "");
+  it("يقرأ خطة الحصة للشعبة، وبلا شعبة بلا لاحقتها، وبلا حصة لا يطلب شيئًا", async () => {
+    const none = useLessonRunStore();
+    await none.open("g10-s1", "1.2", 0, "10/3");
     expect(calls.get).not.toHaveBeenCalled();
-    expect(empty.error).not.toBe("");
+    expect(none.error).not.toBe("");
+    calls.get.mockResolvedValueOnce({ ...plan(), section: "" });
+    const bare = useLessonRunStore();
+    await bare.open("g10-s1", "1.2", 1, "");
+    expect(calls.get).toHaveBeenCalledWith(BASE);
+    expect(bare.error).toBe("");
     const store = await opened();
     expect(calls.get).toHaveBeenCalledWith(`${BASE}?section=10%2F3`);
     expect(store.current?.name).toBe("warmup");
@@ -152,7 +157,7 @@ describe("lessonRun store", () => {
       ],
     };
     expect(calls.post).toHaveBeenLastCalledWith(`${BASE}/report`, body);
-    const report = { created: true, finished: true, planned_minutes: 45, actual_minutes: 44, phases: [] };
+    const report = { saved: true, created: true, finished: true, planned_minutes: 45, actual_minutes: 44, phases: [] };
     calls.post.mockResolvedValueOnce(report);
     await store.sendReport();
     expect(calls.post).toHaveBeenLastCalledWith(`${BASE}/report`, body);
@@ -208,7 +213,7 @@ describe("lessonRun store", () => {
     const again = useLessonRunStore();
     await again.open("g10-s1", "1.2", 1, "10/3");
     expect(again.closed).toHaveLength(1);
-    calls.post.mockResolvedValue({ created: true, finished: true, planned_minutes: 45, actual_minutes: 44, phases: [] });
+    calls.post.mockResolvedValue({ saved: true, created: true, finished: true, planned_minutes: 45, actual_minutes: 44, phases: [] });
     again.advance(T0 + AHEAD + 25 * 60_000);
     again.advance(T0 + AHEAD + 44 * 60_000);
     await vi.waitFor(() => expect(again.report).not.toBeNull());

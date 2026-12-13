@@ -118,8 +118,8 @@ const others = computed(
   () => sheet.value?.checks.filter((c) => c.kind !== "blocking") ?? [],
 );
 
-// وضع الحصة للشعبة المختارة: ملء الشاشة يُطلب في الضغطة نفسها (يشترطها المتصفح) ويبقى بعد التنقّل، ورفضه لا يمنع
-// الصفحة التي تملأ النافذة على كل حال.
+// وضع الحصة (الزر دائمًا، قرار المالك 2026-12-13): للشعبة المختارة بتهيئتها وتقريرها، وبلا شعبة بالتحضير وحده.
+// ملء الشاشة يُطلب في الضغطة نفسها (يشترطها المتصفح) ويبقى بعد التنقّل، ورفضه لا يمنع الصفحة التي تملأ النافذة.
 async function startRun() {
   if (!sheet.value) return;
   // يُطلب في نقرة المعلم نفسها ولا يُنتظر: قد لا يستقر وعده (متصفح مضمَّن أو إذن معلّق) فلا تُفتح الصفحة أبدًا
@@ -130,7 +130,7 @@ async function startRun() {
       course: sheet.value.course,
       lesson: sheet.value.lesson,
       k: String(sheet.value.k),
-      section: preps.section,
+      ...(preps.section ? { section: preps.section } : {}),
     },
   });
 }
@@ -234,14 +234,16 @@ watch(selected, (value, previous) => {
         >
       </a>
     </form>
-    <p v-if="sheet && preps.section" class="run-entry">
+    <p v-if="sheet" class="run-entry">
       <button
         type="button"
         class="btn btn-primary"
         data-test="start-run"
         @click="startRun"
       >
-        ابدأ الحصة للشعبة <bdi>{{ preps.section }}</bdi>
+        ابدأ الحصة<template v-if="preps.section">
+          للشعبة <bdi>{{ preps.section }}</bdi></template
+        >
       </button>
     </p>
     <WarmupPanel
