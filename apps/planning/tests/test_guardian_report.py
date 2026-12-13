@@ -26,6 +26,7 @@ from apps.papers.models import PrintProfile
 from apps.planning import services, weekly_report
 from apps.planning.domain.calendar_engine import PlanningError
 from apps.planning.domain.guardian_report import (
+    MIN_ANSWERS,
     REPORT_PARTS,
     Answer,
     WeekError,
@@ -185,7 +186,10 @@ def test_print_page_receives_the_reports_through_its_schema(teacher, roster, yea
     assert guardian["grade"]
     (report,) = guardian["reports"]
     assert report["enrollment_no"] == "1001"
-    assert report["lessons"][0]["label"] == "يحتاج تدريبًا"
+    assert (report["lessons"][0]["level"], report["lessons"][0]["label"]) == (
+        "unmeasured",
+        "لم يكتمل القياس (إجابة واحدة)",
+    )
     assert len(report["paper"]["questions"]) == REPORT_PARTS
     assert weekly_report.MAX_REPORT_STUDENTS <= MAX_BUNDLE_PAPERS
 
@@ -224,6 +228,7 @@ def test_lesson_levels_and_common_error_are_stable():
         Answer("1.10", 2, 2, None, True),
         Answer("1.9", 1, 0, None, True),
         Answer("1.9", 2, 1, None, False, "concept"),
+        Answer("1.9", 2, 3, None, True),
     ]
     lines = lesson_lines(rows, {"1.9": "أ", "1.10": "ب"})
     assert [line.lesson for line in lines] == ["1.9", "1.10"]  # ترتيب عددي
@@ -231,6 +236,25 @@ def test_lesson_levels_and_common_error_are_stable():
     # التعادل بترتيب ERROR_KINDS: عكس الإشارة قبل التبديل
     assert lines[1].error == "عكس إشارة"
     assert common_error([]) == ""
+
+
+def test_no_level_before_three_answers_in_the_lesson():
+    """قرار المالك 2026-12-13: لا وسم مستوى لدرس قبل MIN_ANSWERS إجابات، بل «لم يكتمل القياس» بعددها بلا أرقام،
+    والخطأ الأشيع يبقى؛ وعند الثالثة يعود المستوى بعتبتي الإتقان."""
+    one = lesson_lines([Answer("1.1", 1, 0, None, False, "sign")], {})
+    two = lesson_lines([Answer("1.1", 1, 0, None, True), Answer("1.1", 2, 1, None, True)], {})
+    three = lesson_lines(
+        [Answer("1.1", example, seed, None, True) for example, seed in ((1, 0), (2, 1), (1, 2))], {}
+    )
+    assert MIN_ANSWERS == 3
+    assert (one[0].level, one[0].label, one[0].error) == (
+        "unmeasured",
+        "لم يكتمل القياس (إجابة واحدة)",
+        "عكس إشارة",
+    )
+    assert (two[0].level, two[0].label) == ("unmeasured", "لم يكتمل القياس (إجابتان)")
+    assert (three[0].level, three[0].label) == ("mastered", "أتقنه")
+    assert not any(ch.isdigit() for line in (*one, *two) for ch in line.label)
 
 
 def test_student_without_errors_gets_five_review_problems():

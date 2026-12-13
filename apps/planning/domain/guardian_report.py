@@ -2,7 +2,8 @@
 
 الأسبوع دراسي من الأحد إلى الخميس، ونافذته من الأحد 00:00 إلى الأحد التالي 00:00 بتاريخ إدخال النتيجة الأول (لا تاريخ
 للحصة في صف النتيجة)، فإدخال الجمعة والسبت في أسبوعه. لكل درس في الأسبوع مستوى الطالب بعتبات الإتقان نفسها
-(`feedback.mastery_level`) والخطأ الأشيع بعبارته، بلا أعداد صحيح وخطأ. والورقة خمس مسائل: علاج أكثر أمثلة الأسبوع خطأً
+(`feedback.mastery_level`) والخطأ الأشيع بعبارته، بلا أعداد صحيح وخطأ؛ ولا مستوى قبل `MIN_ANSWERS` إجابات في الدرس
+(قرار المالك 2026-12-13): دونها «لم يكتمل القياس» بعدد إجاباته. والورقة خمس مسائل: علاج أكثر أمثلة الأسبوع خطأً
 عنده، ثم مراجعة من أمثلة دروس الأسبوع حتى تكتمل.
 """
 
@@ -26,7 +27,14 @@ from .feedback import mastery_level
 
 REPORT_PARTS = 5  # مسائل ورقة الأسبوع (قرار المالك)
 SCHOOL_DAYS = 5  # الأحد إلى الخميس
-LEVEL_LABELS = {"mastered": "أتقنه", "developing": "يتقدّم", "not_yet": "يحتاج تدريبًا"}
+MIN_ANSWERS = 3  # لا حكم بمستوى الدرس لولي الأمر قبلها (قرار المالك 2026-12-13)؛ الحزمة العلاجية لا تتقيد به
+UNMEASURED = "unmeasured"
+LEVEL_LABELS = {
+    "mastered": "أتقنه",
+    "developing": "يتقدّم",
+    "not_yet": "يحتاج تدريبًا",
+    UNMEASURED: "لم يكتمل القياس",
+}
 _KIND_ORDER = {kind: index for index, kind in enumerate(ERROR_KINDS)}
 
 
@@ -73,12 +81,31 @@ class Answer:
 class LessonLine:
     lesson: str
     title: str
-    level: str  # mastered | developing | not_yet
+    level: str  # mastered | developing | not_yet | unmeasured
     error: str = ""  # عبارة الخطأ الأشيع، فارغة بلا خطأ
+    answers: int = 0  # إجاباته في الدرس هذا الأسبوع
 
     @property
     def label(self) -> str:
+        if self.level == UNMEASURED:
+            return f"{LEVEL_LABELS[UNMEASURED]} ({answers_phrase(self.answers)})"
         return LEVEL_LABELS[self.level]
+
+
+def answers_phrase(count: int) -> str:
+    """عدد الإجابات بعبارته: «إجابة واحدة» و«إجابتان» وما فوقهما بالعدد."""
+    if count == 1:
+        return "إجابة واحدة"
+    if count == 2:
+        return "إجابتان"
+    return f"{count} إجابات" if 3 <= count <= 10 else f"{count} إجابة"
+
+
+def lesson_level(correct: int, answers: int) -> str:
+    """مستوى الدرس بعتبتي الإتقان، و`UNMEASURED` قبل `MIN_ANSWERS` إجابات."""
+    if answers < MIN_ANSWERS:
+        return UNMEASURED
+    return mastery_level(correct / answers)
 
 
 def lesson_order(code: str) -> tuple[tuple[int, int | str], ...]:
@@ -96,7 +123,7 @@ def common_error(kinds: Iterable[str]) -> str:
 
 
 def lesson_lines(answers: Iterable[Answer], titles: dict[str, str]) -> list[LessonLine]:
-    """سطر لكل درس أجاب فيه الطالب في الأسبوع بترتيب الدرس: مستواه من صحيحه/محاولاته والخطأ الأشيع."""
+    """سطر لكل درس أجاب فيه الطالب في الأسبوع بترتيب الدرس: مستواه من صحيحه/محاولاته (`lesson_level`) والخطأ الأشيع."""
     by_lesson: dict[str, list[Answer]] = {}
     for answer in answers:
         by_lesson.setdefault(answer.lesson, []).append(answer)
@@ -104,8 +131,9 @@ def lesson_lines(answers: Iterable[Answer], titles: dict[str, str]) -> list[Less
         LessonLine(
             lesson=code,
             title=titles.get(code, ""),
-            level=mastery_level(sum(a.correct for a in rows) / len(rows)),
+            level=lesson_level(sum(a.correct for a in rows), len(rows)),
             error=common_error(a.error_kind for a in rows if not a.correct),
+            answers=len(rows),
         )
         for code, rows in sorted(by_lesson.items(), key=lambda item: lesson_order(item[0]))
     ]
