@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/client";
 
 const calls = { get: vi.fn(), post: vi.fn() };
@@ -45,11 +45,18 @@ async function opened() {
 }
 
 describe("lessonRun store", () => {
+  // ساعة الاختبار مثبّتة عند يوم T0: الاستئناف يقيس عمر السجل بـ Date.now()، فبالساعة الحقيقية يسقط الاختبار بعد يومه.
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(min(60));
     setActivePinia(createPinia());
     calls.get.mockReset();
     calls.post.mockReset();
     sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("يقرأ خطة الحصة للشعبة، وبلا شعبة بلا لاحقتها، وبلا حصة لا يطلب شيئًا", async () => {
