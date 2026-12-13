@@ -62,6 +62,10 @@ def test_papers_regenerate_identically_after_course_keys(monkeypatch):
     # وخطة الأفكار (بعد التثبيت) تمنع تكرار الفكرة بين خانات الاختبار، فتغيّر صيغة خانة في البذور التي كررتها؛
     # بتعطيلها يعود الاختيار خانةً خانةً كما ثُبّت. ما تفعله الخطة نفسها في test_idea_repetition.
     monkeypatch.setattr(IdeaPlan, "allowed", IdeaPlan.unplanned)
+    # وترتيب ورقة العمل بالمستوى K ثم A ثم R (بعد التثبيت) يعيد ترتيب مسائلها بعد توليدها ويرقّمها من جديد وحده، لا
+    # المسائل ولا بذرتها؛ بتعطيله تعود بترتيب توليدها كما ثُبّتت. ما يفعله الترتيب نفسه في
+    # test_api.test_worksheet_goes_from_easy_to_hard_and_form_b_follows.
+    monkeypatch.setattr(services, "by_level", lambda questions, course: list(questions))
     expected = json.loads(GOLDEN.read_text(encoding="utf-8"))
     actual = current_digests()
     assert actual.keys() == expected.keys()
