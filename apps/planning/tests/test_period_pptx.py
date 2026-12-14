@@ -657,7 +657,7 @@ PINNED = [
     ("g10-s1", 24, "2.6-k1of3-p45-a57c4c6849d33d15","72a3c3c942418b981ed72dd8b929a522cb57695a040a1b92962498af2a1de4e6"),  # pragma: allowlist secret
     ("g10-s1", 47, "3.5-k3of3-p45-cba7ced857e9621c","ba59a24392ac15bcd714b9f1330bfd8938b0a3cd27164bb0a615ad354a78bcc3"),  # pragma: allowlist secret
     ("g12-sci-s1", 0, "1.1-k1of4-p45-6da4f93c72b7e6aa","cb6e7109ac17087500b2a1a6c6b78dbeeb898eb7a1a7da8ae96c4834981543c1"),  # pragma: allowlist secret
-    ("g12-sci-s1", 32, "2.6-k2of3-p45-abd180d6db337d1d","4f9ccf7ae09af4e055fba21da4629ef493f1555f330e10970103d2a47732c5a1"),  # pragma: allowlist secret
+    ("g12-sci-s1", 32, "2.6-k2of3-p45-fd2354fdfe7242f9","236f1af01e3e249a7e6307351c5252a68366de6e0731c6f315b3669255a06771"),  # pragma: allowlist secret
     ("g12-sci-s1", 63, "3.5-k4of4-p45-7032127ed41d2be1","446a4bccc0632dba1f7d99b8013693e0393f7a1c32fbf4a9f82663eb4b5bad6f"),  # pragma: allowlist secret
 ]  # fmt: skip
 STALE_DECKS = (
