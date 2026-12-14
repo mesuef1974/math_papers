@@ -526,7 +526,7 @@
     },
     {
      "first": 10,
-     "last": 35,
+     "last": 36,
      "page": 24
     },
     {
@@ -1186,7 +1186,7 @@
    "exercise_pages": [
     {
      "first": 1,
-     "last": 14,
+     "last": 17,
      "page": 56
     },
     {
@@ -1698,7 +1698,7 @@
      "page": 77
     },
     {
-     "first": 15,
+     "first": 14,
      "last": 38,
      "page": 78
     },
@@ -2568,7 +2568,7 @@
    "exercise_pages": [
     {
      "first": 1,
-     "last": 8,
+     "last": 9,
      "page": 132
     },
     {
@@ -2739,7 +2739,7 @@
      "page": 140
     },
     {
-     "first": 25,
+     "first": 24,
      "last": 29,
      "page": 141
     }
