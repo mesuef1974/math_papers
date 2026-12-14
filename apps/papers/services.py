@@ -472,6 +472,23 @@ def rotated_lessons(
     return {key: (code, titles[code]) for key, code in chosen.items()}
 
 
+LEVEL_ORDER = {level: index for index, level in enumerate(LEVEL_NAMES)}  # K ثم A ثم R
+
+
+def by_level(questions: Sequence[dict], course: str) -> list[dict]:
+    """مسائل ورقة العمل بالمستوى K ثم A ثم R، والمتساوي بترتيب مثال الكتاب ثم بترتيب توليده، مرقّمة من جديد (قرار المالك
+    2026-12-13). يُرتَّب بعد التوليد فالبذرة تعطي المسائل نفسها، والنموذج ب يتبع أ لأنه يُبنى من أسئلته بترتيبها."""
+
+    def key(item: tuple[int, dict]) -> tuple[int, bool, int, int]:
+        index, question = item
+        part = question["parts"][0]
+        example = skill_example(course, part["lesson"], part["variant"])
+        return LEVEL_ORDER.get(part["level"], len(LEVEL_ORDER)), example is None, example or 0, index
+
+    ordered = [question for _, question in sorted(enumerate(questions), key=key)]
+    return [{**question, "number": number} for number, question in enumerate(ordered, start=1)]
+
+
 def build_worksheet(
     lesson_code: str,
     count: int,
@@ -483,7 +500,8 @@ def build_worksheet(
     spotting: bool = False,
     contexts: bool = False,
 ) -> dict:
-    """ورقة عمل لدرس. purpose=remedial يحصرها في السهل ويسمّيها علاجية، وenrichment في مهارات العليا إثرائية.
+    """ورقة عمل لدرس. purpose=remedial يحصرها في السهل ويسمّيها علاجية، وenrichment في مهارات العليا إثرائية. مسائلها
+    بالمستوى K ثم A ثم R (`by_level`).
 
     spotting (اختيار المعلم) يضيف مسألة «اكتشف الخطأ» بعد المسائل، بمولّد أعداد خاص فلا تتغير مسائل البذرة.
     contexts (اختيار المعلم، M8.3) يلبس كل مسألة لصيغتها قالب سياق معتمد سياقَه (`contexts.contextualize`) بمولّد
@@ -526,6 +544,7 @@ def build_worksheet(
         )
         part = _place(problem, slot, rng, context_rng if contexts else None, used)
         questions.append({"number": number, "kind": slot.kind, "marks": 0, "parts": [part]})
+    questions = by_level(questions, course_row.slug)
     if spotting:
         spot_rng = random.Random(f"error-spotting-{seed}")  # noqa: S311 — حتمية لا أمنية
         item = generate_error_spotting(lesson.code, spot_rng, course=course_row.slug)

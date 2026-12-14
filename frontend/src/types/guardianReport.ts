@@ -1,7 +1,8 @@
 import type { Paper } from "@/stores/papers";
 
 // حمولة ملف تقارير الأسبوع كما يبنيها `apps/planning/weekly_report.payload` (M9.2).
-export type MasteryLevel = "mastered" | "developing" | "not_yet";
+// unmeasured: أقل من ثلاث إجابات في الدرس، فلا حكم بمستوى (قرار المالك 2026-12-13) والعبارة من الخادم بعددها
+export type MasteryLevel = "mastered" | "developing" | "not_yet" | "unmeasured";
 
 export interface GuardianLesson {
   code: string;

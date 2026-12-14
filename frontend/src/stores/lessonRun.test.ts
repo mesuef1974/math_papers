@@ -173,6 +173,8 @@ describe("lessonRun store", () => {
   });
 
   it("إعادة التحميل تستأنف سجل الحصة بلا الخطة، والسجل الذي لا يطابق الخطة يُهمل", async () => {
+    // الساعة بعد البداية بدقائق: بلا تثبيتها يصير السجل بعد MAX_RUN_MS من T0 حصة منتهية لا تُستأنف فيفشل الاختبار بمرور الوقت
+    const now = vi.spyOn(Date, "now").mockReturnValue(min(6));
     const first = await opened();
     first.start(T0);
     first.advance(min(5));
@@ -193,6 +195,7 @@ describe("lessonRun store", () => {
     await changed.open("g10-s1", "1.2", 1, "10/3");
     expect(changed.started).toBe(false);
     expect(sessionStorage.length).toBe(0);
+    now.mockRestore();
   });
 
   it("حصة محفوظة بدأت قبل أربع ساعات لا تُستأنف: الخادم يرفض تقريرها", async () => {

@@ -15,7 +15,7 @@ pytestmark = pytest.mark.usefixtures("loaded_courses")
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("course", ["g10-s1", "g12-sci-s1"])
+@pytest.mark.parametrize("course", ["g10-s1", "g12-sci-s1", "g12-sci-s2"])
 def test_lesson_sheet_times_and_exit_ticket_placement(course):
     rows = lesson_preps(course)
     assert rows
@@ -34,6 +34,9 @@ def test_lesson_sheet_times_and_exit_ticket_placement(course):
             assert "سؤال الخروج" not in o.check_assessment, where
         if row.prep.exit_ticket:
             assert "بطاقة خروج من مهارة" in sheet.closing, where
+        else:  # قرار المالك 2026-12-13: غلق بلا بطاقة خروج لا يطرح سؤالها ولا يفرز بطاقاتها
+            for phrase in ("سؤال الخروج", "البطاقات", "بطاقة الخروج", "بطاقة خروج"):
+                assert phrase not in sheet.closing, where
 
 
 def _expected(course: str, sheet) -> str:

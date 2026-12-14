@@ -73,6 +73,7 @@ function report(student: string, enrollment: string, withPaper: boolean): Guardi
     lessons: [
       { code: "1.2", title: "حساب النهايات", level: "not_yet", label: "يحتاج تدريبًا", error: "خطأ في التعويض" },
       { code: "1.10", title: "درس عاشر", level: "mastered", label: "أتقنه", error: "" },
+      { code: "1.11", title: "درس جديد", level: "unmeasured", label: "لم يكتمل القياس (إجابتان)", error: "" },
     ],
     paper: withPaper ? paper : null,
   };
@@ -112,6 +113,7 @@ describe("GuardianReportSet", () => {
     expect(rows).toEqual([
       ["1.2 حساب النهايات", "يحتاج تدريبًا", "خطأ في التعويض"],
       ["1.10 درس عاشر", "أتقنه", "—"],
+      ["1.11 درس جديد", "لم يكتمل القياس (إجابتان)", "—"],
     ]);
     expect(wrapper.find(".guardian-report").text()).not.toMatch(/\d+\s*\/\s*\d+\s*(صحيح|إجابة)/);
     expect(wrapper.text()).toContain("أسبوع الدراسة من 29/11/2026 إلى 03/12/2026");

@@ -875,7 +875,7 @@ class PackagePrintOut(Schema):
 class GuardianLessonOut(Schema):
     code: str = Field(max_length=20)
     title: str = Field("", max_length=200)
-    level: Literal["mastered", "developing", "not_yet"]
+    level: Literal["mastered", "developing", "not_yet", "unmeasured"]  # unmeasured: دون MIN_ANSWERS إجابات
     label: str = Field(max_length=40)
     error: str = Field("", max_length=200)  # عبارة الخطأ الأشيع، فارغة بلا خطأ
 
