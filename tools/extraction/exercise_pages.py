@@ -17,7 +17,7 @@ from typing import Any
 
 from apps.knowledge.domain.exercise_pages import compress
 
-from . import stamps, student_examples
+from . import exercise_manual, stamps, student_examples
 from .config import Book
 from .exercise_badges import exercise_anchors
 from .fields import field
@@ -173,14 +173,19 @@ def status(found: dict[int, int], total: int) -> str:
 
 
 def totals(book: Book, lessons: Sequence[str]) -> dict[str, int]:
-    """درس → عدد تمارينه من سجل الدرس المعتمد (`ok`)؛ الغائب صفر."""
+    """درس → عدد تمارينه: الأكبر من سجل الدرس المعتمد (`ok`) وأكبر تمرين ربطه المالك بمثال (`exercise_manual.json`)؛
+    الغائب صفر. سجل الدليل قد يعدّ أقل من الكتاب (12 علمي ف2: الدرس 4.1 في سجله 32 وفي ربط المالك حتى 44)، والعدد سقف
+    القراءة، فلا يُسقط تمرين قرأته السلسلة وربطه المالك (قرار المالك 2026-12-13)."""
+    picks = exercise_manual.load_picks(book)
     out = {}
     for code in lessons:
         path = lessons_dir(book) / f"lesson_{code.replace('.', '_')}.json"
         record = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         exercises = record.get("exercises") or {}
         value = exercises.get("value") or []
-        out[code] = max(value, default=0) if exercises.get("status") == "ok" else 0
+        recorded = max(value, default=0) if exercises.get("status") == "ok" else 0
+        linked = max((x for row in picks.get(code, ()) for x in row["exercises"]), default=0)
+        out[code] = max(recorded, linked)
     return out
 
 

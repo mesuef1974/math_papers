@@ -138,6 +138,23 @@
    "kind": "practice"
   }
  ],
+ "exercise_pages": [
+  {
+   "first": 1,
+   "last": 29,
+   "page": 155
+  },
+  {
+   "first": 30,
+   "last": 57,
+   "page": 156
+  },
+  {
+   "first": 58,
+   "last": 65,
+   "page": 157
+  }
+ ],
  "examples": [
   {
    "number": 1,

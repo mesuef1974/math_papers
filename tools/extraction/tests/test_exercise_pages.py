@@ -62,6 +62,22 @@ def test_stage_reads_only_after_marker_and_writes_ranges(tmp_path):
     assert lesson["status"] == "review"  # لا سجل درس يحدد العدد
 
 
+def test_totals_take_the_owners_links_when_the_guide_counts_fewer(tmp_path):
+    """سجل الدليل يعدّ 3 والمالك ربط حتى 5: السقف 5 فلا يُسقط التمرينان 4 و5 (قرار المالك 2026-12-13)."""
+    book = make_book(tmp_path, TOY_PAGES, markers={"opener": "x", "exercises": "تمارين"})
+    records = exercise_pages.lessons_dir(book)
+    records.mkdir(parents=True, exist_ok=True)
+    for code, count in (("1.1", 3), ("1.2", 6)):
+        record = {"exercises": {"value": list(range(1, count + 1)), "status": "ok"}}
+        (records / f"lesson_{code.replace('.', '_')}.json").write_text(json.dumps(record), encoding="utf-8")
+    picks = {
+        "book": book.id,
+        "lessons": {"1.1": [{"example": 1, "exercises": [2, 5]}], "1.2": [{"example": 1, "exercises": [4]}]},
+    }
+    (book.out / "exercise_manual.json").write_text(json.dumps(picks), encoding="utf-8")
+    assert exercise_pages.totals(book, ["1.1", "1.2", "1.3"]) == {"1.1": 5, "1.2": 6, "1.3": 0}
+
+
 def test_numbers_from_standalone_leading_and_arabic_trailing():
     boxes = [
         _box("1.", -5),

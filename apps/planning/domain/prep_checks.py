@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from apps.knowledge.domain.course_index import REPRESENTATIONS
 from apps.knowledge.domain.schemas import PRACTICE_CODE
+from apps.papers.domain.book_source import numbers_with_pages
 
 from .prep import (
     LAST_PERIOD_OBJECTIVES,
@@ -151,7 +152,9 @@ def t4_classwork(prep: PeriodPrep) -> CheckResult:
             tried = {x for _, ex in e.rows for x in ex}
             stray = [x for x in c.exercises if x not in tried]
             if stray:
-                problems.append(f"المثال {e.n}: تدريب ليس من صفوفه {stray}")
+                problems.append(
+                    f"المثال {e.n}: تدريب ليس من صفوفه {numbers_with_pages(stray, prep.exercise_pages)}"
+                )
     for c in prep.classwork:
         if c.example not in own:
             problems.append(f"تدريب صفي لمثال ليس في الحصة: {c.example}")
@@ -159,7 +162,9 @@ def t4_classwork(prep: PeriodPrep) -> CheckResult:
     for name, numbers in (("basic", prep.basic), ("advanced", prep.advanced), ("homework", prep.homework)):
         stray = [x for x in numbers if x not in allowed]
         if stray:
-            problems.append(f"{LIST_LABELS[name]}: تمارين من أمثلة ليست في الحصة {stray}")
+            problems.append(
+                f"{LIST_LABELS[name]}: تمارين من أمثلة ليست في الحصة {numbers_with_pages(stray, prep.exercise_pages)}"
+            )
     return _result("T4", problems)
 
 
@@ -247,7 +252,9 @@ def t8_differentiation(prep: PeriodPrep) -> CheckResult:
             problems.append(f"{LIST_LABELS[name]}: فارغ")
         stray = [x for x in numbers if x not in path or x not in allowed]
         if stray:
-            problems.append(f"{LIST_LABELS[name]}: خارج دليل المهام أو أمثلة الحصة {stray}")
+            problems.append(
+                f"{LIST_LABELS[name]}: خارج دليل المهام أو أمثلة الحصة {numbers_with_pages(stray, prep.exercise_pages)}"
+            )
     return _result("T8", problems)
 
 

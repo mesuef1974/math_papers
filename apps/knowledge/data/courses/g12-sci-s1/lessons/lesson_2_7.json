@@ -412,8 +412,13 @@
  "exercise_pages": [
   {
    "first": 1,
-   "last": 25,
+   "last": 33,
    "page": 119
+  },
+  {
+   "first": 34,
+   "last": 47,
+   "page": 120
   }
  ],
  "examples": [

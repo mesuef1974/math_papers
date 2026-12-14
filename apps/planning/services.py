@@ -30,7 +30,7 @@ from apps.knowledge.domain.unit_prep import PREP_DIR, UnitPrep, course_standards
 from apps.knowledge.selectors import course_index
 from apps.papers import pdf, sheet_code
 from apps.papers import services as papers
-from apps.papers.domain.book_source import number_list
+from apps.papers.domain.book_source import number_list, numbers_with_pages
 from apps.papers.domain.item_bank import ItemBankError, exit_ticket_named
 from apps.papers.domain.remedial import StudentError, remedial_recipe
 from apps.papers.selectors import print_profile
@@ -916,7 +916,7 @@ def save_prep_override(
         unknown = unknown_removed(edit.removed if edit else (), available)
         if unknown:
             raise OverrideError(
-                f"الحصة {item.prep.k}: التمارين {number_list(list(unknown))} ليست من تمارين أمثلتها"
+                f"الحصة {item.prep.k}: التمارين {numbers_with_pages(list(unknown), item.exercise_pages)} ليست من تمارين أمثلتها"
             )
     before = {(i.prep.k, r.code) for i in shared for r in blocking_failures(i.checks)}
     new = [
