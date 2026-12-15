@@ -3,6 +3,8 @@
 تمرين لأن مرحلة استخراجها لم تُشغَّل لكتابه، فلم يظهر رقم صفحة في أي مخرج. الحارس: نسبة التمارين التي تذكرها حصص المقرر
 ولها صفحة لا تقل عن الحد، فلا يعود مقرر بلا صفحات بصمت."""
 
+import json
+
 import pytest
 
 from apps.knowledge.domain.contract import COURSES_DIR, TERM_PLAN
@@ -37,3 +39,17 @@ def test_exercises_mentioned_in_periods_have_their_printed_page(course, loaded_c
         round(coverage, 3),
         {k: sorted(v) for k, v in sorted(missing.items())},
     )
+
+
+@pytest.mark.parametrize("course", sorted(p.name for p in COURSES_DIR.iterdir() if (p / "lessons").is_dir()))
+def test_exercise_pages_of_a_lesson_are_consecutive(course):
+    """تمارين الدرس في صفحات متتالية: الصفحة المتخطاة تعني أن السلسلة أكملت من مراجعة الوحدة، وترقيمها يبدأ من 1
+    (كان ذلك في 2.9 و3.6 من ف1 و4.5 من ف2، 2026-12-15)."""
+    skipped = {}
+    for path in sorted((COURSES_DIR / course / "lessons").glob("lesson_*.json")):
+        ranges = json.loads(path.read_text(encoding="utf-8")).get("exercise_pages") or []
+        pages = [r["page"] for r in ranges]
+        gaps = [(a, b) for a, b in zip(pages, pages[1:], strict=False) if b - a > 1]
+        if gaps:
+            skipped[path.stem] = gaps
+    assert not skipped, (course, skipped)
