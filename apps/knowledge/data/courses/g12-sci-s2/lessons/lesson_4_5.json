@@ -110,13 +110,13 @@
  "exercise_pages": [
   {
    "first": 1,
-   "last": 24,
+   "last": 31,
    "page": 43
   },
   {
-   "first": 25,
+   "first": 32,
    "last": 35,
-   "page": 45
+   "page": 44
   }
  ],
  "examples": [
