@@ -5,7 +5,8 @@ export default defineRailway(() => {
 
   const Postgres = postgres("Postgres", { region: "europe-west4-drams3a" });
   Postgres.deploy = { multiRegionConfig: { "europe-west4-drams3a": { numReplicas: 1 } } };
-  Postgres.networking = { privateNetworkEndpoint: "postgres", tcpProxies: { "5432": {} } };
+  // بلا وكيل TCP عام (قرار المالك 2026-12-16): الوصول من خارج الشبكة الخاصة بنفق `railway connect Postgres --tunnel-only`.
+  Postgres.networking = { privateNetworkEndpoint: "postgres" };
   const Redis = redis("Redis", { region: "europe-west4-drams3a" });
   Redis.deploy = { multiRegionConfig: { "europe-west4-drams3a": { numReplicas: 1 } }, startCommand: "/bin/sh -c \"rm -rf $RAILWAY_VOLUME_MOUNT_PATH/lost+found/ && exec docker-entrypoint.sh redis-server --requirepass $REDIS_PASSWORD --save 60 1 --dir $RAILWAY_VOLUME_MOUNT_PATH\"" };
   Redis.networking = { privateNetworkEndpoint: "redis" };

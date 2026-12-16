@@ -119,5 +119,7 @@ def test_railway_iac_runs_celery_on_the_worker_and_keeps_variables_out_of_code()
     assert "preDeploy" not in worker and "healthcheck" not in worker
     assert "variables: { managed: false }" in text
     assert "env:" not in text and "preserve(" not in text
+    # قاعدة الإنتاج وRedis بالشبكة الخاصة وحدها (قرار المالك 2026-12-16): لا منفذ عام يعيده `railway config apply`.
+    assert "tcpProxies" not in text
     # Railway توقف عن قراءة railway.toml في 2026-12-01: عودته مصدر ثانٍ للإعداد لا يُطبَّق.
     assert not (ROOT / "railway.toml").exists()
