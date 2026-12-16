@@ -15,7 +15,7 @@ from apps.papers.domain.book_source import book_ref
 from apps.papers.domain.generators import REGISTRY, Problem, skill_example, variant_profile
 from apps.papers.domain.item_bank import Item
 
-from .check_items import OpenQuestion, PeriodItems, book_exercise, items_seed
+from .check_items import OpenQuestion, PeriodItems, book_exercise, items_seed, split_check_questions
 from .prep import DIFFERENTIATION_SIZE, PeriodPrep, PrepExample
 
 CLASSWORK, BASIC, ADVANCED, HOMEWORK = "classwork", "basic", "advanced", "homework"
@@ -118,7 +118,12 @@ class _Composer:
         self.notes: list[Note] = []
         self.by_n = {e.n: e for e in prep.practice_examples}
         shown = [*items.formative.values(), *items.warmup, *([items.exit] if items.exit else [])]
-        self.used = {item.fingerprint for item in shown}  # لا تكرر ورقةٌ بندًا معروضًا ولا مسألة ورقة أخرى
+        _, as_open = split_check_questions(prep, items)
+        opened = [q for n, q in items.open.items() if n in as_open]
+        opened += [items.exit_open] if items.exit_open else []
+        self.used = {
+            x.fingerprint for x in (*shown, *(q.problem for q in opened))
+        }  # لا تكرر ورقةٌ بندًا معروضًا ولا مسألة ورقة أخرى
         self.seed = items_seed(prep)
 
     def note(self, code: str, message: str) -> None:

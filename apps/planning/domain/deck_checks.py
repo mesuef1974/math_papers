@@ -48,7 +48,7 @@ from .deck import (
     unit_floor,
 )
 from .deck_phases import SLIDE_PHASE, has_differentiation, slide_phase
-from .plain_math import plain_math
+from .plain_math import linear_math, plain_math
 from .prep import STAGE_NAMES, PeriodPrep, Recall
 from .prep_checks import PASS, CheckResult, _result, blocking_failures
 from .prep_sheet import STAGE_LABELS, recall_label
@@ -380,7 +380,7 @@ def allowed_words(prep: PeriodPrep, items: PeriodItems | None = None) -> frozens
     )
     bank_texts = [t for item in shown for t in item_words_source(item)]
     opened = [*items.open.values(), *([items.exit_open] if items.exit_open else [])]
-    bank_texts += [plain_math(t) for q in opened for t in (q.problem.stem, q.problem.answer)]
+    bank_texts += [plain_math(linear_math(t)) for q in opened for t in (q.problem.stem, q.problem.answer)]
     return frozenset(
         _words(
             [
