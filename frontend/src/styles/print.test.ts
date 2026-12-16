@@ -90,6 +90,12 @@ describe("ألوان الورق المطبوع", () => {
     expect(pack.slice(pack.indexOf("@media print {"))).toMatch(/\.pack-key li \{\s*break-inside: avoid;/);
   });
 
+  it("الجواب في مفتاح الباقة لا يلاصق خطواته، ولا الخطوة ما تحتها ولو كان جواب السؤال التالي", () => {
+    const steps = rule(readFileSync(join(COMPONENTS, "LessonPackageSheets.vue"), "utf-8"), ".steps");
+    expect(steps).toMatch(/\n\s*gap: var\(--space-(?:[2-9]|\d\d)\);/);
+    expect(steps).toMatch(/\n\s*margin-block: var\(--space-(?:[2-9]|\d\d)\);/);
+  });
+
   it("رقم الصفحة بحبر النص النهاري كسطر الحقوق المجاور", () => {
     const pageBox = print.slice(print.indexOf("@bottom-left {"), print.indexOf("}", print.indexOf("@bottom-left {")));
     expect(pageBox).toContain(`color: ${light.get("--color-ink")};`);

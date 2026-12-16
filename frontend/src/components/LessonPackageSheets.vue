@@ -177,8 +177,11 @@ function bookText(entry: PackageEntry): string {
 .card .work {
   display: none;
 }
+/* فاصل بين الجواب وخطواته، وبين الخطوات، وقبل الجواب التالي: الكسور المتتالية تتلاصق بلا فاصل */
 .steps {
   display: grid;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
   font-size: var(--print-small);
   color: var(--color-ink-soft);
 }
