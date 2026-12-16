@@ -112,6 +112,17 @@ def fills_gaps(saved: Mapping[str, int], package: LessonPackage) -> bool:
     return any(size > saved.get(kind, 0) for kind, size in sheet_sizes(package))
 
 
+def book_numbers(package: LessonPackage) -> dict[str, set[int]]:
+    """أرقام تمارين الكتاب في كل ورقة بنوعها."""
+    return {s.kind: {e.number for e in s.entries if isinstance(e, BookEntry)} for s in package.sheets}
+
+
+def repeats_classwork(numbers: Mapping[str, Collection[int]]) -> bool:
+    """بطاقة الفحص أو الخروج تعيد تمرينًا من التدريب الصفي؛ `numbers` أرقام تمارين الكتاب في كل ورقة بنوعها."""
+    asked = {*numbers.get(FORMATIVE, ()), *numbers.get(EXIT, ())}
+    return not asked.isdisjoint(numbers.get(CLASSWORK, ()))
+
+
 class _Composer:
     def __init__(self, prep: PeriodPrep, items: PeriodItems, blocked: Collection[int]):
         self.prep, self.items, self.blocked = prep, items, frozenset(blocked)
