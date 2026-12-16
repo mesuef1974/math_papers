@@ -27,7 +27,7 @@ from apps.papers.domain.item_bank import (
 )
 
 from .deck_phases import check_room
-from .plain_math import convertible, plain_math
+from .plain_math import convertible, linear_math, plain_math
 from .prep import PeriodPrep, prep_digest
 
 OPTION_LETTERS = ("أ", "ب", "ج", "د")
@@ -248,13 +248,16 @@ def _example_item(
     return first
 
 
-def _item(prep: PeriodPrep, example: int, seed: int, exit_variant: str | None = None) -> Item | None:
-    """بند التحقق: صيغة الرسم أولًا غير صيغة بطاقة الخروج الفعلية `exit_variant` (إن كان مثاله مثالها)، وإلا صيغة
-    المثال الثانية (غير صيغة الخروج الأولى) إن وُجدت وصلحت، وإلا الأولى."""
+def _item(prep: PeriodPrep, example: int, seed: int, ticket: Item | None = None) -> Item | None:
+    """بند التحقق: صيغة الرسم أولًا غير صيغة بطاقة الخروج `ticket` (إن كان مثاله مثالها)، وإلا صيغة المثال الثانية (غير
+    صيغة الخروج الأولى) إن وُجدت وصلحت، وإلا الأولى؛ ومثال الصيغة الواحدة ببذرة أخرى إن وقع على سؤال البطاقة نفسه."""
     rest = range(
         2, example_variants(prep.course, prep.lesson, example)
     )  # بعد (1, 0): كل صيغة غير صيغة الخروج
-    found = _example_item(prep, example, seed, skip=exit_variant, fallback=(1, 0, *rest))
+    skip = ticket.variant if ticket else None
+    found = _example_item(prep, example, seed, skip=skip, fallback=(1, 0, *rest))
+    if found and ticket and found[0].fingerprint == ticket.fingerprint:
+        found = _example_item(prep, example, seed + 2 * SEED_TRIES, skip=skip, fallback=(1, 0, *rest))
     return None if found is None else found[0]
 
 
@@ -334,7 +337,7 @@ def _own_exercises(prep: PeriodPrep, example: int) -> list[int]:
 
 
 def book_exercise(prep: PeriodPrep, example: int, *, exit: bool = False) -> int | None:
-    """تمرين الكتاب لمثال لا صيغة تعطي له سؤالًا يُعرض (جدول أو دالة متعددة التعريف أو رسم): أول تمرين من صفوفه لم تأخذه
+    """تمرين الكتاب لمثال لا صيغة تعطي له سؤالًا يُعرض: أول تمرين من صفوفه لم تأخذه
     تدريبات الحصة ولا الواجب، وإلا أول تمارينه. التقييم البنائي لمثال بطاقة الخروج متابعة تدريبه الصفي، فيبقى الحر للخروج."""
     if not exit and prep.exit_ticket and prep.exit_ticket.example == example:
         work = next((c for c in prep.classwork if c.example == example), None)
@@ -365,13 +368,14 @@ def reserve_exit(prep: PeriodPrep) -> PeriodPrep:
 
 def question_parts(problem: Problem) -> tuple[str, ...]:
     """نص السؤال المفتوح مقسومًا كما يُعرض؛ «مثّل بيانيًا» تجاوره شبكته فسطره أضيق."""
-    return split_stem(problem.stem, line_chars(problem.graph))
+    return split_stem(linear_math(problem.stem), line_chars(problem.graph))
 
 
 def _open_question(
     prep: PeriodPrep, example: int, kind: str, taken: set[str], *, drawn: bool = True
 ) -> OpenQuestion | None:
-    """`drawn` يسمح بسؤال «مثّل بيانيًا»: لا يُسمح به إلا حين تنفرد شريحته بشبكته."""
+    """`drawn` يسمح بسؤال «مثّل بيانيًا»: لا يُسمح به إلا حين تنفرد شريحته بشبكته. والمسألة التي في نصها جدول أو دالة متعددة
+    التعريف (تُعرض جملًا، `linear_math`) حين لا مسألة غيرها للمثال: سؤال محدد بإجابته بدل تمرين الكتاب المحلول في الصف."""
     seed = f"{items_seed(prep)}|{kind}|{example}"
     found = [
         (problem, used)
@@ -382,6 +386,7 @@ def _open_question(
     ]
     if not found:
         return None
+    found = [pair for pair in found if linear_math(pair[0].stem) == pair[0].stem] or found
     problem, used = min(found, key=lambda pair: len(question_parts(pair[0])))  # الأقصر أولًا، ثم ترتيب التوليد
     taken.add(problem.fingerprint)
     return OpenQuestion(example, used, problem)
@@ -450,7 +455,7 @@ def _build_items(prep: PeriodPrep) -> PeriodItems:
     formative = {}
     for n in prep.formative:
         shares = ticket is not None and n == prep.exit_ticket.example
-        item = _item(prep, n, seed, ticket.variant if shares else None)
+        item = _item(prep, n, seed, ticket if shares else None)
         if item is not None:
             formative[n] = item
     warmup = _warmup_items(prep, seed + 2)
@@ -476,9 +481,9 @@ def _build_items(prep: PeriodPrep) -> PeriodItems:
     )
 
 
-def item_stem(item: Item) -> str:
+def item_stem(item: Item | Problem) -> str:
     """نص السؤال كما يُعرض على الطلاب: في شريحة البند وفي جدول إدخال النتائج."""
-    return isolate_number_ranges(plain_math(item.stem))
+    return isolate_number_ranges(plain_math(linear_math(item.stem)))
 
 
 def option_text(text: str) -> str:

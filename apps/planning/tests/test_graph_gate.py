@@ -333,6 +333,23 @@ CHANGED_BY_INTERVAL_NOTATION = {
 }
 
 
+# سؤال الجدول والدالة متعددة التعريف يُعرض جملًا (`plain_math.linear_math`، طلب المالك 2026-12-16) فصار سؤالًا مفتوحًا
+# بإجابته بدل تمرين الكتاب المحلول في الصف، ولا حاجة لحجز تمرين للخروج؛ وبند تحقّق 2.7/2 لا يطابق بطاقة خروجه (مقيس على الفرع).
+CHANGED_BY_LINEAR_MATH = {
+    (G10, "1.1", 2): ("open",),
+    (G10, "1.1", 3): ("open",),
+    (G12, "1.1", 1): ("open",),
+    (G12, "1.1", 4): ("open",),
+    (G12, "1.4", 1): ("open",),
+    (G12, "1.4", 3): ("open",),
+    (G12, "1.4", 4): ("open",),
+    (G12, "2.1", 1): ("open",),
+    (G12, "2.1", 4): ("open",),
+    (G12, "2.2", 3): ("open",),
+    (G12, "2.7", 2): ("formative",),
+}
+
+
 def merged(*changes: dict) -> dict:
     """الحصص المتغيرة من كل سبب، وحقول الحصة الواحدة اتحاد حقول أسبابها بترتيب `FIELDS`."""
     result: dict = {}
@@ -575,6 +592,7 @@ def test_only_the_listed_periods_changed():
         CHANGED_BY_UNIT_COEFFICIENT,
         CHANGED_BY_ESSAY_FORMS,
         CHANGED_BY_INTERVAL_NOTATION,
+        CHANGED_BY_LINEAR_MATH,
     )
 
 

@@ -64,6 +64,22 @@ def test_a_complete_snapshot_stays_as_delivered(teacher):
 
 
 @pytest.mark.django_db
+def test_a_card_repeating_a_class_exercise_replaces_the_snapshot(teacher):
+    """قرار المالك 2026-12-16: اللقطة التي يعيد فحصها أو خروجها تمرينًا من التدريب الصفي تُجدَّد مرة، والأعداد كما هي."""
+    first = {a.kind: a for a in save_lesson_package(teacher, "g12-sci-s1", "2.1", 1)}
+    sizes = _sizes()
+    solved = first["classwork"].items.order_by("order").last().snapshot
+    assert solved["number"] == 7
+    AssignmentItem.objects.filter(assignment=first["exit"]).update(snapshot=solved)
+    save_lesson_package(teacher, "g12-sci-s1", "2.1", 1)
+    assert _sizes() == sizes
+    assert "number" not in AssignmentItem.objects.get(assignment__kind="exit").snapshot
+    before = _rows()
+    save_lesson_package(teacher, "g12-sci-s1", "2.1", 1)
+    assert _rows() == before
+
+
+@pytest.mark.django_db
 def test_print_payload_passes_the_schema_and_keeps_book_exercises_to_numbers(teacher):
     # الحصة الأخيرة من درس ممتلئ: هدف المثال 5 مع تدريبات الدرس كله، وفيها المصادر الثلاثة
     payload = lesson_package_payload(teacher, GRADE10_SLUG, "1.1", 3, section="10-1")

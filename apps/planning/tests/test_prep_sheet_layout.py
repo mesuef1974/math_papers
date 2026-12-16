@@ -9,7 +9,8 @@ from docx import Document
 
 from apps.curriculum.courses import GRADE10_SLUG
 from apps.planning import selectors
-from apps.planning.domain.check_items import book_exercise, period_items
+from apps.planning.domain import check_items
+from apps.planning.domain.check_items import PeriodItems, book_exercise
 from apps.planning.prep_word import AID_ROWS, AIDS, CHECKED, TEACH_ROW, TEMPLATE, prep_docx
 
 
@@ -31,17 +32,16 @@ def test_template_tables_flow_with_the_page_and_do_not_float():
 
 
 @pytest.mark.django_db
-def test_exit_card_exercise_is_not_solved_in_class(loaded_courses):
+def test_exit_card_exercise_is_not_solved_in_class(loaded_courses, monkeypatch):
+    """الحجز لمقرر بلا صيغ: كل حصص المقررين صار لخروجها سؤال مولَّد، فتُجرَّب القاعدة بحصصهما بلا بنود."""
+    monkeypatch.setattr(check_items, "period_items", lambda prep: PeriodItems(formative={}, exit=None))
     checked = 0
     for course in (GRADE10_SLUG, "g12-sci-s1"):
         for item in selectors.lesson_preps(course):
-            prep = item.prep
+            prep = check_items.reserve_exit(item.prep)
             if prep.exit_ticket is None:
                 continue
             n = prep.exit_ticket.example
-            items = period_items(prep)
-            if items.exit is not None or items.exit_open is not None:
-                continue
             work = next(c for c in prep.classwork if c.example == n)
             number = book_exercise(prep, n, exit=True)
             if number in work.exercises:  # لا حجز ممكن إلا بتمرين صفي وحيد

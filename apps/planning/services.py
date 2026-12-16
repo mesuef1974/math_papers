@@ -44,7 +44,7 @@ from .domain.deck import DeckError, build_period_deck, school_key, warmup_key
 from .domain.deck_checks import check_deck
 from .domain.feedback import ClassOutcome, Decision
 from .domain.item_results import Entry, clean_entries, mark
-from .domain.lesson_package import fills_gaps
+from .domain.lesson_package import book_numbers, fills_gaps, repeats_classwork
 from .domain.lesson_run import LessonRun
 from .domain.objective_text import (
     ObjectiveLockedError,
@@ -1185,18 +1185,21 @@ def apply_objective_suggestions(
 @transaction.atomic
 def save_lesson_package(owner: AbstractBaseUser, course: str, lesson: str, k: int) -> list[Assignment]:
     """يحفظ أوراق باقة الحصة من تحضير المعلم. idempotent: البصمة نفسها لا تكتب شيئًا (فتبقى اللقطة كما سُلّمت) إلا أن
-    يملأ التأليف الحالي نقصها (`fills_gaps`، قرار المالك 2026-12-09)، وتغيّر التحضير يستبدل أوراق الحصة كلها.
+    يملأ التأليف الحالي نقصها (`fills_gaps`، قرار المالك 2026-12-09) أو يزيل منها فحصًا أو خروجًا يعيد تمرينًا صفيًّا
+    (`repeats_classwork`، قراره 2026-12-16)، وتغيّر التحضير يستبدل أوراق الحصة كلها.
     `PrepNotFoundError` لحصة مجهولة."""
     item = selectors.period_item(course, lesson, k, owner)
     digest = prep_digest(item.prep)
     row = Lesson.objects.select_for_update().get(course__slug=course, code=lesson)
     saved = Assignment.objects.filter(owner=owner, lesson=row, period=k)
-    existing = list(saved.annotate(size=Count("items")).order_by("order"))
+    existing = list(saved.annotate(size=Count("items")).order_by("order").prefetch_related("items"))
     siblings = [p for p in selectors.owner_preps(course, owner) if p.prep.lesson == lesson]
     package = selectors.period_package(item, siblings)
     same_prep = existing and all(a.prep_digest == digest for a in existing)
     if same_prep and not fills_gaps({a.kind: a.size for a in existing}, package):
-        return existing
+        numbers = {a.kind: {i.snapshot.get("number") for i in a.items.all()} - {None} for a in existing}
+        if not repeats_classwork(numbers) or repeats_classwork(book_numbers(package)):
+            return existing
     saved.delete()
     out = []
     for order, sheet in enumerate(package.sheets, start=1):

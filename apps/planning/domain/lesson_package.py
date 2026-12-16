@@ -15,7 +15,7 @@ from apps.papers.domain.book_source import book_ref
 from apps.papers.domain.generators import REGISTRY, Problem, skill_example, variant_profile
 from apps.papers.domain.item_bank import Item
 
-from .check_items import OpenQuestion, PeriodItems, book_exercise, items_seed
+from .check_items import OpenQuestion, PeriodItems, book_exercise, items_seed, split_check_questions
 from .prep import DIFFERENTIATION_SIZE, PeriodPrep, PrepExample
 
 CLASSWORK, BASIC, ADVANCED, HOMEWORK = "classwork", "basic", "advanced", "homework"
@@ -112,13 +112,29 @@ def fills_gaps(saved: Mapping[str, int], package: LessonPackage) -> bool:
     return any(size > saved.get(kind, 0) for kind, size in sheet_sizes(package))
 
 
+def book_numbers(package: LessonPackage) -> dict[str, set[int]]:
+    """أرقام تمارين الكتاب في كل ورقة بنوعها."""
+    return {s.kind: {e.number for e in s.entries if isinstance(e, BookEntry)} for s in package.sheets}
+
+
+def repeats_classwork(numbers: Mapping[str, Collection[int]]) -> bool:
+    """بطاقة الفحص أو الخروج تعيد تمرينًا من التدريب الصفي؛ `numbers` أرقام تمارين الكتاب في كل ورقة بنوعها."""
+    asked = {*numbers.get(FORMATIVE, ()), *numbers.get(EXIT, ())}
+    return not asked.isdisjoint(numbers.get(CLASSWORK, ()))
+
+
 class _Composer:
     def __init__(self, prep: PeriodPrep, items: PeriodItems, blocked: Collection[int]):
         self.prep, self.items, self.blocked = prep, items, frozenset(blocked)
         self.notes: list[Note] = []
         self.by_n = {e.n: e for e in prep.practice_examples}
         shown = [*items.formative.values(), *items.warmup, *([items.exit] if items.exit else [])]
-        self.used = {item.fingerprint for item in shown}  # لا تكرر ورقةٌ بندًا معروضًا ولا مسألة ورقة أخرى
+        _, as_open = split_check_questions(prep, items)
+        opened = [q for n, q in items.open.items() if n in as_open]
+        opened += [items.exit_open] if items.exit_open else []
+        self.used = {
+            x.fingerprint for x in (*shown, *(q.problem for q in opened))
+        }  # لا تكرر ورقةٌ بندًا معروضًا ولا مسألة ورقة أخرى
         self.seed = items_seed(prep)
 
     def note(self, code: str, message: str) -> None:

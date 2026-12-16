@@ -20,6 +20,7 @@ from apps.papers.domain.item_bank import open_problems
 from apps.papers.tests.test_docx import M, W, sample_payload
 from apps.papers.word.builder import build_docx
 from apps.planning.domain import lesson_package
+from apps.planning.domain.check_items import PeriodItems
 
 DRAWINGS = (
     ("1.2", drawn.draw_vertex_form),
@@ -103,8 +104,9 @@ def test_lesson_package_takes_a_question_that_needs_a_drawn_answer(monkeypatch, 
     """مفتاح الباقة يعرض رسم الإجابة (المرحلة 5)، فتدخلها الصيغة بشبكتها الفارغة."""
     monkeypatch.setitem(lesson_package.REGISTRY, (GRADE10_SLUG, lesson), [generator])
     monkeypatch.setattr(lesson_package, "items_seed", lambda prep: "s")
+    monkeypatch.setattr(lesson_package, "split_check_questions", lambda prep, items: ([], ()))
     prep = SimpleNamespace(course=GRADE10_SLUG, lesson=lesson, practice_examples=())
-    items = SimpleNamespace(formative={}, warmup=(), exit=None)
+    items = PeriodItems(formative={}, exit=None)
     composer = lesson_package._Composer(prep, items, ())
     n = skill_example(GRADE10_SLUG, lesson, generator.__name__)
     example = SimpleNamespace(n=n, page=None, conceptual=True)

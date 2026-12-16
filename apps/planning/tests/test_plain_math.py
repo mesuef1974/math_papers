@@ -3,7 +3,7 @@
 import pytest
 
 from apps.papers.domain.bidi import LRM, RLM, strip_isolation
-from apps.planning.domain.plain_math import convertible, plain_math
+from apps.planning.domain.plain_math import convertible, linear_math, plain_math
 
 
 def conv(text: str) -> str:
@@ -63,3 +63,21 @@ def test_unsafe_math_is_not_convertible(text):
 def test_plain_text_and_clean_math_are_convertible():
     assert convertible("جملة عربية بلا صيغة")
     assert convertible(r"$\dfrac{x}{2}+\sqrt{x}$")
+
+
+def test_piecewise_function_is_written_as_sentences():
+    text = r"هل الدالة $f(x)=\begin{cases} 3 - 2 x & x<0 \\ x^{2} & x \ge 0 \end{cases}$ متصلة عند $x=0$؟"
+    assert linear_math(text) == (
+        r"هل الدالة $f(x)=3 - 2 x$ حين $x<0$، و$f(x)=x^{2}$ حين $x \ge 0$، متصلة عند $x=0$؟"
+    )
+    assert convertible(linear_math(text))
+
+
+def test_table_of_values_is_written_as_values_without_naming_a_table():
+    text = r"يبيّن الجدول قيمًا للدالة $f$: $\begin{array}{c|cc} x & -1 & 2 \\ \hline f(x) & 4 & -3 \end{array}$ أوجد $f(2)$."
+    assert linear_math(text) == "من قيم الدالة $f$: $f(-1)=4$، $f(2)=-3$. أوجد $f(2)$."
+
+
+@pytest.mark.parametrize("text", [r"$\begin{array}{c} 1 \end{array}$", r"$\dfrac{x}{2}$", "بلا صيغة"])
+def test_other_text_is_left_as_it_is(text):
+    assert linear_math(text) == text

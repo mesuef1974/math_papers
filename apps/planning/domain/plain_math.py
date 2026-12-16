@@ -67,6 +67,9 @@ SYMBOLS = {
     "log": "log",
     "lim": "lim",
 }
+# دالة متعددة التعريف أو جدول قيم في صيغة وحده: `linear_math` يكتبهما جملًا حيث لا يعرض الملف مصفوفة
+BLOCK = re.compile(r"\$([^$]*?)\\begin\{(cases|array)\}(?:\{[^{}]*\})?([^$]*?)\\end\{\2\}\s*\$")
+TABLE_INTRO, VALUES_INTRO = "يبيّن الجدول قيمًا للدالة", "من قيم الدالة"
 SPACING = frozenset({",", "!", ";", ":", " ", "quad", "qquad"})
 TRANSPARENT = frozenset({"mathbb", "mathrm", "text", "operatorname", "mathbf", "overline"})
 BLOCKERS = ("\\begin", "\\end", "\\hline", "&")
@@ -184,6 +187,39 @@ def convertible(text: str) -> bool:
     except (ValueError, IndexError):
         return False
     return "\\" not in converted and "$" not in converted
+
+
+def _cases_text(head: str, rows: list[list[str]]) -> str | None:
+    """`f(x)=` وفروعها: «f(x)=… حين …، وf(x)=… حين …،»."""
+    if any(len(row) != 2 for row in rows):
+        return None
+    return "، و".join(f"${head}{value}$ حين ${condition}$" for value, condition in rows) + "،"
+
+
+def _table_text(head: str, rows: list[list[str]]) -> str | None:
+    """جدول قيم بصفين (المتغير ثم الدالة): «f(-1)=4، f(1)=-4.»."""
+    if head.strip() or len(rows) != 2 or len(rows[0]) != len(rows[1]):
+        return None
+    (variable, *inputs), (name, *values) = rows
+    if not name.endswith(f"({variable})"):
+        return None
+    function = name.removesuffix(f"({variable})")
+    return "، ".join(f"${function}({x})={y}$" for x, y in zip(inputs, values, strict=True)) + "."
+
+
+def linear_math(text: str) -> str:
+    """النص وقد كُتبت فيه الدالة متعددة التعريف (`cases`) وجدول قيم الدالة (`array` بصفين) جملًا بصيغ مفردة، للشريحة وخانة
+    Word النصية؛ وما لا يُعرف شكله يبقى كما هو فيرفضه `convertible`."""
+
+    def sentence(found: re.Match[str]) -> str:
+        head, kind, body = found.groups()
+        lines = [line for line in body.replace("\\hline", "").split("\\\\") if line.strip()]
+        rows = [[cell.strip() for cell in line.split("&")] for line in lines]
+        written = (_cases_text if kind == "cases" else _table_text)(head, rows)
+        return found.group(0) if written is None else written
+
+    linear = BLOCK.sub(sentence, text)
+    return linear if linear == text else linear.replace(TABLE_INTRO, VALUES_INTRO)
 
 
 def plain_math(text: str) -> str:

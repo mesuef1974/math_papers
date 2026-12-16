@@ -34,6 +34,7 @@ G12 = "g12-sci-s1"
 GRAPH_KEYS = ("warmup_graphs", "closing_graphs", "teach_assessment_graphs", "check_assessment_graphs")
 # (المقرر، الدرس، الحصة، تجزئة حقول الورقة، تجزئة نص ملف Word)
 # تجزئات الحقول أُعيد قياسها بعد حقل `named_sheets` (فارغ فيها): بحذفه تعود تجزئاتها القديمة، ونص Word كما هو
+# أُعيد قياس ما تغيّر سؤاله من تمرين كتاب إلى جدول أو دالة متعددة التعريف جملًا (`linear_math`، 2026-12-16)
 PINNED = [
     (
         GRADE10_SLUG,
@@ -55,8 +56,8 @@ PINNED = [
         G12,
         "1.1",
         1,
-        "a33a882d7204598f5ea165d99123e13a47f17502420796077faf075517978de4",  # pragma: allowlist secret
-        "f31a295306df7ab6720a4f7096aee00382f19177722c81d35feea13a55b2f0e9",  # pragma: allowlist secret
+        "5b1c4b33a594923cc1d503bd5d1005091a1119b2fb3ebc89bd4f323270188197",  # pragma: allowlist secret
+        "b6f0e852902bd9278bed143fa03b3e046c117256d3dc0ab6f40763a0b63632b5",  # pragma: allowlist secret
     ),
     (
         G12,

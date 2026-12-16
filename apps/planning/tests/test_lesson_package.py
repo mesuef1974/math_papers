@@ -36,12 +36,13 @@ from apps.planning.services import lesson_package_payload
 G12 = "g12-sci-s1"
 DRAWINGS = [("1.3", 1, "draw_standard_form"), ("2.8", 1, "solve_system_by_graphing")]
 # (المقرر، الدرس، الحصة، تجزئة لقطات الباقة بلا answer_graph): قيست على main قبل دخول «مثّل بيانيًا» الباقة
+# أُعيد قياس ما تغيّر سؤاله من تمرين كتاب إلى جدول أو دالة متعددة التعريف جملًا (`linear_math`، 2026-12-16)
 UNCHANGED = [
     (
         GRADE10_SLUG,
         "1.1",
         2,
-        "e36bf67d8a7e439f969e68712dd29532cbc3553704bfcaa3814a01c0ac5e8526",  # pragma: allowlist secret
+        "3394298c8debc6674f57996c09ff0f9f144212561e1c3f809f6c04bc03acaff5",  # pragma: allowlist secret
     ),
     (
         GRADE10_SLUG,
@@ -60,7 +61,7 @@ UNCHANGED = [
         "1.1",
         1,
         # أُعيد قياسها بعد قرار معامل الواحد (2026-12-07): «$-a+1$» بدل «$-1a+1$» في خطوتين، والباقي كما هو
-        "38ab8783e5968341b928910d245feaeac384d04120a1c8a1551161c2d89f7c39",  # pragma: allowlist secret
+        "c4799cfe0c76d63b5e0f09c025b056f4aef5bfd360c40bdae51e619e15e43d52",  # pragma: allowlist secret
     ),
     (
         G12,
@@ -92,7 +93,7 @@ UNCHANGED = [
         G12,
         "2.1",
         4,
-        "0de9cbc321e1c44ac9551425d4a2c77a46b2cc9ad731ca6d3268460f92e180d9",  # pragma: allowlist secret
+        "0e73fb54e7a5d10af8cc71f193d6245f1691e36bb7ca28575277e2cb5552e9b3",  # pragma: allowlist secret
     ),
     (
         G12,
