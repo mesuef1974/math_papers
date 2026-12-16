@@ -145,6 +145,10 @@
   .no-print {
     display: none !important;
   }
+  /* عنوان القسم لا ينفرد في آخر الصفحة عمّا تحته، في كل ورقة ومفتاح */
+  .sheet :is(h2, h3, h4) {
+    break-after: avoid;
+  }
   .print-frame {
     display: table;
     inline-size: 100%;

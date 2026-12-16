@@ -84,6 +84,12 @@ describe("ألوان الورق المطبوع", () => {
     }
   });
 
+  it("عنوان القسم لا ينفصل عمّا تحته، وإجابة مفتاح الباقة كتلة واحدة", () => {
+    expect(printMedia).toMatch(/\.sheet :is\(h2, h3, h4\) \{\s*break-after: avoid;/);
+    const pack = readFileSync(join(COMPONENTS, "LessonPackageSheets.vue"), "utf-8");
+    expect(pack.slice(pack.indexOf("@media print {"))).toMatch(/\.pack-key li \{\s*break-inside: avoid;/);
+  });
+
   it("رقم الصفحة بحبر النص النهاري كسطر الحقوق المجاور", () => {
     const pageBox = print.slice(print.indexOf("@bottom-left {"), print.indexOf("}", print.indexOf("@bottom-left {")));
     expect(pageBox).toContain(`color: ${light.get("--color-ink")};`);
