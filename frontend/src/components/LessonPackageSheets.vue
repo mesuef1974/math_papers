@@ -189,5 +189,9 @@ function bookText(entry: PackageEntry): string {
   .pack-sheet:first-of-type {
     break-before: auto;
   }
+  /* إجابة المسألة في المفتاح كتلة واحدة: خطواتها ورسمها مع جوابها */
+  .pack-key li {
+    break-inside: avoid;
+  }
 }
 </style>
