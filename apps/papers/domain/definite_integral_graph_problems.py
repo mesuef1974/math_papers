@@ -21,9 +21,7 @@ from .definite_integral_problems import (
     ROOT_AND_LINE,
     Pairs,
     choices,
-    dec,
     definite,
-    limited_rhs,
     make,
     split_area_pairs,
     tv,
@@ -740,51 +738,3 @@ def net_gain_until_rates_meet_from_graph(rng: random.Random) -> Problem:
 
 # ---------------------------------------------------------------------------------------------------------------
 # 5.6 المعادلات التفاضلية
-
-
-GROWTH_SCALES = (4, 5, 6, 8)  # الحد الأقصى M بوحدات الشبكة
-GROWTH_RATES = tuple(sp.Rational(n, 10) for n in (2, 3, 4, 5))
-
-
-@unit5("5.6", example=5)
-def limited_growth_from_graph(rng: random.Random) -> Problem:
-    """نمو محدود: الحد الأقصى مستقيم أفقي متقطع والقيمة الابتدائية نقطة على المحور الصادي في الرسم، والمطلوب الحل."""
-
-    def build() -> tuple | None:
-        k, top = rng.choice(GROWTH_RATES), rng.choice(GROWTH_SCALES)
-        y0 = rng.randint(1, top - 2)
-        solution = top - (top - y0) * sp.exp(-k * t)
-        flipped, ignored, unlimited = (
-            top - (top - y0) * sp.exp(k * t),
-            top - top * sp.exp(-k * t),
-            y0 * sp.exp(k * t),
-        )
-        pairs = (("sign", flipped), ("partial", ignored), ("concept", unlimited))
-        texts = {
-            solution: f"$y={top}-{top - y0}e^{{{dec(-k)}t}}$",
-            flipped: f"$y={top}-{top - y0}e^{{{dec(k)}t}}$",
-            ignored: f"$y={top}-{top}e^{{{dec(-k)}t}}$",
-            unlimited: f"$y={coef(y0)}e^{{{dec(k)}t}}$",
-        }
-        made = choices(solution, pairs, texts.__getitem__)
-        curve = solution.subs(t, x)
-        graph = scene([(curve, 0, 8)], [], ((0, y0),), None, (top,), window=(-1, 9, -1, top + 1))
-        return (k, top, y0, solution, pairs, made, graph) if made and graph else None
-
-    k, top, y0, solution, pairs, made, graph = retry(build)
-    stem = rf"يبيّن الشكل حل $\dfrac{{dy}}{{dt}}={dec(k)}\left(M-y\right)$ والمستقيم المتقطع $y=M$. أوجد $y$ بدلالة $t$."
-    steps = (
-        f"من الرسم: $M={top}$ والنقطة $(0,{y0})$ على المنحنى، فالمعادلة ${limited_rhs(k, top)}$ و$y(0)={y0}$",
-        rf"نفصل: $\dfrac{{dy}}{{{top}-y}}={dec(k)}\,dt$، فإن ${top}-y=Ae^{{{dec(-k)}t}}$ و$A={top - y0}$",
-        made[0],
-    )
-    check = {
-        "type": "drawn_limited_growth",
-        "k": k,
-        "M": top,
-        "y0": y0,
-        "y": solution.subs(t, x),
-        "wrongs": [w.subs(t, x) for w in wrong_values(pairs)],
-        "texts": {"answer": made[0], "wrong": list(made[1])},
-    }
-    return finish("5.6", stem, made, steps, "A", graph, check)

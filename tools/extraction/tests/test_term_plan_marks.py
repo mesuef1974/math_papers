@@ -94,3 +94,23 @@ def test_split_option_column_is_folded_into_its_primary():
     rows = [[None, "حل المشكلات"], ["التواصل", None]]
     term_plan._fold_split_columns(rows, {"competencies": 0}, {0})
     assert [row[0] for row in rows] == ["حل المشكلات", "التواصل"]
+
+
+def test_header_split_over_two_rows_still_requires_its_option_columns():
+    """ترويسة «عدد» فوق «الحصص» لا يعيّن صفها الأعمدة فتُقرأ من المحتوى، وعمود كفايات لا يطابق شيئًا خطأ لا صمت."""
+
+    def table(skills):
+        return PageTable(
+            1,
+            [
+                ["القيم", "الكفايات", "عدد", "الدروس", "الزمن"],
+                [None, "والمهارات", "الحصص", None, None],
+                ["الإيجابية والمثابرة", skills, "4", "4-1 عنوان", WEEK1],
+                [None, None, "1", "4-2 عنوان", None],
+            ],
+        )
+
+    item, _ = parse([table("التفكير الناقد والإبداعي\nالاستقصاء والبحث")])["weeks"][0]["items"]
+    assert (item["lesson"], item["competencies"]) == ("4.1", ["creative_critical", "inquiry"])
+    with pytest.raises(TermPlanError, match="الصفحة 1"):
+        parse([table("كفاية مجهولة")])

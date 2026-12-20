@@ -65,7 +65,6 @@ PINS = {
     "g12-sci-s2/5.4/volume_parabola_between_roots_from_graph": "7731f10ba38149a6",  # pragma: allowlist secret
     "g12-sci-s2/5.4/cone_volume_from_graph": "99d249afe69afe14",  # pragma: allowlist secret
     "g12-sci-s2/5.5/net_gain_until_rates_meet_from_graph": "6e9d39fb07c0c8d6",  # pragma: allowlist secret
-    "g12-sci-s2/5.6/limited_growth_from_graph": "dccf974c28b0c747",  # pragma: allowlist secret
     # صيغ رسم الوحدة 7 من الثاني عشر ف2 (قرار المالك 2026-12-07): صيغ جديدة، بصماتها عند إضافتها
     "g12-sci-s2/7.2/complex_point_from_graph": "3cc861313c69b8ca",  # pragma: allowlist secret
     "g12-sci-s2/7.2/conjugate_graph_choice": "128f6700a3863ca9",  # pragma: allowlist secret
@@ -90,8 +89,4 @@ PINS = {
     "g12-sci-s2/6.2/boat_resultant_from_graph": "bc2aedc7f5fdc5d1",  # pragma: allowlist secret
     "g12-sci-s2/6.2/difference_magnitude_from_graph": "a39650dd745f2a64",  # pragma: allowlist secret
     "g12-sci-s2/6.3/angle_between_from_graph": "65a9db4dca039434",  # pragma: allowlist secret
-    "g12-sci-s2/8.4/shaded_standard_area": "642b033f7d847f85",  # pragma: allowlist secret
-    "g12-sci-s2/8.4/shaded_standard_area_choice": "9d72de5ba92f3e64",  # pragma: allowlist secret
-    "g12-sci-s2/8.4/units_shaded_area": "6a0d90d0ad630e98",  # pragma: allowlist secret
-    "g12-sci-s2/8.4/units_shaded_choice": "3d8db9553f0c3728",  # pragma: allowlist secret
 }

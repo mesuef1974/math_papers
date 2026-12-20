@@ -48,6 +48,8 @@ Row = list[str | None]
 # تتابع الأرقام بفواصله (2.10 و30/8) وحدة واحدة يسارًا إلى يمين في خوارزمية الاتجاه
 _RUN = re.compile(r"\d+(?:[.,:/\-]\d+)*")
 _LESSON = re.compile(r"(?<!\d)\d{1,2}\.\d{1,2}(?!\d)")
+# رمز درس بشرطة في أول الخلية يليه عنوانه (4-1 ثم نص): الشرطة في غير أول الخلية رقم نظرية أو تاريخ
+_DASH_LESSON = re.compile(r"^(\s*[1-9])\s*-\s*([1-9]\d?)(?=\s*[^\W\d_])")
 _YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)")
 _COUNT = re.compile(r"\d{1,2}")
 _THEOREM = re.compile(r"\d+\s*-\s*\d+")
@@ -92,6 +94,11 @@ def _has(key: str, *words: str) -> bool:
     return all(_key(word) in key for word in words)
 
 
+def dotted(cell: str | None) -> str | None:
+    """الخلية ورمز درسها في أولها بنقطة: بعض الخطط تكتبه بشرطة (4-1)."""
+    return None if cell is None else _DASH_LESSON.sub(r"\1.\2", cell)
+
+
 def _numbers(text: str | None) -> list[int]:
     return [int(n) for n in re.findall(r"\d+", norm(text or ""))]
 
@@ -125,13 +132,23 @@ def _columns(row: Row) -> dict[str, int] | None:
     return found if {"periods", "lesson", "time"} <= found.keys() else None
 
 
+def _named_options(rows: list[Row]) -> set[str]:
+    """أصناف الخيارات المسماة في ترويسة تمتد على الصفين الأولين (لا يعيّن صفها الواحد الأعمدة): يلزم تعيين أعمدتها من
+    المحتوى، فلا يغيب عمود كفايات أو قيم بصمت."""
+    keys = [_key(cell or "") for row in rows[:2] for cell in row]
+    if not all(any(_has(key, _HEADER[name]) for key in keys) for name in ("periods", "lesson", "time")):
+        return set()
+    return {name for name, word in _OPTION_HEADER.items() if any(_has(key, word) for key in keys)}
+
+
 def _letters(text: str) -> str:
     return _NOT_LETTER.sub("", _key(text))
 
 
 # صياغة الخطة حين تخالف نص خيار القالب
 _ALIASES = {
-    "creative_critical": ("الإبداع والتفكير الناقد",),
+    "creative_critical": ("الإبداع والتفكير الناقد", "التفكير الناقد والإبداعي"),
+    "inquiry": ("الاستقصاء والبحث",),
     "integrity": ("المسؤولية والنزاهة الشخصية", "الحقوق والمسؤولية والنزاهة"),
 }
 # خط الخطة يقلب «لا» و«الم» ويُسقط «لا» والياء أحيانًا، فتُطابَق الخيارات بلا هذه الحروف
@@ -307,6 +324,7 @@ class _Builder:
     weeks: dict[date, list[dict[str, Any]]] = field(default_factory=dict)
     lessons: set[str] = field(default_factory=set)
     examples: dict[str, set[int]] = field(default_factory=dict)
+    units: set[int] = field(default_factory=set)  # وحدات كلها إثرائية: دروسها من المقرر
     start: date | None = None  # بداية الأسبوع الجاري
     latest: date | None = None  # آخر بداية تعيّنت: الأسابيع لا تعود إلى الوراء
     unit_cell: int | None = None
@@ -384,6 +402,12 @@ class _Builder:
         text = norm(" ".join(cell for cell in row if cell))
         codes = _LESSON.findall(text)
         rest = _THEOREM.sub(" ", _LESSON.sub(" ", text))  # رمز الدرس وأرقام النظريات (2-1) ليست أمثلة
+        if not codes and _has(_key(text), "الوحدة", "كلها"):
+            units = _numbers(text)
+            if len(units) != 1:
+                raise TermPlanError(f"صف وحدة إثرائية لا يتعيّن رقمها ({where})")
+            self.units.add(units[0])
+            return
         if not _EXAMPLE_WORD.search(rest):
             self.lessons.update(codes)
             self.enriched = codes[-1] if codes else self.enriched
@@ -397,15 +421,19 @@ class _Builder:
         self.enriched = code
         self.examples.setdefault(code, set()).update(numbers)
 
-    def result(self) -> dict[str, Any]:
+    def result(self, course_lessons: Iterable[str] = ()) -> dict[str, Any]:
         if not self.weeks:
             raise TermPlanError("لا أسبوع بحصص في الوثيقة: ترويسة الجدول الرئيسي لم توجد")
+        whole = {unit: [c for c in course_lessons if _lesson_order(c)[0] == unit] for unit in self.units}
+        if empty := sorted(unit for unit, codes in whole.items() if not codes):
+            raise TermPlanError(f"وحدة إثرائية لا دروس لها في المقرر: {empty}")
+        enriched = self.lessons.union(*whole.values())
         starts = sorted(self.weeks)
         totals = Counter(sum(item["periods"] for item in self.weeks[start]) for start in starts)
         best = max(totals.values())
         return {
             "sessions_per_week": max(total for total, count in totals.items() if count == best),
-            "enrichment_lessons": sorted(self.lessons, key=_lesson_order),
+            "enrichment_lessons": sorted(enriched, key=_lesson_order),
             "enrichment_examples": {
                 code: sorted(self.examples[code]) for code in sorted(self.examples, key=_lesson_order)
             },
@@ -421,10 +449,14 @@ class _Builder:
         }
 
 
-def parse(tables: Iterable[PageTable]) -> dict[str, Any]:
-    """المحلّل النقي: جداول بخلايا منطقية النص إلى الحقول المستخرجة (الأسابيع وحصصها الأسبوعية والإثرائي)."""
+def parse(tables: Iterable[PageTable], course_lessons: Iterable[str] = ()) -> dict[str, Any]:
+    """المحلّل النقي: جداول بخلايا منطقية النص إلى الحقول المستخرجة (الأسابيع وحصصها الأسبوعية والإثرائي).
+
+    `course_lessons` رموز دروس المقرر: منها دروس الوحدة التي تعلنها الخطة إثرائية كلها.
+    """
     builder = _Builder()
-    for table in tables:
+    for raw in tables:
+        table = PageTable(raw.page, [[dotted(cell) for cell in row] for row in raw.rows])
         mode: str | None = None
         columns: dict[str, int] = {}
         marks = _marks(table.rows)
@@ -448,12 +480,13 @@ def parse(tables: Iterable[PageTable]) -> dict[str, Any]:
                 if "L" in mark:  # صف الترويسة بلا رمز درس: يُتخطى
                     builder.enrichment_row(row, f"الصفحة {table.page}، الصف {number}")
             continue
+        builder.option_columns |= _named_options(table.rows)
         columns = _continuation(table.rows, marks, table.page, builder.option_columns)
         if columns:
             builder.unit_cell = None  # لا عمود وحدة في التتمة: وحدة الاختبار من آخر درس مرّ
             for number, row in enumerate(table.rows, start=1):
                 builder.main_row(row, columns, f"الصفحة {table.page}، الصف {number}")
-    return builder.result()
+    return builder.result(tuple(course_lessons))
 
 
 def assemble(extracted: dict[str, Any], source: str | None, manual: dict[str, Any]) -> dict[str, Any]:
@@ -509,18 +542,20 @@ def _manual(path: Path | None) -> dict[str, Any]:
     return {name: existing[name] for name in MANUAL_FIELDS if name in existing}
 
 
-def _course(slug: str) -> tuple[int, str | None]:
-    """فصل المقرر ومعرّف مصدر خطته الفصلية من `sources.json` (None إن لم يُسجَّل)."""
+def _course(slug: str) -> tuple[int, str | None, list[str]]:
+    """فصل المقرر، ومعرّف مصدر خطته الفصلية من `sources.json` (None إن لم يُسجَّل)، ورموز دروسه."""
     folder = COURSES / slug
     if not (folder / "course.json").exists():
         raise TermPlanError(f"مقرر غير معروف: {slug}")
-    semester = int(json.loads((folder / "course.json").read_text(encoding="utf-8"))["course"]["semester"])
+    manifest = json.loads((folder / "course.json").read_text(encoding="utf-8"))
+    semester = int(manifest["course"]["semester"])
+    lessons = [entry["code"] for entry in manifest.get("lessons", ())]
     sources = folder / "sources.json"
     listed = json.loads(sources.read_text(encoding="utf-8")) if sources.exists() else []
     slugs = [entry["slug"] for entry in listed if entry.get("kind") == "term_plan"]
     if len(slugs) > 1:
         raise TermPlanError(f"أكثر من مصدر خطة فصلية للمقرر {slug}: {slugs}")
-    return semester, slugs[0] if slugs else None
+    return semester, slugs[0] if slugs else None, lessons
 
 
 def main(argv: list[str] | None = None, read: Callable[[Path], Iterable[PageTable]] = read_tables) -> int:
@@ -532,8 +567,8 @@ def main(argv: list[str] | None = None, read: Callable[[Path], Iterable[PageTabl
     target.add_argument("--check", type=Path, help="يقارن بملف مرجعي ويطبع سطرًا واحدًا")
     args = parser.parse_args(argv)
     try:
-        semester, source = _course(args.course)
-        result = assemble(parse(read(args.pdf)), source, _manual(args.check or args.out))
+        semester, source, lessons = _course(args.course)
+        result = assemble(parse(read(args.pdf), lessons), source, _manual(args.check or args.out))
         unified = validate(result, semester)
         if args.check:
             reference = validate(json.loads(args.check.read_text(encoding="utf-8")), semester)

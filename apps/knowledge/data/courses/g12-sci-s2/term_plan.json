@@ -1,47 +1,54 @@
 {
+ "source": "g12-sci-s2-term-plan",
  "sessions_per_week": 6,
  "class_during_exams": {
   "start": "2027-03-21",
   "end": "2027-03-30",
-  "note": "خطة مؤقتة: الأسبوعان 12 و13 فيهما حصص، والنافذة من تقويم الصفين 10 و11 لـ2026-2027 (الثاني عشر غير مسجَّل)"
+  "note": "نافذة اختبارات منتصف الفصل من الخطة نفسها، وفي أسبوعيها 12 و13 حصص دروس (4 و3)، فالحصص تُعقد رغم الإغلاق"
  },
  "lost_days": [
   "2027-01-03",
   "2027-01-07",
+  "2027-02-09",
   "2027-02-11",
   "2027-02-18",
   "2027-02-25",
   "2027-03-04",
-  "2027-03-11",
-  "2027-03-23",
   "2027-03-24",
   "2027-03-25",
   "2027-03-30",
   "2027-03-31",
   "2027-04-01",
-  "2027-04-05",
-  "2027-04-06",
-  "2027-04-07",
-  "2027-04-08",
-  "2027-05-24",
-  "2027-05-25",
-  "2027-05-26",
-  "2027-05-27",
+  "2027-05-16",
+  "2027-05-17",
+  "2027-05-18",
+  "2027-05-19",
+  "2027-05-20",
+  "2027-05-31",
+  "2027-06-01",
   "2027-06-02",
   "2027-06-03"
  ],
- "enrichment_lessons": [],
+ "enrichment_lessons": [
+  "8.1",
+  "8.2",
+  "8.3",
+  "8.4"
+ ],
  "enrichment_examples": {
+  "5.6": [
+   5
+  ],
   "6.3": [
    5
   ]
  },
  "notes": [
-  "خطة مؤقتة بطلب المالك (2026-12-04) من خطة الوزارة 2025-2026 للفصل الثاني (النسخة الأصلية لا المعدلة في أبريل)، تُستبدل حين تصل خطة 2026-2027. لا مصدر مسجَّل لها في sources.json",
-  "التواريخ مزاحة 52 أسبوعًا (364 يومًا) فيبقى اليوم يومه وبدء الدوام الاثنين 4/1/2027؛ أرقام الأسابيع والدروس وحصصها كما في المصدر. إجازات رمضان والعيدين في 2027 لا تطابق مواضعها المزاحة",
-  "الأيام الفاقدة مفترضة (الوثيقة لا تحددها): في الأسبوع الأول الأحد ثم الخميس، وفي غيره من الخميس رجوعًا بقدر نقص الحصص عن ست. أثرها في تواريخ الحصص لا في ترتيبها ولا أعدادها",
-  "يدويًا: كفايات الوحدة 5 وقيمها للدرسين 5.1 و5.2 من صفّها في الصفحة الثانية، والأسبوع 22 (مراجعة الاختبار النهائي، 4 حصص) من الصفحة الرابعة",
-  "المثال الإثرائي في 6.3 رقمه 5 (الأصلية تقول 6 والمعدلة 5، والدرس في كتاب 2026-2027 خمسة أمثلة)، والوحدة 8 الإثرائية في المصدر خارج الخطة بقرار المالك فتبقى اختبارية"
+  "الخطة الرسمية 2026-2027 (حلّت في 2026-12-20 محل المؤقتة المأخوذة من 2025-2026): 105 حصص في 21 أسبوعًا، والأسبوع 10 إجازة أواخر رمضان وعيد الفطر بلا حصص",
+  "الأيام الفاقدة تُشتق من نقص الحصص عن ست، يومًا لكل حصة، والخطة تسمّي سببها لا أيامها: 2027-02-09 اليوم الرياضي (ثاني ثلاثاء في فبراير)، و2027-03-31 و2027-04-01 الإجازة المطولة بعد اختبارات المنتصف، و2027-06-01 وما بعده الاختبارات النهائية. وما عداها مفترض: أحد الأسبوع الأول (بدء الدوام الاثنين) وخميسه، وخميس أسابيع رمضان 6 إلى 9، وأربعاء الأسبوع 12 وخميسه، وثلاثاء الأسبوع 13، واثنين الأسبوع 22. أثرها في تواريخ الحصص لا في ترتيبها ولا أعدادها",
+  "الأسبوع 20 إجازة عيد الأضحى وفيه حصة مشروع واحدة: أيامه الخمسة فاقدة حسابًا (ست ناقص خمسة)، فلا يوم لحصته",
+  "خلايا الكفايات والقيم الفارغة في الوثيقة بقيت فارغة: بقية 5.2 وأول 5.3 في الأسبوع 6، و6.3 و6.4",
+  "مفهوم الشغل في 6.3 إثرائي في الخطة بلا رقم مثال"
  ],
  "weeks": [
   {
@@ -209,32 +216,24 @@
     {
      "kind": "lesson",
      "lesson": "5.1",
-     "core_values": [
-      "respect",
-      "life_skills"
-     ],
-     "periods": 5,
      "competencies": [
-      "creative_critical",
-      "communication",
-      "inquiry",
-      "problem_solving"
-     ]
+      "creative_critical"
+     ],
+     "core_values": [
+      "positivity"
+     ],
+     "periods": 5
     },
     {
      "kind": "lesson",
      "lesson": "5.2",
-     "core_values": [
-      "respect",
-      "life_skills"
-     ],
-     "periods": 1,
      "competencies": [
-      "creative_critical",
-      "communication",
-      "inquiry",
-      "problem_solving"
-     ]
+      "creative_critical"
+     ],
+     "core_values": [
+      "positivity"
+     ],
+     "periods": 1
     }
    ]
   },
@@ -246,47 +245,23 @@
     {
      "kind": "lesson",
      "lesson": "5.2",
-     "core_values": [
-      "respect",
-      "life_skills"
-     ],
-     "periods": 2,
      "competencies": [
-      "creative_critical",
-      "communication",
-      "inquiry",
-      "problem_solving"
-     ]
+      "creative_critical"
+     ],
+     "core_values": [
+      "positivity"
+     ],
+     "periods": 2
     },
     {
      "kind": "lesson",
      "lesson": "5.2",
-     "competencies": [
-      "creative_critical",
-      "communication",
-      "inquiry",
-      "problem_solving"
-     ],
-     "core_values": [
-      "respect",
-      "life_skills"
-     ],
      "periods": 1
     },
     {
      "kind": "lesson",
      "lesson": "5.3",
-     "competencies": [
-      "creative_critical",
-      "communication",
-      "inquiry",
-      "problem_solving"
-     ],
-     "core_values": [
-      "respect",
-      "life_skills"
-     ],
-     "periods": 2
+     "periods": 1
     }
    ]
   },
@@ -299,22 +274,6 @@
      "kind": "lesson",
      "lesson": "5.3",
      "competencies": [
-      "creative_critical",
-      "communication",
-      "inquiry",
-      "problem_solving"
-     ],
-     "core_values": [
-      "respect",
-      "life_skills"
-     ],
-     "periods": 2
-    },
-    {
-     "kind": "lesson",
-     "lesson": "5.4",
-     "competencies": [
-      "creative_critical",
       "communication",
       "inquiry",
       "problem_solving"
@@ -324,6 +283,20 @@
       "life_skills"
      ],
      "periods": 3
+    },
+    {
+     "kind": "lesson",
+     "lesson": "5.4",
+     "competencies": [
+      "communication",
+      "inquiry",
+      "problem_solving"
+     ],
+     "core_values": [
+      "respect",
+      "life_skills"
+     ],
+     "periods": 2
     }
    ]
   },
@@ -334,9 +307,8 @@
    "items": [
     {
      "kind": "lesson",
-     "lesson": "5.5",
+     "lesson": "5.4",
      "competencies": [
-      "creative_critical",
       "communication",
       "inquiry",
       "problem_solving"
@@ -345,7 +317,21 @@
       "respect",
       "life_skills"
      ],
-     "periods": 5
+     "periods": 1
+    },
+    {
+     "kind": "lesson",
+     "lesson": "5.5",
+     "competencies": [
+      "communication",
+      "inquiry",
+      "problem_solving"
+     ],
+     "core_values": [
+      "respect",
+      "life_skills"
+     ],
+     "periods": 4
     }
    ]
   },
@@ -356,9 +342,22 @@
    "items": [
     {
      "kind": "lesson",
+     "lesson": "5.5",
+     "competencies": [
+      "communication",
+      "inquiry",
+      "problem_solving"
+     ],
+     "core_values": [
+      "respect",
+      "life_skills"
+     ],
+     "periods": 1
+    },
+    {
+     "kind": "lesson",
      "lesson": "5.6",
      "competencies": [
-      "creative_critical",
       "communication",
       "inquiry",
       "problem_solving"
@@ -368,26 +367,34 @@
       "life_skills"
      ],
      "periods": 4
-    },
-    {
-     "kind": "quiz",
-     "unit": 5,
-     "periods": 1
     }
    ]
   },
   {
-   "n": 10,
-   "start": "2027-03-07",
-   "end": "2027-03-11",
+   "n": 11,
+   "start": "2027-03-14",
+   "end": "2027-03-18",
    "items": [
+    {
+     "kind": "quiz",
+     "unit": 5,
+     "periods": 1
+    },
+    {
+     "kind": "project",
+     "periods": 1
+    },
     {
      "kind": "lesson",
      "lesson": "6.1",
      "competencies": [
-      "communication"
+      "inquiry"
      ],
-     "periods": 5
+     "core_values": [
+      "respect",
+      "positivity"
+     ],
+     "periods": 4
     }
    ]
   },
@@ -398,12 +405,25 @@
    "items": [
     {
      "kind": "lesson",
+     "lesson": "6.1",
+     "competencies": [
+      "inquiry"
+     ],
+     "core_values": [
+      "respect",
+      "positivity"
+     ],
+     "periods": 1
+    },
+    {
+     "kind": "lesson",
      "lesson": "6.2",
      "competencies": [
       "inquiry"
      ],
      "core_values": [
-      "respect"
+      "respect",
+      "positivity"
      ],
      "periods": 3
     }
@@ -421,13 +441,10 @@
       "inquiry"
      ],
      "core_values": [
-      "respect"
+      "respect",
+      "positivity"
      ],
-     "periods": 2
-    },
-    {
-     "kind": "project",
-     "periods": 1
+     "periods": 3
     }
    ]
   },
@@ -435,17 +452,6 @@
    "n": 14,
    "start": "2027-04-04",
    "end": "2027-04-08",
-   "items": [
-    {
-     "kind": "project",
-     "periods": 2
-    }
-   ]
-  },
-  {
-   "n": 15,
-   "start": "2027-04-11",
-   "end": "2027-04-15",
    "items": [
     {
      "kind": "lesson",
@@ -460,9 +466,9 @@
    ]
   },
   {
-   "n": 16,
-   "start": "2027-04-18",
-   "end": "2027-04-22",
+   "n": 15,
+   "start": "2027-04-11",
+   "end": "2027-04-15",
    "items": [
     {
      "kind": "lesson",
@@ -481,13 +487,36 @@
    ]
   },
   {
+   "n": 16,
+   "start": "2027-04-18",
+   "end": "2027-04-22",
+   "items": [
+    {
+     "kind": "lesson",
+     "lesson": "7.1",
+     "competencies": [
+      "numeracy",
+      "communication"
+     ],
+     "core_values": [
+      "life_skills"
+     ],
+     "periods": 5
+    },
+    {
+     "kind": "support",
+     "periods": 1
+    }
+   ]
+  },
+  {
    "n": 17,
    "start": "2027-04-25",
    "end": "2027-04-29",
    "items": [
     {
      "kind": "lesson",
-     "lesson": "7.1",
+     "lesson": "7.2",
      "competencies": [
       "numeracy",
       "communication"
@@ -510,7 +539,7 @@
    "items": [
     {
      "kind": "lesson",
-     "lesson": "7.2",
+     "lesson": "7.3",
      "competencies": [
       "numeracy",
       "communication"
@@ -533,29 +562,6 @@
    "items": [
     {
      "kind": "lesson",
-     "lesson": "7.3",
-     "competencies": [
-      "numeracy",
-      "communication"
-     ],
-     "core_values": [
-      "life_skills"
-     ],
-     "periods": 5
-    },
-    {
-     "kind": "support",
-     "periods": 1
-    }
-   ]
-  },
-  {
-   "n": 20,
-   "start": "2027-05-16",
-   "end": "2027-05-20",
-   "items": [
-    {
-     "kind": "lesson",
      "lesson": "7.4",
      "competencies": [
       "numeracy",
@@ -574,14 +580,29 @@
    ]
   },
   {
+   "n": 20,
+   "start": "2027-05-16",
+   "end": "2027-05-20",
+   "items": [
+    {
+     "kind": "project",
+     "periods": 1
+    }
+   ]
+  },
+  {
    "n": 21,
    "start": "2027-05-23",
    "end": "2027-05-27",
    "items": [
     {
+     "kind": "project",
+     "periods": 1
+    },
+    {
      "kind": "review",
      "scope": "final",
-     "periods": 2
+     "periods": 5
     }
    ]
   },
@@ -593,7 +614,7 @@
     {
      "kind": "review",
      "scope": "final",
-     "periods": 4
+     "periods": 2
     }
    ]
   }

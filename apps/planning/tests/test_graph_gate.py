@@ -125,7 +125,6 @@ GATE = {
     (G12S2, "volume_parabola_between_roots_from_graph"): SLIDE,
     (G12S2, "cone_volume_from_graph"): SLIDE,
     (G12S2, "net_gain_until_rates_meet_from_graph"): SLIDE,
-    (G12S2, "limited_growth_from_graph"): SLIDE,
     # الثاني عشر ف2، الوحدة 7 (قرار المالك 2026-12-07): المستوى المركب، السؤال فوق الرسم والخيارات أعداد قصيرة أو رسوم
     (G12S2, "complex_point_from_graph"): SLIDE,
     (G12S2, "conjugate_graph_choice"): SLIDE,
@@ -150,11 +149,6 @@ GATE = {
     (G12S2, "boat_resultant_from_graph"): SLIDE,
     (G12S2, "difference_magnitude_from_graph"): SLIDE,
     (G12S2, "angle_between_from_graph"): SLIDE,
-    # الثاني عشر ف2، الوحدة 8 (قرار المالك 2026-12-07): المساحة تحت المنحنى الطبيعي، السؤال فوق الرسم بسطرين على الأكثر
-    (G12S2, "shaded_standard_area"): SLIDE,
-    (G12S2, "shaded_standard_area_choice"): SLIDE,
-    (G12S2, "units_shaded_area"): SLIDE,
-    (G12S2, "units_shaded_choice"): SLIDE,
 }
 
 # الحصص التي تغيّرت بنودها منذ ما قبل فتح البوابة: (المقرر، الدرس، الحصة) -> حقول `FIELDS` المتغيرة. سبب كل سطر في
@@ -216,7 +210,8 @@ CHANGED = {
     (G12, "3.5", 1): ("warmup",),  # ت
     (G12, "3.5", 2): ("warmup",),  # ت
     (G12, "3.5", 3): ("warmup",),  # ت
-    # الثاني عشر ف2، الوحدة 5 (قرار المالك 2026-12-07، مقيس على 871acd3): صيغ الرسم لأمثلة 5.2 إلى 5.6 البيانية
+    # الثاني عشر ف2، الوحدة 5 (قرار المالك 2026-12-07، مقيس على 871acd3): صيغ الرسم لأمثلة 5.2 إلى 5.5 البيانية
+    # (و5.6/5 إثرائي منذ 2026-12-20)
     (G12S2, "5.2", 1): ("formative", "exit"),  # ب وخ
     (G12S2, "5.2", 2): ("formative", "warmup", "exit"),  # ب وت وخ
     (G12S2, "5.2", 3): ("warmup", "exit"),  # ت وخ
@@ -231,19 +226,18 @@ CHANGED = {
     (G12S2, "5.5", 1): ("warmup", "exit"),  # ت وخ (بنود مثالها وسابقه من الدرس 5.4 برسم الرسم أولًا)
     (G12S2, "5.5", 2): ("warmup",),  # ت
     (G12S2, "5.5", 5): ("formative",),  # ب
-    (G12S2, "5.6", 3): ("exit",),  # خ
-    (G12S2, "5.6", 4): ("formative", "warmup"),  # ب وت
-    (G12S2, "6.1", 1): ("formative", "warmup"),  # ب وت (استرجاع من درس سابق بصيغة رسم)
     # الثاني عشر ف2، الوحدة 6 (قرار المالك 2026-12-07، مقيس على رأس main بعد #359): صيغ المتجهات لأمثلة 6.1 إلى 6.3
+    (G12S2, "6.1", 1): ("formative",),  # ب
     (G12S2, "6.1", 2): ("exit",),  # خ (بنود مثاله وسابقه 6.1/1 برسم الرسم أولًا)
     (G12S2, "6.1", 3): ("warmup", "exit"),  # ت وخ
     (G12S2, "6.1", 4): ("warmup", "exit"),  # ت وخ
     (G12S2, "6.1", 5): ("formative", "warmup"),  # ب وت
-    (G12S2, "6.2", 1): ("formative", "warmup", "exit"),  # ب وت وخ
-    (G12S2, "6.2", 2): ("warmup", "exit"),  # ت وخ
+    (G12S2, "6.2", 1): ("warmup",),  # ت
+    (G12S2, "6.2", 2): ("formative", "exit"),  # ب وخ
     (G12S2, "6.2", 3): ("warmup", "exit"),  # ت وخ
     (G12S2, "6.2", 4): ("warmup", "exit"),  # ت وخ
-    (G12S2, "6.2", 5): ("formative", "warmup"),  # ب وت
+    (G12S2, "6.2", 5): ("warmup", "exit"),  # ت وخ
+    (G12S2, "6.2", 6): ("formative", "warmup"),  # ب وت
     (G12S2, "6.3", 1): ("warmup",),  # ت
     (G12S2, "6.3", 3): ("exit",),  # خ
     (G12S2, "6.3", 4): ("warmup",),  # ت
