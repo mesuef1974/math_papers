@@ -74,7 +74,6 @@ PINS = {
     ("g12-sci-s2", "5.4", "volume_under_line_from_graph"): "c84fb2b98f21a2569854c6926448be67969402636d912783c6d99ffd5c3cf3df",  # pragma: allowlist secret
     ("g12-sci-s2", "5.4", "volume_under_root_from_graph"): "8d1d7678484314fb4ea4f92f6a34d054d8c9c1335dc8e2c982a79f20db503314",  # pragma: allowlist secret
     ("g12-sci-s2", "5.5", "net_gain_until_rates_meet_from_graph"): "244d83cd1fe5eedc5b1119d0b1e3dc0ea4b19b66273972014f7ede081cab2a4e",  # pragma: allowlist secret
-    ("g12-sci-s2", "5.6", "limited_growth_from_graph"): "3f5c58ce52f43e5a7bc98f8b0a12ac5d46c867c0a2edddc2253643359f403468",  # pragma: allowlist secret
     # الوحدة 7 (قرار المالك 2026-12-07): صيغ جديدة، بصماتها عند إضافتها
     ("g12-sci-s2", "7.2", "complex_point_from_graph"): "209bc2ecf342656ee967e1c12a9f6063983659e70f2f4dd9c8221f2d3d94e0b8",  # pragma: allowlist secret
     ("g12-sci-s2", "7.2", "conjugate_graph_choice"): "644b3a6b3bb4b26b0f8f01334bcc0b82e3f380fc68581c40cbb99de240ea8db0",  # pragma: allowlist secret
@@ -99,10 +98,6 @@ PINS = {
     ("g12-sci-s2", "6.2", "boat_resultant_from_graph"): "901171ce05d33a9de2f7a97075be9aef731a7752ad4f17d0ff82b5cb6b699a85",  # pragma: allowlist secret
     ("g12-sci-s2", "6.2", "difference_magnitude_from_graph"): "7964f156b4e7f771d8e4d23d0338264786fa5242b4747022fc59526e63ea0d33",  # pragma: allowlist secret
     ("g12-sci-s2", "6.3", "angle_between_from_graph"): "acd00cf5d66b5f120f8f8eb9903ba4baa487357478887387c1de6589cf37795b",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "shaded_standard_area"): "8618e2ffd0e425a402cb49ff15ae3f9471fcd6acad3cbe20e1e3ed5d0cb904b7",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "shaded_standard_area_choice"): "2404e27ba7d5df08f4d6461e6f0e8826f0abc31f9e7d80a9e9573b45451908dd",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "units_shaded_area"): "626a70b92b5b4057793f28558e4d77a5be6639bc068f2edfe0bb3ca02db44117",  # pragma: allowlist secret
-    ("g12-sci-s2", "8.4", "units_shaded_choice"): "2d9956b3e1458fd6261180b0c21431e5515bc0f87dab9b79b38ee9747e19238f",  # pragma: allowlist secret
 }  # fmt: skip
 
 # ورقة التظليل لـ Word: عشرة أسئلة بلا مفتاح، وعشرون بمفتاح (الجواب i % 4)

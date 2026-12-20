@@ -50,21 +50,6 @@ from apps.papers.domain.graphs import (
     arc_points,
     value_at,
 )
-from apps.papers.domain.normal_graph_problems import (
-    CHOICE_CASES,
-    GIVEN_CASES,
-    MIN_WIDTH,
-    UNITS_NO_DISTRACTORS,
-    legible,
-    shade,
-    shaded_standard_area,
-    shaded_standard_area_choice,
-    unit_option_pool,
-    units_shaded_area,
-    units_shaded_choice,
-)
-from apps.papers.domain.normal_graph_problems import POINTS as NORMAL_POINTS
-from apps.papers.domain.probability_problems import half_up
 from apps.papers.tests.figure_texts import TEXT_REACH, text_gaps
 
 SEEDS = range(120)
@@ -678,25 +663,6 @@ def assert_drawn_rates_meet(c):
     assert lo == 0 and hi == px and curves_at(c["graph"], float(px), float(py)) == 2
     gap = mp_fn(sp.sympify(more) - sp.sympify(less))
     assert abs(gap(mpv(px))) < 1e-9 and all(gap(mpv(px) * i / 10) > 0 for i in range(10))
-
-
-def assert_drawn_limited_growth(c):
-    """الحد الأقصى والقيمة الابتدائية يُقرآن من الرسم (المستقيم الأفقي المتقطع ونقطة المحور الصادي) ويحققان المعادلة
-    $y'=k(M-y)$: الجواب حل، والمنحنى المرسوم هو الحل، وكل مشتتّ ليس حلًّا لها."""
-    graph = c["graph"]
-    ((x0, y0, _),) = graph["dots"]
-    (line,) = graph["lines"]
-    top = line[0][1]
-    assert x0 == 0 and line[0][1] == line[1][1] and (top, y0) == (c["M"], c["y0"]) and y0 < top
-    read = {"rhs": c["k"] * (top - y), "x0": 0, "y0": y0}
-    assert solves(read, c["y"])
-    for wrong in c["wrongs"]:
-        assert not solves(read, wrong), wrong
-    solution = mp_fn(c["y"])
-    for px in (0.5, 1.5, 3, 4.5, 6, 7.5):
-        assert any(abs(v - float(solution(px))) < ON_CURVE for v in value_at(graph, px))
-    assert abs(graph["curves"][0][-1][1] - top) < top * 0.35
-    assert len(graph["axes"] if "axes" in graph else []) == 0
 
 
 # الوحدة 6 من الثاني عشر ف2 (المتجهات): المعطيات كما كُتبت في السؤال، والحساب هنا بطريق غير طريق المولّد: الزاوية من
@@ -1429,347 +1395,6 @@ def assert_drawn_vector_angle(c):
     theta = math.degrees(math.atan2(abs((u.conjugate() * v).imag), (u.conjugate() * v).real))
     assert span == pytest.approx(theta, abs=1e-3)  # القوس يحصر الزاوية بين السهمين
     assert_vector_value(theta, c)
-
-
-# صيغ رسم الوحدة 8 (المساحة تحت المنحنى الطبيعي 8.4/2 و8.4/4، قرار المالك 2026-12-07): المنحنى والمناطق المظلّلة وحدّاها
-# من الرسم نفسه (`graph` كما في `as_dict`) ومن نص السؤال وحده، والاحتمال بالدالة التراكمية في mpmath لا بالجدول.
-NORMAL_AXES = ["z", "f"]
-NORMAL_WINDOW = [-4, 4, -1, 5]
-NORMAL_EDGE = 4
-MIN_VISIBLE_HEIGHT = (
-    1.0  # أقل ارتفاع للمنطقة المظلّلة عند أقرب نقطة منها إلى الصفر (من 6 وحدات في ارتفاع النافذة)
-)
-CURVE_TOLERANCE = 3e-4  # عيّنات المنحنى مقرَّبة لأربع منازل في x وy، وميله حتى 2.5
-TABLE_TOLERANCE = 3e-4  # تقريب مدخلات الجدول (ثلاث وحدات من المنزلة الرابعة)
-OTHER_REGION_GAP = 0.01  # أقل فرق بين احتمال منطقة مشتتة والجواب
-LARGE_UNITS = {"م": 100, "كجم": 1000, "لتر": 1000, "دقيقة": 60}  # الوحدة الكبرى بوحدات التوزيع الصغرى
-
-
-def normal_curve_constant(graph):
-    """النافذة واسما المحورين، والمنحنى $k\\varphi(z)$ بثابت واحد قمته على الشبكة؛ يعيد $k$ من القمة المرسومة."""
-    assert graph["window"] == NORMAL_WINDOW and graph.get("axis_names") == NORMAL_AXES
-    (curve,) = graph["curves"]
-    assert (curve[0][0], curve[-1][0]) == (-NORMAL_EDGE, NORMAL_EDGE)
-    peak = dict(map(tuple, curve))[0.0]
-    assert peak == int(peak) and 0 < peak <= NORMAL_WINDOW[3] - 1, peak  # القمة عدد صحيح على الشبكة
-    k = peak * math.sqrt(2 * math.pi)
-    assert all(abs(py - k * float(mpmath.npdf(px))) < CURVE_TOLERANCE for px, py in curve)
-    return k
-
-
-def drawn_regions(graph):
-    """(الحد الأدنى، الحد الأعلى) لكل منطقة مظلّلة، بعد التحقق من أن حدّها العلوي على المنحنى والسفلي على المحور."""
-    k = normal_curve_constant(graph)
-    found = []
-    for polygon in graph["regions"]:
-        half = (len(polygon) - 1) // 2
-        tops, bottoms = polygon[:half], polygon[half:-1][::-1]
-        assert polygon[-1] == polygon[0] and len(tops) == len(bottoms) > 2
-        assert max(top_y for _, top_y in tops) >= MIN_VISIBLE_HEIGHT  # شريحة أرق من ذلك لا تُرى في الصورة
-        assert tops[-1][0] - tops[0][0] >= float(MIN_WIDTH), (tops[0][0], tops[-1][0])  # وأضيق من ذلك لا تُرى
-        for (top_x, top_y), (bottom_x, bottom_y) in zip(tops, bottoms, strict=True):
-            assert top_x == bottom_x and bottom_y == 0
-            assert abs(top_y - k * float(mpmath.npdf(top_x))) < CURVE_TOLERANCE
-        found.append((tops[0][0], tops[-1][0]))
-    return sorted(found)
-
-
-def region_probability(regions):
-    """احتمال المناطق بالدالة التراكمية؛ حافة النافذة مالانهاية فالذيل منطقة إليها."""
-    total = mpmath.mpf(0)
-    for low, high in regions:
-        lo = -mpmath.inf if low <= -NORMAL_EDGE else low
-        hi = mpmath.inf if high >= NORMAL_EDGE else high
-        total += mpmath.ncdf(hi) - mpmath.ncdf(lo)
-    return float(total)
-
-
-def assert_normal_answer(c, exact):
-    value = c["value"]
-    assert abs(value * 1e4 - round(value * 1e4)) < 1e-6  # أربع منازل ثابتة
-    assert abs(value - exact) <= TABLE_TOLERANCE, (value, exact)
-    assert len({value, *c["wrongs"]}) == 4
-    for wrong in c["wrongs"]:
-        assert abs(wrong - exact) > TABLE_TOLERANCE, (wrong, exact)
-
-
-def assert_options_against(c, want):
-    """الشكل الأول منطقته المطلوبة بحدّيها، والباقي مناطق مختلفة احتمالها يخالف الجواب."""
-    options = [drawn_regions(option) for option in c["options"]]
-    assert len(options) == 4 and len({repr(o) for o in options}) == 4
-    for option, found in zip(
-        c["options"], options, strict=True
-    ):  # كل حد منتهٍ في كل خيار معلَّم على المحور فيُقرأ
-        finite = {v for region in found for v in region if abs(v) < NORMAL_EDGE}
-        assert {dot[0] for dot in option["dots"]} == finite, (found, option["dots"])
-    assert options[0] == want, (options[0], want)
-    exact = region_probability(want)
-    for other in options[1:]:
-        assert abs(region_probability(other) - exact) > OTHER_REGION_GAP, (other, want)
-
-
-def assert_drawn_normal_shaded(c):
-    graph, stem = c["graph"], c["stem"]
-    ((low, high),) = regions = drawn_regions(graph)
-    finite = [v for v in (low, high) if abs(v) < NORMAL_EDGE]
-    assert finite and all(v == int(v) for v in finite)  # حدّان صحيحان يُقرآن من الرسم
-    assert sorted(graph["dots"]) == sorted([float(v), 0.0, True] for v in finite)  # معلَّمان على المحور
-    right, left = high == NORMAL_EDGE, low == -NORMAL_EDGE
-    assert not (right and left)
-    assert ("يمين النقطة" in stem) == right and ("يسار النقطة" in stem) == left
-    assert ("بين النقطتين" in stem) == (not right and not left) and len(finite) == 2 - (right or left)
-    assert_normal_answer(c, region_probability(regions))
-
-
-def stated_event(stem):
-    """المنطقة التي يذكرها سؤال «اختر الشكل» بالرمز $P(\\dots)$ كما كُتب."""
-    if found := re.search(r"أن تقل \$Z\$ عن \$(-?[\d.]+)\$", stem):
-        return [(-NORMAL_EDGE, float(found[1]))]
-    if found := re.search(r"أن تزيد \$Z\$ على \$(-?[\d.]+)\$", stem):
-        return [(float(found[1]), NORMAL_EDGE)]
-    if found := re.search(r"أن تقع \$Z\$ بين \$(-?[\d.]+)\$ و\$(-?[\d.]+)\$", stem):
-        return [(float(found[1]), float(found[2]))]
-    if found := re.search(r"P\((-?[\d.]+)<Z<(-?[\d.]+)\)", stem):
-        return [(float(found[1]), float(found[2]))]
-    if found := re.search(r"P\(Z<(-?[\d.]+)\)", stem):
-        return [(-NORMAL_EDGE, float(found[1]))]
-    found = re.search(r"P\(Z>(-?[\d.]+)\)", stem)
-    return [(float(found[1]), NORMAL_EDGE)]
-
-
-def unit_event(stem):
-    """(المناطق بالدرجات المعيارية، حدّاها) من وسط التوزيع وانحرافه وقيمتين بالوحدة الكبرى في السؤال بعد توحيد الوحدات."""
-    mu, var = map(int, re.search(r"X\\sim N\((\d+), (\d+)\)", stem).groups())
-    sigma = math.isqrt(var)
-    assert sigma * sigma == var
-    found = re.search(
-        r"(?:تكون بين ([\d.]+) و([\d.]+)|تقل عن ([\d.]+) أو تزيد على ([\d.]+)) (\S+?)(?:\. |؟)", stem
-    )
-    tails = found[3] is not None
-    scale = LARGE_UNITS[found[5]]
-    zs = [(float(v) * scale - mu) / sigma for v in (found[3] or found[1], found[4] or found[2])]
-    assert all(abs(z - round(z)) < 1e-9 for z in zs), zs  # درجتان صحيحتان تُقرآن من الرسم
-    low, high = (round(z) for z in zs)
-    return ([(-NORMAL_EDGE, low), (high, NORMAL_EDGE)] if tails else [(low, high)]), (low, high)
-
-
-def assert_drawn_normal_options(c):
-    assert_options_against(c, stated_event(c["stem"]))
-
-
-def assert_drawn_normal_units_shaded(c):
-    graph = c["graph"]
-    want, (low, high) = unit_event(c["stem"])
-    regions = drawn_regions(graph)
-    assert regions == want, (regions, want)
-    assert sorted(graph["dots"]) == sorted([float(v), 0.0, True] for v in (low, high))
-    assert_normal_answer(c, region_probability(regions))
-
-
-def assert_drawn_normal_units_options(c):
-    assert_options_against(c, unit_event(c["stem"])[0])
-
-
-def assert_random_variable(c):
-    """قيم المتغير الممكنة من معطاه في السؤال: عدد من 0 إلى n مجموعة تُعدّ فهو منفصل، وقياس يملأ فترة فهو متصل."""
-    space = c["space"]
-    truth = ("list", 0, space["n"]) if space["kind"] == "count" else ("interval", space["low"], space["high"])
-
-    def holds(option):
-        shape, low, high, verdict = option
-        return (shape, low, high) == truth and verdict == ("discrete" if shape == "list" else "continuous")
-
-    assert holds(c["value"]), c["value"]
-    for wrong in c["wrongs"]:
-        assert not holds(wrong), wrong
-
-
-def table_k(space):
-    """k الذي يجعل مجموع احتمالات الجدول 1، والاحتمال المكتوب بدلالته [«k»، المعامل، الثابت]."""
-    probs = space["probs"]
-    coef = sum(p[1] for p in probs if isinstance(p, list))
-    const = sum((p[2] if isinstance(p, list) else Fraction(p)) for p in probs)
-    return (1 - const) / coef if coef else None
-
-
-def discrete_outcomes(space):
-    """(قيمة X، احتمالها) لكل ناتج من معطيات السؤال بالعدّ لا بقاعدة الضرب: كل تسلسلات السحب (مع الإرجاع أو دونه)،
-    أو كل تركيبات النجاح والإخفاق لمحاولات مستقلة، أو صفوف الجدول بعد حل k."""
-    kind = space["kind"]
-    if kind == "draws":
-        items, n = space["items"], space["draws"]
-        seqs = list(
-            itertools.product(items, repeat=n) if space["replace"] else itertools.permutations(items, n)
-        )
-        statistic = space["statistic"]
-        for seq in seqs:
-            value = seq[0] if statistic[0] == "value" else sum(1 for item in seq if item == statistic[1])
-            yield value, Fraction(1, len(seqs))
-    elif kind == "independent":
-        probs = [Fraction(p) for p in space["probs"]]
-        for hits in itertools.product((1, 0), repeat=len(probs)):
-            yield sum(hits), math.prod((p if h else 1 - p) for p, h in zip(probs, hits, strict=True))
-    elif kind == "table":
-        k = table_k(space)
-        for value, p in zip(space["values"], space["probs"], strict=True):
-            yield value, (k * p[1] + p[2] if isinstance(p, list) else Fraction(p))
-    elif kind == "formula":  # P(X=x)=k·w(x): الصيغة من نص السؤال، وk من مجموع الاحتمالات
-        weights = [
-            Fraction(int(sp.sympify(space["weight"]).subs(sp.Symbol("x"), v))) for v in space["values"]
-        ]
-        for value, w in zip(space["values"], weights, strict=True):
-            yield value, w / sum(weights)
-    else:
-        raise AssertionError(kind)
-
-
-def space_k(space):
-    if space["kind"] == "formula":
-        return 1 / sum(
-            Fraction(int(sp.sympify(space["weight"]).subs(sp.Symbol("x"), v))) for v in space["values"]
-        )
-    return table_k(space)
-
-
-EVENTS = {"eq": operator.eq, "ge": operator.ge, "le": operator.le, "gt": operator.gt, "lt": operator.lt}
-
-
-def discrete_expected(c):
-    """المطلوب من التوزيع المعدود: احتمال حدث أو التوزيع كله أو k، أو التوقع والتباين بـ $E(X^2)-E(X)^2$ (لا
-    بجدول الانحرافات)، والتحويل الخطي بتوزيع $aX+b$ نفسه."""
-    dist = {}
-    for value, p in discrete_outcomes(c["space"]):
-        dist[value] = dist.get(value, Fraction(0)) + p
-    return distribution_answer(dist, c)
-
-
-def distribution_answer(dist, c):
-    """المطلوب في c["ask"] من توزيع {قيمة: احتمال} مجموعه 1."""
-    assert sum(dist.values()) == 1 and all(0 <= p <= 1 for p in dist.values()), dist
-    op, *args = c["ask"]
-    if op in EVENTS:
-        return sum((p for value, p in dist.items() if EVENTS[op](value, args[0])), Fraction(0))
-    if op == "between":
-        return sum((p for value, p in dist.items() if args[0] <= value <= args[1]), Fraction(0))
-    if op == "dist":
-        return tuple(dist.get(value, Fraction(0)) for value in args[0])
-    if op == "k":
-        return space_k(c["space"])
-    a, b = (args[0], args[1]) if op.startswith("lin_") else (1, 0)
-    moved = {}
-    for value, p in dist.items():
-        moved[a * value + b] = moved.get(a * value + b, Fraction(0)) + p
-    mean = sum(value * p for value, p in moved.items())
-    variance = sum(value * value * p for value, p in moved.items()) - mean * mean
-    return {"E": mean, "lin_E": mean, "Var": variance, "lin_Var": variance, "SD": math.sqrt(variance)}[op]
-
-
-def discrete_agrees(expected, got, digits):
-    if isinstance(expected, tuple):
-        return len(got) == len(expected) and all(
-            discrete_agrees(e, g, digits) for e, g in zip(expected, got, strict=True)
-        )
-    if digits is None:
-        return Fraction(got) == expected
-    return abs(float(got) - float(expected)) <= 0.5 * 10**-digits + 1e-12
-
-
-def assert_expected(expected, c):
-    assert discrete_agrees(expected, c["value"], c["digits"]), (expected, c["value"])
-    for wrong in c["wrongs"]:
-        assert not discrete_agrees(expected, wrong, c["digits"]), (expected, wrong)
-
-
-def assert_discrete(c):
-    """الجواب من فضاء التجربة المعدود يطابق القيمة المضبوطة (أو المقرَّبة بنصف وحدة من منزلتها)، ولا يطابقها مشتتّ."""
-    assert_expected(discrete_expected(c), c)
-
-
-def binomial_distribution(n, p):
-    """توزيع عدد النجاحات: لعدد محاولات صغير بعدّ كل تسلسلات النجاح والإخفاق ($2^n$) وضرب احتمالاتها، لا بالتوافيق؛
-    ولعدد كبير بالتوافيق (مسار غير $np$ و$npq$ في التوقع والتباين)."""
-    p = Fraction(p)
-    if n > 12:
-        return {k: math.comb(n, k) * p**k * (1 - p) ** (n - k) for k in range(n + 1)}
-    dist = {}
-    for hits in itertools.product((1, 0), repeat=n):
-        k = sum(hits)
-        dist[k] = dist.get(k, Fraction(0)) + p**k * (1 - p) ** (n - k)
-    return dist
-
-
-def assert_binomial(c):
-    assert_expected(distribution_answer(binomial_distribution(c["space"]["n"], c["space"]["p"]), c), c)
-
-
-def assert_binomial_setup(c):
-    """سبب الحكم من معطيات التجربة: عدد المحاولات معلوم أم لا، ونواتج المحاولة، وثبات احتمال النجاح بعدّ الكرات بعد
-    سحب حمراء (مع الإرجاع أو دونه)."""
-    space = c["space"]
-    draw = space["draw"]
-    constant = True
-    if draw is not None:
-        red, total = draw["success"], draw["total"]
-        after = (red, total) if draw["replace"] else (red - 1, total - 1)
-        constant = Fraction(*after) == Fraction(red, total)
-    if space["trials"] is None:
-        reason = "not_fixed"
-    elif space["outcomes"] != 2:
-        reason = "many_outcomes"
-    elif not constant:
-        reason = "changing_p"
-    else:
-        reason = "binomial"
-    assert c["value"] == reason, (c["value"], reason)
-    assert reason not in c["wrongs"]
-
-
-def normal_probability(mu, sigma, low, high):
-    """$P(low<X<high)$ بدالة التوزيع التراكمي في mpmath (لا جدول ولا `statistics`)، وNone لما لا حد له."""
-    below = mpmath.ncdf(high, mu, sigma) if high is not None else mpmath.mpf(1)
-    above = mpmath.ncdf(low, mu, sigma) if low is not None else mpmath.mpf(0)
-    return float(below - above)
-
-
-def assert_normal(c):
-    """التوزيع الطبيعي من معطيات السؤال: الوسط والتباين ومعامل تحويل وحدة السؤال إلى وحدة التوزيع.
-
-    فترة القاعدة التجريبية بعدد الانحرافات الذي تعطي نسبته الدالة التراكمية الدقيقة، والنسبة المئوية بنصف نقطة
-    مئوية من الدقيقة (القاعدة التجريبية تقريب)، والاحتمال بثلاث وحدات من منزلته الرابعة (تقريب مدخلات الجدول)،
-    والقيمة من احتمالها بالبحث الثنائي على الدالة التراكمية لا بالجدول، بتسامح يغطي فرق درجة الجدول؛ وكل مشتتّ خارج
-    التسامح."""
-    space, ask = c["space"], c["ask"]
-    mu, var, scale = space["mu"], space["var"], space["scale"]
-    sigma = math.isqrt(var)
-    assert sigma * sigma == var
-    kind = ask[0]
-    if kind == "interval":
-        (k,) = (k for k in (1, 2, 3) if abs(100 * normal_probability(0, 1, -k, k) - float(ask[1])) < 0.5)
-        expected = (mu - k * sigma, mu + k * sigma)
-        assert tuple(c["value"]) == expected, (c["value"], expected)
-        for wrong in c["wrongs"]:  # ولا فترة مشتتّة تضم النسبة المطلوبة تقريبًا فتكون جوابًا آخر
-            assert tuple(wrong) != expected
-            covered = 100 * normal_probability(mu, sigma, *(float(v) for v in wrong))
-            assert abs(covered - float(ask[1])) >= 0.5, (wrong, covered)
-        return
-    if kind == "inverse":
-        target = float(ask[1]) if ask[2] == "lt" else 1 - float(ask[1])
-        low, high = mu - 10 * sigma, mu + 10 * sigma
-        for _ in range(100):
-            middle = (low + high) / 2
-            low, high = (middle, high) if mpmath.ncdf(middle, mu, sigma) < target else (low, middle)
-        exact, tolerance = low, 0.01 * sigma + 0.5 * 10 ** -c["digits"] + 1e-9
-    else:
-        bounds = [None if v is None else float(v) * scale for v in ask[1:]]
-        inside = normal_probability(mu, sigma, *bounds)
-        exact, tolerance = {
-            "pct": (100 * inside, 0.6),
-            "prob": (inside, 3e-4),
-            "outside": (1 - inside, 3e-4),
-        }[kind]
-    assert abs(float(c["value"]) - exact) <= tolerance, (c["value"], exact)
-    for wrong in c["wrongs"]:
-        assert abs(float(wrong) - exact) > tolerance, (wrong, exact)
 
 
 def samples(low, high, count=801):
@@ -3385,7 +3010,6 @@ CHECKS = {
     "drawn_volume_parabola": assert_drawn_volume_parabola,
     "drawn_cone": assert_drawn_cone,
     "drawn_rates_meet": assert_drawn_rates_meet,
-    "drawn_limited_growth": assert_drawn_limited_growth,
     "vector": assert_vector,
     "vector_scalar": assert_vector_scalar,
     "complex": assert_complex,
@@ -3412,15 +3036,6 @@ CHECKS = {
     "drawn_vector_boat": assert_drawn_vector_boat,
     "drawn_vector_difference": assert_drawn_vector_difference,
     "drawn_vector_angle": assert_drawn_vector_angle,
-    "drawn_normal_shaded": assert_drawn_normal_shaded,
-    "drawn_normal_options": assert_drawn_normal_options,
-    "drawn_normal_units_shaded": assert_drawn_normal_units_shaded,
-    "drawn_normal_units_options": assert_drawn_normal_units_options,
-    "random_variable": assert_random_variable,
-    "discrete": assert_discrete,
-    "binomial": assert_binomial,
-    "binomial_setup": assert_binomial_setup,
-    "normal": assert_normal,
 }
 
 
@@ -3513,113 +3128,6 @@ def test_vector_checks_reject_a_drawing_that_contradicts_the_question(generator)
         CHECKS[check["type"]](contradicted(check))
 
 
-DRAWN_NORMAL = [fn for _, fn in ALL if fn.__module__.endswith("normal_graph_problems")]
-# المثال الذي تقيسه كل صيغة رسم من الوحدة 8 (المثالان البيانيان)
-DRAWN_NORMAL_EXAMPLES = {
-    ("8.4", 2): {"shaded_standard_area", "shaded_standard_area_choice"},
-    ("8.4", 4): {"units_shaded_area", "units_shaded_choice"},
-}
-
-
-def test_every_normal_drawing_has_its_own_check_type():
-    """لكل صيغة رسم من الوحدة 8 نوع فحص `drawn_normal_*` مستقل، ومنحناها كثافة معيارية بنافذة صحيحة تحوي $[-4, 4]$
-    واسما محورها «z» و«f»، ولكل من المثالين البيانيين صيغتان منها."""
-    assert len(DRAWN_NORMAL) == 4
-    kinds = [fn(random.Random(0)).check["type"] for fn in DRAWN_NORMAL]
-    assert len(set(kinds)) == len(kinds) and all(k.startswith("drawn_normal_") for k in kinds)
-    for fn in DRAWN_NORMAL:
-        problem = fn(random.Random(1))
-        drawings = [d for d in (problem.graph, *problem.option_graphs) if d]
-        assert drawings and (problem.graph is None) == bool(problem.option_graphs)
-        for drawing in drawings:
-            normal_curve_constant(drawing)
-    by_example = {}
-    for lesson, fn in ALL:
-        if fn.__module__.endswith("normal_graph_problems"):
-            by_example.setdefault((lesson, skill_example(GRADE12_S2_SLUG, lesson, fn.__name__)), set()).add(
-                fn.__name__
-            )
-    assert by_example == DRAWN_NORMAL_EXAMPLES
-
-
-@pytest.mark.parametrize("generator", DRAWN_NORMAL, ids=[fn.__name__ for fn in DRAWN_NORMAL])
-def test_normal_checks_read_the_drawing_across_seeds(generator):
-    """الفحص يجتاز على بذور كثيرة، ويفشل برسم يخالف السؤال (منطقة مزاحة أو خيار مبدَّل)."""
-    for seed in range(40):
-        CHECKS[generator(random.Random(seed)).check["type"]](generator(random.Random(seed)).check)
-    check = generator(random.Random(2)).check
-    with pytest.raises(AssertionError):
-        CHECKS[check["type"]](contradicted(check))
-
-
-def test_a_hairline_region_fails_the_drawn_check():
-    """ناتج #365 للبذرة 47: $X\\sim N(420, 1600)$ بين 0.42 و0.46 كجم، فدرجتاه 0 و1، ومشتتّ القسمة على التباين فيه منطقة
-    من 0 إلى 0.03 كما رسمها #365 (يُبنى بصيغته من المعطيات). قمتها 4 فيجتاز فحص الارتفاع ويفشله فحص العرض وحده،
-    والمولّد يرفضها، وناتج البذرة نفسها الآن يجتاز الفحص."""
-    s, za, zb = 40, Fraction(0), Fraction(1)
-    hairline = ((half_up(za / s, 2), half_up(zb / s, 2)),)
-    assert hairline == ((Fraction(0), Fraction(3, 100)),)
-    assert not legible(hairline)
-    with pytest.raises(AssertionError, match=r"\(0\.0, 0\.03\)"):
-        drawn_regions(shade(hairline))
-    problem = units_shaded_choice(random.Random(47))
-    CHECKS[problem.check["type"]](problem.check)
-
-
-def reached(generator, wanted, limit=4000):
-    """المناطق (مرتبة، بحدود عددية) التي ولّدتها `generator` من بين `wanted` على بذور متتالية، وتتوقف حين تكتمل."""
-    wanted = {tuple((float(a), float(b)) for a, b in regions) for regions in wanted}
-    found, kinds = set(), set()
-    for seed in range(limit):
-        problem = generator(random.Random(seed))
-        found.add(tuple(drawn_regions(problem.graph or problem.option_graphs[0])))
-        kinds.update(problem.wrong_kinds)
-        if wanted <= found and seed >= 600:
-            break
-    return wanted - found, kinds
-
-
-def unit_cases():
-    """كل فترة أو ذيلين حدّاهما من نقاط الرسم ومقروءان، كما يولّدهما المثال 4."""
-    cases = []
-    for a, b in itertools.combinations(NORMAL_POINTS, 2):
-        for regions in (((a, b),), ((-NORMAL_EDGE_F, a), (b, NORMAL_EDGE_F))):
-            if legible(regions):
-                cases.append(regions)
-    return cases
-
-
-NORMAL_EDGE_F = Fraction(NORMAL_EDGE)
-
-
-def test_every_listed_normal_case_is_generated():
-    """كل حالة مدرجة تُولَّد (أو محذوفة صراحة بسببها): الحالات الـ21 للخيارات، وحالات الرسم المعطى، وحالات المثال 4."""
-    assert reached(shaded_standard_area_choice, [regions for _, regions in CHOICE_CASES])[0] == set()
-    assert reached(shaded_standard_area, [regions for _, regions, _ in GIVEN_CASES])[0] == set()
-    # ومنها المناطق التي مساحتها قرب 0.5 أو 1 فتتلاصق فيها مشتتات الجدول: $P(Z<0)$ و$P(Z>0)$ و$P(-3<Z<3)$ وأخواتها
-    given = {regions for _, regions, _ in GIVEN_CASES}
-    for low, high in ((-4, 0), (-4, 3), (-3, 0), (-3, 3), (-3, 4), (0, 3), (0, 4)):
-        assert ((Fraction(low), Fraction(high)),) in given, (low, high)
-    listed = [regions for regions in unit_cases() if regions not in UNITS_NO_DISTRACTORS]
-    assert reached(units_shaded_area, listed)[0] == set()
-    assert reached(units_shaded_choice, unit_cases())[0] == set()
-
-
-@pytest.mark.parametrize("tails", [True, False], ids=["tails", "between"])
-def test_every_listed_distractor_kind_of_the_unit_options_appears(tails):
-    """مشتتّات «اختر الشكل» للمثال 4 تُختار من قائمتها كلها لا من أولها: كل نوع في قائمة الفرع (مقروءة من مصدرها
-    `unit_option_pool`) يظهر في مسائل ذلك الفرع وحده."""
-    listed = {kind for kind, _ in unit_option_pool(tails, Fraction(-1), Fraction(1), 10)}
-    seen = set()
-    for seed in range(1500):
-        problem = units_shaded_choice(random.Random(seed))
-        if (len(drawn_regions(problem.option_graphs[0])) == 2) == tails:
-            seen.update(problem.wrong_kinds)
-        if seen == listed:
-            break
-    assert seen == listed, listed - seen
-
-
 DRAWN_UNIT5 = [
     (lesson, fn)
     for lesson, fn in ALL
@@ -3628,10 +3136,10 @@ DRAWN_UNIT5 = [
 
 
 def stem_curves(stem):
-    """المعادلات $y=...$ و$I(t)=...$ و$C(t)=...$ المكتوبة في نص السؤال: (تعابير في $x$، وأسماء ثوابت تُرسم مستقيمًا
-    كـ $y=M$). ما سواهما خطأ صريح لا يُسقط بصمت."""
+    """المعادلات $y=...$ و$I(t)=...$ و$C(t)=...$ المكتوبة في نص السؤال، تعابير في $x$. ما سواها خطأ صريح لا
+    يُسقط بصمت."""
     rules = (*standard_transformations, implicit_multiplication_application)
-    found, named = [], []
+    found = []
     for text in re.findall(r"\$(?:y|I\(t\)|C\(t\))=([^$]*)\$", stem):
         s = text.replace(r"\left", "").replace(r"\right", "").replace(r"\,", " ")
         s = re.sub(r"\^\{([^{}]*)\}", r"**(\1)", s)
@@ -3639,12 +3147,9 @@ def stem_curves(stem):
         s = re.sub(r"\\sqrt\{([^{}]*)\}", r"sqrt(\1)", s)
         s = s.replace(r"\cdot", "*").replace("{", "(").replace("}", ")")
         expr = parse_expr(s, local_dict={"x": x, "t": x, "sqrt": sp.sqrt}, transformations=rules)
-        if expr.free_symbols <= {x}:
-            found.append(expr)
-        else:
-            assert isinstance(expr, sp.Symbol), f"معادلة في السؤال لا تُقرأ تعبيرًا في x ولا ثابتًا مسمّى: {text}"
-            named.append(str(expr))
-    return found, named
+        assert expr.free_symbols <= {x}, f"معادلة في السؤال لا تُقرأ تعبيرًا في x: {text}"
+        found.append(expr)
+    return found
 
 
 # صيغ يُقرأ منحناها من الرسم وحده ولا يُكتب في السؤال، بسببها
@@ -3662,13 +3167,12 @@ def same_curve(first, second, lo, hi):
 @pytest.mark.parametrize(("lesson", "generator"), DRAWN_UNIT5, ids=[fn.__name__ for _, fn in DRAWN_UNIT5])
 def test_drawn_unit5_stem_and_check_describe_the_same_drawing(lesson, generator):
     """الرسم في المسألة هو الرسم في check، والمعادلات المكتوبة في السؤال هي المنحنيات المرسومة في الاتجاهين: كل معادلة
-    في السؤال مرسومة، وكل منحنى في check مكتوب في السؤال إلا ما يُقرأ من الرسم بسببه (`READ_FROM_DRAWING`). ومعطيات
-    النمو المحدود (المعامل والحد الأقصى) تُقرأ من السؤال والرسم وتطابق check."""
+    في السؤال مرسومة، وكل منحنى في check مكتوب في السؤال إلا ما يُقرأ من الرسم بسببه (`READ_FROM_DRAWING`)."""
     for seed in range(30):
         problem = generator(random.Random(seed))
         c = problem.check
         assert problem.graph is not None and problem.graph == c["graph"]
-        written, named = stem_curves(problem.stem)
+        written = stem_curves(problem.stem)
         drawn = [(mp_fn(sp.sympify(e)), float(lo), float(hi)) for e, lo, hi in c.get("curves", ())]
         for expr in written:
             f = mp_fn(expr)
@@ -3676,13 +3180,7 @@ def test_drawn_unit5_stem_and_check_describe_the_same_drawing(lesson, generator)
         if generator.__name__ not in READ_FROM_DRAWING:
             for g, lo, hi in drawn:
                 assert any(same_curve(mp_fn(e), g, lo, hi) for e in written), (seed, problem.stem)
-        if c["type"] == "drawn_limited_growth":
-            rate = re.search(r"\\dfrac\{dy\}\{dt\}=([\d.]+)\\left\(M-y\\right\)", problem.stem)
-            assert rate and sp.Rational(rate.group(1)) == c["k"], (seed, problem.stem)
-            ((start, end),) = c["graph"]["lines"]
-            assert named == ["M"] and start[1] == end[1] == c["M"], (seed, problem.stem)
-        else:
-            assert not named and drawn, (seed, problem.stem)
+        assert drawn, (seed, problem.stem)
 
 
 @pytest.mark.parametrize(("lesson", "generator"), ALL, ids=IDS)
@@ -4163,15 +3661,14 @@ def test_every_tested_lesson_has_a_generator():
     assert available_lessons() == set(tested.split())
 
 
-def test_grade12_second_semester_has_generators_for_units_four_to_eight():
-    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات) ثم 7 (الأعداد المركبة) ثم 8
-    (المتغيرات العشوائية والتوزيعات الاحتمالية)؛ دروس الوحدات بعدها تُضاف هنا مع صيغها."""
+def test_grade12_second_semester_has_generators_for_units_four_to_seven():
+    """الوحدة 4 (التكامل غير المحدود) ثم 5 (التكامل المحدد وتطبيقاته) ثم 6 (المتجهات) ثم 7 (الأعداد
+    المركبة)؛ والوحدة 8 إثرائية في الخطة الفصلية 2026-2027 فلا مولّد لها (قرار المالك 2026-12-20)."""
     unit_four = {"4.1", "4.2", "4.3", "4.4", "4.5"}
     unit_five = {"5.1", "5.2", "5.3", "5.4", "5.5", "5.6"}
     unit_six = {"6.1", "6.2", "6.3", "6.4"}
     unit_seven = {"7.1", "7.2", "7.3", "7.4"}
-    unit_eight = {"8.1", "8.2", "8.3", "8.4"}
-    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven | unit_eight
+    assert available_lessons(GRADE12_S2_SLUG) == unit_four | unit_five | unit_six | unit_seven
 
 
 @pytest.mark.parametrize("course", [DEFAULT_COURSE, GRADE12_S2_SLUG])

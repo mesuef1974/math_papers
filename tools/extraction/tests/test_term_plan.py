@@ -418,3 +418,31 @@ def test_unknown_course_is_an_error(reference, capsys):
 def test_reader_is_lazy_about_pdfplumber():
     source = Path(term_plan.__file__).read_text(encoding="utf-8")
     assert "\nimport pdfplumber" not in source and "\nfrom pdfplumber" not in source
+
+
+def test_dash_lesson_codes_are_read_at_the_start_of_the_cell_only():
+    assert term_plan.dotted("4-1 عنوان") == "4.1 عنوان"
+    for kept in ("اثبات النظريتين 2-1 و 3-1", "10-14 /1/2027", "4-1", "2027/04/22-18", None):
+        assert term_plan.dotted(kept) == kept
+    extracted = parse([week_table(("4-1 عنوان", "3"), ("4-2 عنوان", "2"))])
+    assert [item["lesson"] for item in extracted["weeks"][0]["items"]] == ["4.1", "4.2"]
+
+
+def test_a_whole_enrichment_unit_takes_its_lessons_from_the_course():
+    enrichment = PageTable(
+        4,
+        [
+            ["الدروس الإثرائية", "الوحدة"],
+            ["5-6 عنوان (مثال 5)", "الوحدة 5"],
+            ["الوحدة كلها إثرائية", "الوحدة 8"],
+        ],
+    )
+    tables = [week_table(("4-1 عنوان", "5")), enrichment]
+    extracted = parse(tables, ["4.1", "5.6", "8.1", "8.2"])
+    assert extracted["enrichment_lessons"] == ["8.1", "8.2"]
+    assert extracted["enrichment_examples"] == {"5.6": [5]}
+    with pytest.raises(TermPlanError, match="8"):  # وحدة لا دروس لها في المقرر: لا تسقط بصمت
+        parse(tables, ["4.1", "5.6"])
+    unnumbered = PageTable(4, [["الدروس الإثرائية"], ["الوحدة كلها إثرائية"]])
+    with pytest.raises(TermPlanError, match="الصفحة 4، الصف 2"):
+        parse([tables[0], unnumbered], ["4.1"])

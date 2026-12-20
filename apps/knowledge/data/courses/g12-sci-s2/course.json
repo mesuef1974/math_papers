@@ -129,25 +129,25 @@
       "code": "8.1",
       "title": "المتغير العشوائي المنفصل",
       "unit": 8,
-      "examinable": true
+      "examinable": false
     },
     {
       "code": "8.2",
       "title": "القيمة المتوقعة والتباين",
       "unit": 8,
-      "examinable": true
+      "examinable": false
     },
     {
       "code": "8.3",
       "title": "التوزيع ذو الحدين",
       "unit": 8,
-      "examinable": true
+      "examinable": false
     },
     {
       "code": "8.4",
       "title": "التوزيع الطبيعي",
       "unit": 8,
-      "examinable": true
+      "examinable": false
     }
   ]
 }
