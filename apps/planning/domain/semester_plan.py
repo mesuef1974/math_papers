@@ -1,9 +1,10 @@
 """الخطة الفصلية: بنود الوزارة وأعداد حصصها أسبوعًا بأسبوع، تُحمَّل من بيانات عددية وتُحوَّل إلى بنود المحرك. حتمي، بلا Django.
 
 الخطة في العقد القانوني (`term_plan.json` في مجلد المقرر، `apps/knowledge/domain/sources.py`) وفي الجداول (`apps.curriculum.TermPlan`)، أعداد وأرقام دروس وأنواع بنود فقط، بلا نص من وثيقة الوزارة؛ عناوين العرض من عندنا.
-التحقق صارم: أسبوع يبدأ الأحد وينتهي الخميس، ومجموع حصصه خمس إلا الأيام الفاقدة فيه، ودرس مخطّط أو إثرائي غير معروف خطأ، ودرس واحد لا يكون
+التحقق صارم: أسبوع يبدأ الأحد وينتهي الخميس، وحصصه في حدّي أيامه المفتوحة (`_period_bounds`)، ودرس مخطّط أو إثرائي غير معروف خطأ، ودرس واحد لا يكون
 مخططًا وإثرائيًا معًا. الأيام الفاقدة وإغلاق الاختبارات الذي تُعقد الحصص رغمه من أقوال الخطة نفسها (حصصها في ذلك الأسبوعين أربع)، ويبقى اليوم
-الفاقد المحدد افتراضًا موثّقًا في الملف.
+الفاقد المحدد افتراضًا موثّقًا في الملف. واليوم الفاقد يوم بلا حصة للمادة، لا حصة ناقصة: مقرر حصصه ست في خمسة أيام قد
+تنقصه حصة ولا يفقد يومًا.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from .calendar_engine import (
 )
 
 SUNDAY, THURSDAY = 6, 3
+WEEK_DAYS = 5  # الأحد إلى الخميس
 DEFAULT_SESSIONS_PER_WEEK = 5
 
 
@@ -151,22 +153,29 @@ def parse_term_plan(raw: dict, semester: int) -> TermPlan:
     return plan
 
 
+def _period_bounds(sessions_per_week: int, lost: int) -> tuple[int, int]:
+    """أقل حصص أسبوع فيه `lost` أيام فاقدة وأكثرها: كل يوم فاقد ينقص حصة على الأقل، وكل يوم مفتوح فيه حصة على الأقل.
+
+    بخمس حصص أسبوعيًا فما دون يتساوى الحدّان؛ وفوقها يحمل يوم حصتين، فالحصة الزائدة على أيام الأسبوع تنقص بلا يوم فاقد."""
+    return max(0, min(sessions_per_week, WEEK_DAYS) - lost), max(0, sessions_per_week - lost)
+
+
 def _validate(plan: TermPlan) -> None:
     previous: PlanWeek | None = None
     for week in plan.weeks:
         if (
             week.start.weekday() != SUNDAY
             or week.end.weekday() != THURSDAY
-            or (week.end - week.start).days != 4
+            or (week.end - week.start).days != WEEK_DAYS - 1
         ):
             raise PlanningError(f"أسبوع {week.n} ليس من الأحد إلى الخميس")
         if previous and (week.n <= previous.n or week.start <= previous.end):
             raise PlanningError(f"أسبوع {week.n} لا يلي ما قبله")
         lost = sum(week.start <= d <= week.end for d in plan.lost_days)
-        if week.periods != plan.sessions_per_week - lost:
-            raise PlanningError(
-                f"حصص أسبوع {week.n}: {week.periods}، والمتوقع {plan.sessions_per_week - lost}"
-            )
+        least, most = _period_bounds(plan.sessions_per_week, lost)
+        if not least <= week.periods <= most:
+            expected = str(most) if least == most else f"من {least} إلى {most}"
+            raise PlanningError(f"حصص أسبوع {week.n}: {week.periods}، والمتوقع {expected}")
         previous = week
     for d in plan.lost_days:
         if not any(w.start <= d <= w.end for w in plan.weeks):
